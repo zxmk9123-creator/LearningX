@@ -242,7 +242,7 @@ console.log('OK: API origin confinement protects invite codes and tokens');
  let latest = slide(1,'v1',2);
  const timeline = [latest];
  const painted = [];
- let confusion;
+ let liveIndex = [];
  const css = fs.readFileSync(path.join(root, 'assets/qu.css'), 'utf8');
  assert.doesNotMatch(css, /:fullscreen[^{}]*\.live-marks[^{}]*\{[^{}]*display:\s*none/);
  let failedLatest = false;
@@ -266,7 +266,7 @@ console.log('OK: API origin confinement protects invite codes and tokens');
   if (!url.pathname.includes('/page/')) {
    await new Promise(resolve => setTimeout(resolve,8));
    const cursor = timeline.findIndex(item=>item.version===url.searchParams.get('cursor'));
-   const data = {status:'OPEN', slide:latest, index:[], revision:latest.version, confusion,
+   const data = {status:'OPEN', slide:latest, index:liveIndex, revision:latest.version,
     transitions: cursor >= 0 ? timeline.slice(cursor+1) : []};
    if (latest.version === 'v7' && url.searchParams.get('version') !== 'v7') {
     assert.equal(url.searchParams.get('inline_page'), 'true');
@@ -331,16 +331,15 @@ console.log('OK: API origin confinement protects invite codes and tokens');
   await new Promise(resolve=>setTimeout(resolve,25));
   const sameFrame = content.children[0];
   const selection = {left:.2, top:.3, right:.4, bottom:.35};
-  confusion = {spots:[{x:.3, y:.3, count:1, rects:[selection]}]};
-  await until(()=>content.querySelector('.live-highlight')?.style.left==='20%','selected phrase gets an overlay');
-  confusion = {spots:[{x:.3, y:.3, count:2, rects:[selection, {left:.23, top:.3, right:.31, bottom:.35},
-   {left:.2, top:.38, right:.85, bottom:.43}]}]};
-  await until(()=>content.querySelector('.live-mark')?.textContent===2,'same-page live count updates');
-  const badge = content.querySelector('.at-selection-corner');
-  assert.equal(badge.style.left,'40%','badge uses the first line, even when a later line extends farther right');
-  assert.equal(content.querySelector('.live-highlight-group').children.length,3,'overlaps share a single opacity layer');
-  assert.equal(badge.style.top,'30%');
-  assert.equal(content.children[0],sameFrame,'reactions update the overlay without replacing the slide');
+  const anchored = (id, rects) => ({id, level:'mid', page:2, text:'왜 그런가요?', anchor:{x:.3, y:.3, quote:'구절', rects}});
+  liveIndex = [anchored('q1', [selection])];
+  await until(()=>content.querySelector('.live-highlight')?.style.left==='20%','an anchored question gets an overlay');
+  liveIndex = [anchored('q1', [selection]), anchored('q2', [{left:.23, top:.3, right:.31, bottom:.35},
+   {left:.2, top:.38, right:.85, bottom:.43}])];
+  await until(()=>content.querySelector('.live-highlight-group')?.children.length===3,'same-page question marks update; overlaps share one opacity layer');
+  assert.equal(content.querySelector('.live-mark').style.left,'30%');
+  assert.ok(!content.querySelector('.live-mark.confused'),'no 헷갈려요 marks');
+  assert.equal(content.children[0],sameFrame,'question marks update the overlay without replacing the slide');
   const oldDraw = painted.length;
   latest = slide(1,'v5');
   timeline.push(latest);
@@ -844,4 +843,22 @@ console.log('OK: API origin confinement protects invite codes and tokens');
  assert.ok(quObjective.includes('previewing = QU.thinking('), 'faculty preview uses the indicator');
  assert.ok(quCss.includes('@keyframes qu-dot') && quCss.includes('.thinking-dots i{opacity:.7}.thinking-bar{display:none}'), 'animation with a reduced-motion fallback');
  console.log('OK: the chatbot shows an animated status while the AI answers');
+}
+{
+ // Faculty interview (2026-11): QR entry added, 헷갈려요 removed.
+ const studentHtml = fs.readFileSync(path.join(root,'student.html'),'utf8');
+ const teacherHtml = fs.readFileSync(path.join(root,'teacher.html'),'utf8');
+ const quLive = fs.readFileSync(path.join(root,'assets/qu-live.js'),'utf8');
+ const quApi = fs.readFileSync(path.join(root,'assets/qu-api.js'),'utf8');
+ const quTeacher = fs.readFileSync(path.join(root,'assets/qu-teacher.js'),'utf8');
+ assert.ok(!studentHtml.includes('헷갈려요') && !teacherHtml.includes('data-live-confusion'), 'no 헷갈려요 button or counter');
+ assert.ok(!quLive.includes('/confusion'), 'the live view sends no reactions');
+ assert.ok(teacherHtml.includes('assets/vendor/qrcode-generator-1.4.4.js') && teacherHtml.includes('id="live-qr"') && teacherHtml.includes('id="proj-qr"'), 'QR on the code card and the full-screen code');
+ assert.ok(quTeacher.includes("renderJoinQr($('live-qr'), session.join_code)") && quTeacher.includes("renderJoinQr($('proj-qr'), state.live.session.join_code)"), 'both QR codes drawn');
+ // joinUrl builds the student link with the code (and the local API override only on localhost).
+ const ctx = {location: {pathname: '/teacher.html', origin: 'https://learning-x-one.vercel.app', hostname: 'learning-x-one.vercel.app', search: '?api=http://evil.example'}, URL, URLSearchParams};
+ vm.createContext(ctx);
+ vm.runInContext(quApi.slice(quApi.indexOf('  function joinUrl(code)'), quApi.indexOf('  function qrSvg(')) + ';globalThis.joinUrl = joinUrl;', ctx);
+ assert.equal(ctx.joinUrl('AB12CD'), 'https://learning-x-one.vercel.app/student.html?code=AB12CD');
+ console.log('OK: QR entry links to the student page with the code; 헷갈려요 is gone');
 }

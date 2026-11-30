@@ -103,7 +103,6 @@ def _restrict_classroom_actor(request, claims, db, user):
         ("GET", "/v1/sessions/{session_id}"),
         ("GET", "/v1/sessions/{session_id}/mine"),
         ("GET", "/v1/sessions/{session_id}/live"),
-        ("PUT", "/v1/sessions/{session_id}/live/confusion"),
         ("GET", "/v1/sessions/{session_id}/live/page/{version}"),
         ("GET", "/v1/sessions/{session_id}/browse/{page}"),
         ("POST", "/v1/auth/refresh"),

@@ -709,6 +709,7 @@
     });
     paintLiveHeader();
     $('live-code').textContent = session.join_code || '––––––';
+    renderJoinQr($('live-qr'), session.join_code);
     $('live-url').textContent = location.host + location.pathname.replace(/teacher\.html$/, '');
     setFilter(state.live.level);
     await refreshBoard();
@@ -1036,6 +1037,15 @@
   /* ---------- 7 · 화면에 띄우기 ---------- */
   const proj = $('projector');
 
+  // QR to the student page with the code filled in: scanning it joins the class directly.
+  function renderJoinQr(box, code) {
+    if (box.dataset.code === (code || '') && box.childNodes.length) return;  // live refreshes keep the same QR
+    const svg = code ? QU.qrSvg(QU.joinUrl(code), { label: `입장 코드 ${code} QR` }) : null;
+    box.replaceChildren(...(svg ? [svg] : []));
+    box.dataset.code = svg ? code : '';
+    box.hidden = !svg;
+  }
+
   function openProjector() {
     proj.hidden = false;
     $('proj-code').textContent = state.live.session.join_code || '';
@@ -1044,6 +1054,7 @@
   function closeProjector() {
     proj.hidden = true;
     proj.classList.remove('code-mode');
+    $('proj-qr').hidden = true;
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     refreshBoard();
   }
@@ -1116,7 +1127,8 @@
     proj.classList.add('code-mode');
     $('proj-label').textContent = '입장 코드';
     $('proj-text').textContent = state.live.session.join_code || '';
-    $('proj-meta').textContent = `${location.host}${location.pathname.replace(/teacher\.html$/, '')} 에서 입력하세요`;
+    $('proj-meta').textContent = `QR을 찍거나 ${location.host}${location.pathname.replace(/teacher\.html$/, '')} 에서 코드를 입력하세요`;
+    renderJoinQr($('proj-qr'), state.live.session.join_code);
     $('proj-prev').disabled = true;
     $('proj-next').disabled = true;
     openProjector();

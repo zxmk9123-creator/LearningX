@@ -24,7 +24,7 @@ from learningx.api import app
 from learningx.security import issue_token
 from learningx.storage import Course, Material, Member, SessionLocal, User, engine, live_read_engine, uid
 
-BUDGET = {"ask": 14, "revise": 17, "revise_blocked": 12, "live": 3}
+BUDGET = {"ask": 14, "revise": 17, "revise_blocked": 12, "live": 2}
 COACHING = {"mode": "MODEL_VALIDATED", "question_level": "analyze", "feedback": "f",
             "follow_up_question": "예를 하나 떠올리면 무엇이 생각나나요?", "evidence_refs": []}
 

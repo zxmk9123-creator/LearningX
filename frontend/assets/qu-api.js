@@ -210,5 +210,45 @@
     return node;
   }
 
-  window.QU = { apiBase, client, ApiError, keepTokenFresh, tokenExpiry, el, LEVEL, levelText, relTime, liveMark, thinking, liveTimingEnabled: traceEnabled };
+  // Student join link and its QR code. The QR library (vendor/qrcode-generator, MIT) is loaded
+  // only on the faculty page; the code is drawn as one SVG path, no network or canvas.
+  function joinUrl(code) {
+    const url = new URL(location.pathname.replace(/[^/]*$/, 'student.html'), location.origin);
+    url.searchParams.set('code', code);
+    const api = new URLSearchParams(location.search).get('api');
+    if (api && ['localhost', '127.0.0.1'].includes(location.hostname)) url.searchParams.set('api', api);
+    return url.href;
+  }
+  function qrSvg(text, { label = 'QR 코드' } = {}) {
+    if (typeof window.qrcode !== 'function' || !text) return null;
+    const qr = window.qrcode(0, 'M');
+    qr.addData(text);
+    qr.make();
+    const count = qr.getModuleCount();
+    const quiet = 4;
+    const size = count + quiet * 2;
+    let d = '';
+    for (let row = 0; row < count; row += 1) {
+      for (let col = 0; col < count; col += 1) {
+        if (qr.isDark(row, col)) d += `M${col + quiet} ${row + quiet}h1v1h-1z`;
+      }
+    }
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', `0 0 ${size} ${size}`);
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', label);
+    svg.setAttribute('shape-rendering', 'crispEdges');
+    const background = document.createElementNS(ns, 'rect');
+    background.setAttribute('width', size);
+    background.setAttribute('height', size);
+    background.setAttribute('fill', '#fff');
+    const modules = document.createElementNS(ns, 'path');
+    modules.setAttribute('d', d);
+    modules.setAttribute('fill', '#14231d');
+    svg.append(background, modules);
+    return svg;
+  }
+
+  window.QU = { apiBase, client, ApiError, keepTokenFresh, tokenExpiry, el, LEVEL, levelText, relTime, liveMark, thinking, joinUrl, qrSvg, liveTimingEnabled: traceEnabled };
 })();
