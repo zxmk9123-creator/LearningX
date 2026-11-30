@@ -560,3 +560,10 @@ html.live-view-expanded {overflow:hidden;}
 .who.is-shown{background:var(--primary-soft);border-color:var(--level-mid-edge)}
 .who.is-shown .who-name{filter:none;opacity:1;letter-spacing:0;user-select:auto;color:var(--primary-strong)}
 .who.is-shown::after{opacity:0;transform:scale(1.15)}
+
+/* 학생 화면: 교수자 공유 교안을 맨 위에 고정 (전체화면 보기에서는 해제) */
+#student-slide:not(.live-expanded):not(.live-native-fullscreen) {position:sticky; top:0; z-index:7; margin:0 auto; width:100%; border-radius:0 0 12px 12px; box-shadow:0 2px 10px rgba(0,0,0,.12);}
+#student-slide:not(.live-expanded):not(.live-native-fullscreen) [data-live-content] {max-height:38vh; overflow:auto;}
+#student-slide:not(.live-expanded):not(.live-native-fullscreen) img {max-height:36vh;}
+#student-slide:not(.live-expanded):not(.live-native-fullscreen) [data-live-index] {max-height:38vh;}
+#screen-coach .stu-head {top:var(--slide-pin, 0px);}
