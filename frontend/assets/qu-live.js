@@ -161,15 +161,11 @@
 
     const actions = panel.querySelector('[data-live-actions]');
     const feedback = panel.querySelector('[data-live-feedback]');
-    const confusedButton = panel.querySelector('[data-live-confused]');
     const askButton = panel.querySelector('[data-live-ask]');
-    const confusionSummary = panel.querySelector('[data-live-confusion]');
     const strip = panel.querySelector('[data-live-strip]');
-    let confusion;
     let picked;
     let marksKey = '';
     let open = initial?.status === 'OPEN';
-    let sendingConfusion = false;
     let drag;
 
     function hideSelectionActions(event) {
@@ -272,19 +268,6 @@
       paintIndex();
     }
 
-    function sendConfusion() {
-      pickText();
-      const target = displayed;
-      if (!target || !open || sendingConfusion) return;
-      sendingConfusion = true;
-      confusedButton.disabled = true;
-      api(path + '/confusion', {method: 'PUT', body: {page: target, anchor: picked}}).then(() => {
-        if (displayed === target) feedback.textContent = '헷갈리는 부분을 전달했어요.';
-      }).catch(err => {
-        if (displayed === target) feedback.textContent = err.status === 409 ? '페이지가 바뀌었어요. 다시 선택해 주세요.' : err.message;
-      }).finally(() => { sendingConfusion = false; confusedButton.disabled = !open || !displayed; });
-    }
-
     function askHere() {
       pickText();
       if (!displayed || !open) return;
@@ -305,7 +288,6 @@
       window.addEventListener('pointerup', finishDrag);
       window.addEventListener('pointercancel', finishDrag);
       window.addEventListener('blur', finishDrag);
-      confusedButton?.addEventListener('click', sendConfusion);
       askButton?.addEventListener('click', askHere);
     }
 
@@ -335,21 +317,14 @@
                 'aria-label': number + '쪽 ' + LEVEL[item.level] + ' 질문', onclick: () => onQuestion(item.id)})))));
         }
       }
-      const current = displayed === slide?.page ? confusion : null;
-      const markState = JSON.stringify([displayed, slide?.version, current, picked, visible.map(item => [item.id, item.level, item.anchor])]);
+      const markState = JSON.stringify([displayed, slide?.version, picked, visible.map(item => [item.id, item.level, item.anchor])]);
       const frame = content.querySelector('.live-pdf');
-      if (confusionSummary) confusionSummary.textContent = displayed ? '헷갈려요 · ' + (current?.count ?? 0) + '명' : '';
-      if (confusedButton) {
-        confusedButton.textContent = current?.mine ? '여기가 헷갈려요 ✓' : '여기가 헷갈려요';
-        confusedButton.disabled = !displayed || !open || sendingConfusion;
-        askButton.disabled = !displayed || !open;
-      }
+      if (askButton) askButton.disabled = !displayed || !open;
       if (!frame || markState === marksKey) return;
       marksKey = markState;
       frame.querySelector('.live-marks')?.remove();
       const layer = el('div', {class: 'live-marks'});
-      const pins = [...(current?.spots ?? []).map(spot => ({...spot, level: 'confused'})),
-        ...visible.map((item, number) => item.anchor ? {...item.anchor, level: item.level, count: number + 1} : null).filter(Boolean)];
+      const pins = visible.map((item, number) => item.anchor ? {...item.anchor, level: item.level, count: number + 1} : null).filter(Boolean);
       if (picked) pins.push({...picked, level: 'picked'});
       const highlights = new Map();
       for (const pin of pins) {
@@ -366,64 +341,9 @@
           highlight.style.height = ((rect.bottom - rect.top) * 100) + '%';
           highlights.get(pin.level).append(highlight);
         }
-        const corner = pin.level === 'confused' && pin.rects?.length;
-        const canAcknowledge = pin.tag_ids?.length && slide?.version;
-        const marker = el('span', {class: 'live-mark ' + pin.level + (corner ? ' at-selection-corner' : ''),
-          text: pin.count ?? '', 'aria-hidden': canAcknowledge ? undefined : 'true'});
-        if (corner) {
-          const first = pin.rects.reduce((top, rect) => rect.top < top.top ? rect : top);
-          const lineMiddle = (first.top + first.bottom) / 2;
-          const right = pin.rects.reduce((edge, rect) =>
-            rect.top <= lineMiddle && rect.bottom >= lineMiddle ? Math.max(edge, rect.right) : edge, first.right);
-          marker.style.left = (right * 100) + '%';
-          marker.style.top = (first.top * 100) + '%';
-        } else {
-          marker.style.left = (pin.x * 100) + '%';
-          marker.style.top = (pin.y * 100) + '%';
-        }
-        if (canAcknowledge) {
-          const target = {page: displayed, version: slide.version, tag_ids: pin.tag_ids};
-          marker.classList.add('acknowledgeable');
-          marker.textContent = '';
-          const toggle = el('button', {type: 'button', class: 'live-mark-toggle', text: pin.count,
-            'aria-label': '헷갈려요 ' + pin.count + '건', 'aria-expanded': 'false'});
-          const confirm = el('button', {type: 'button', class: 'live-mark-confirm', text: faculty ? '확인' : '×',
-            'aria-label': faculty ? '이 위치의 헷갈려요 ' + pin.count + '건 확인' : '내 헷갈려요 태그 지우기'});
-          if (faculty) confirm.append(el('span', {class: 'live-mark-spinner', 'aria-hidden': 'true'}));
-          toggle.addEventListener('click', () => {
-            marker.classList.remove('dismissed');
-            const expanded = marker.classList.toggle('expanded');
-            toggle.setAttribute('aria-expanded', String(expanded));
-          });
-          marker.addEventListener('pointerdown', event => event.stopPropagation());
-          marker.addEventListener('click', event => event.stopPropagation());
-          marker.addEventListener('keydown', event => {
-            if (event.key !== 'Escape') return;
-            marker.classList.remove('expanded');
-            marker.classList.add('dismissed');
-            toggle.setAttribute('aria-expanded', 'false');
-            toggle.focus();
-          });
-          marker.addEventListener('pointerleave', () => marker.classList.remove('dismissed'));
-          marker.addEventListener('focusout', event => {
-            if (!marker.contains(event.relatedTarget)) marker.classList.remove('dismissed');
-          });
-          confirm.addEventListener('click', async () => {
-            confirm.disabled = true;
-            confirm.setAttribute('aria-busy', 'true');
-            try {
-              await api(path + '/confusion/acknowledge', {method: 'POST', body: target});
-            } catch (error) {
-              if (!stopped && slide?.version === target.version) {
-                status.textContent = error.status === 409 ? '송출 쪽이 바뀌었어요.' : '확인 처리에 실패했어요. 다시 시도해 주세요.';
-              }
-            } finally {
-              confirm.disabled = false;
-              confirm.removeAttribute('aria-busy');
-            }
-          });
-          marker.append(toggle, confirm);
-        }
+        const marker = el('span', {class: 'live-mark ' + pin.level, text: pin.count ?? '', 'aria-hidden': 'true'});
+        marker.style.left = (pin.x * 100) + '%';
+        marker.style.top = (pin.y * 100) + '%';
         layer.append(marker);
       }
       frame.append(layer);
@@ -680,7 +600,6 @@
         if (data.index) items = data.index;
         open = data.status === 'OPEN';
         if (!open) hideSelectionActions();
-        if (!data.partial || changed) confusion = data.confusion;
         if (changed && (selected === null || data.status === 'CLOSED')) {
           retryCount = 0;
           follow(slide);
@@ -748,7 +667,6 @@
       window.removeEventListener('pointercancel', finishDrag);
       window.removeEventListener('blur', finishDrag);
       finishDrag();
-      confusedButton?.removeEventListener('click', sendConfusion);
       askButton?.removeEventListener('click', askHere);
       window.removeEventListener('resize', resize);
       document.removeEventListener('fullscreenchange', resize);

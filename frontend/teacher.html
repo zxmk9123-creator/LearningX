@@ -145,7 +145,6 @@
         <button class="btn sm" id="share-fullscreen" type="button">전체 화면</button>
       </div>
       <p class="muted" data-live-status role="status"></p>
-      <p class="muted" data-live-confusion aria-live="polite"></p>
       <nav class="live-slide-strip" data-live-strip aria-label="슬라이드별 질문 색인"></nav>
       <div class="live-slide-layout"><div data-live-content></div><div data-live-index aria-label="현재 페이지의 질문 색인"></div></div>
     </section>
@@ -153,7 +152,8 @@
       <aside class="card stack" aria-label="입장 안내">
         <span class="sub">학생 입장 코드</span>
         <div class="joincode" id="live-code">––––––</div>
-        <p class="sub">학생은 <b id="live-url"></b>에서 코드를 입력합니다.</p>
+        <div class="join-qr" id="live-qr" hidden></div>
+        <p class="sub">휴대폰 카메라로 QR을 찍으면 바로 입장해요. 또는 <b id="live-url"></b>에서 코드를 입력합니다.</p>
         <button class="btn dark block" type="button" id="code-full">코드를 화면 가득 띄우기</button>
         <div class="row between"><span class="sub">입장한 학생</span><b id="live-joined">0명</b></div>
         <div class="row between"><span class="sub">받은 질문</span><b id="live-total">0개</b></div>
@@ -219,12 +219,13 @@
 
 <div class="projector" id="projector" hidden>
   <div class="top"><span class="label" id="proj-label">학생 질문</span><span class="sub">입장 코드 <b id="proj-code"></b></span></div>
-  <p class="q" id="proj-text"></p>
+  <div class="proj-body"><div class="proj-qr" id="proj-qr" hidden></div><p class="q" id="proj-text"></p></div>
   <div class="bottom"><span class="sub" id="proj-meta"></span>
     <div class="row"><button class="btn" type="button" id="proj-close">보드로 돌아가기</button><button class="btn" type="button" id="proj-prev">이전 질문</button><button class="btn dark" type="button" id="proj-next">다음 질문</button></div></div>
 </div>
 
 <script src="assets/qu-api.js"></script>
+<script src="assets/vendor/qrcode-generator-1.4.4.js"></script>
 <script src="assets/qu-objective.js"></script>
 <script src="assets/qu-google.js"></script>
 <script src="assets/qu-live-protocol.js"></script>

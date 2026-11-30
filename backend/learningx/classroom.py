@@ -151,6 +151,8 @@ class SessionQuestion(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, nullable=False)
 
 
+# "헷갈려요" reactions were removed from the product (faculty interview, 2026-11): the tables stay
+# so data already recorded is kept, but nothing writes or reads them any more.
 class SlideConfusion(Base):
     __tablename__ = "slide_confusions"
     session_id: Mapped[str] = mapped_column(ForeignKey("class_sessions.id"), primary_key=True)
@@ -174,13 +176,6 @@ class SlideConfusionGeneration(Base):
     page: Mapped[int] = mapped_column(Integer, primary_key=True)
     student_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
     tag_id: Mapped[str] = mapped_column(String(64), nullable=False)
-
-
-def _confusion_tag(vote, generation):
-    if generation is not None:
-        return generation
-    legacy = f"{vote.session_id}:{vote.page}:{vote.student_id}"
-    return hashlib.sha256(legacy.encode()).hexdigest()
 
 
 class QuestionAnchor(Base):
@@ -245,11 +240,6 @@ class SlideAnchor(BaseModel):
     y: float = Field(ge=0, le=1)
     quote: str = Field(default="", max_length=240)
     rects: list[SlideRectangle] = Field(default_factory=list, max_length=2048)
-
-
-class ConfusionRequest(BaseModel):
-    page: int = Field(ge=1)
-    anchor: SlideAnchor | None = None
 
 
 class SessionAsk(BaseModel):
@@ -845,35 +835,6 @@ def _snapshot(db, current, user, faculty, version, cursor=None):
     index = [{"id": row.id, "level": row.level, "page": row.page, "text": row.latest_text,
               "anchor": json.loads(row.location) if row.location else None}
              for row in query.order_by(order_time, SessionQuestion.id).limit(500)]
-    confusion = None
-    if slide:
-        votes = db.query(SlideConfusion).filter_by(session_id=session_id, page=slide.page)
-        vote_rows = votes.outerjoin(
-            SlideConfusionArea, (SlideConfusion.session_id == SlideConfusionArea.session_id)
-            & (SlideConfusion.page == SlideConfusionArea.page)
-            & (SlideConfusion.student_id == SlideConfusionArea.student_id),
-        ).outerjoin(
-            SlideConfusionGeneration, (SlideConfusion.session_id == SlideConfusionGeneration.session_id)
-            & (SlideConfusion.page == SlideConfusionGeneration.page)
-            & (SlideConfusion.student_id == SlideConfusionGeneration.student_id),
-        ).with_entities(SlideConfusion, SlideConfusionArea.rectangles, SlideConfusionGeneration.tag_id)
-        rows = (vote_rows if faculty else vote_rows.filter(SlideConfusion.student_id == user.id)).all()
-        if faculty or rows:
-            confusion = {"count": len(rows)} if faculty else {"mine": True}
-            spots = {}
-            for vote, rects, generation in rows:
-                cell = (vote.x, vote.y) if vote.x is not None else (-1, -1)
-                x, y = (vote.x / 20, vote.y / 20) if vote.x is not None else (.05, .08)
-                spot = spots.setdefault(cell, {"x": x, "y": y, "count": 0, "tag_ids": []})
-                spot["count"] += 1
-                spot["tag_ids"].append(_confusion_tag(vote, generation))
-                if rects and ("rects_json" not in spot or rects < spot["rects_json"]):
-                    spot["rects_json"] = rects
-            for spot in spots.values():
-                spot["tag_ids"].sort()
-                if "rects_json" in spot:
-                    spot["rects"] = json.loads(spot.pop("rects_json"))
-            confusion["spots"] = [spots[key] for key in sorted(spots)]
     snapshot = _slide_metadata(slide, version)
     if not faculty:
         snapshot = _student_slide(snapshot)
@@ -895,7 +856,7 @@ def _snapshot(db, current, user, faculty, version, cursor=None):
         (chat_open(db, session_id), browse_pages(db, session_id))
     return {"status": current.status, "chat_open": chat,
             "browse_pages": browse, "slide": snapshot, "index": index,
-            "confusion": confusion, "transitions": transitions}
+            "transitions": transitions}
 
 
 @router.get("/sessions/{session_id}/live/document")
@@ -1430,78 +1391,6 @@ def join(data: JoinRequest, request: Request, response: Response, db: Session = 
             "session": _public_session(db, s),
             "initial_live": {"status": s.status, "slide": _student_slide(_slide_metadata(db.get(LiveSlide, s.id))),
                              "index": []}}
-
-
-@router.put("/sessions/{session_id}/live/confusion")
-def flag_confusion(session_id: str, data: ConfusionRequest, db: Session = Depends(session), user: User = Depends(actor)):
-    current = _participant_session(db, session_id, user)
-    # Serialize duplicate votes together with live state changes.
-    db.refresh(current, with_for_update=True)
-    if current.status != "OPEN":
-        raise HTTPException(423, "The class is not taking feedback right now")
-    slide = db.get(LiveSlide, session_id)
-    # Accept a reaction when the presenter advances before the student submits it.
-    if not slide or (slide.page != data.page and not db.query(LiveTransition).filter_by(
-        session_id=session_id, page=data.page,
-    ).first()):
-        raise HTTPException(409, "The page has not been shared")
-    anchor = data.anchor
-    x = round(anchor.x * 20) if anchor else None
-    y = round(anchor.y * 20) if anchor else None
-    key = (session_id, data.page, user.id)
-    vote = db.get(SlideConfusion, key)
-    area = db.get(SlideConfusionArea, key)
-    rects = json.dumps([rect.model_dump() for rect in anchor.rects]) if anchor and anchor.rects else None
-    if vote and (vote.x, vote.y) == (x, y) and (area.rectangles if area else None) == rects:
-        return {"page": data.page}
-    db.merge(SlideConfusion(session_id=session_id, page=data.page, student_id=user.id, x=x, y=y))
-    db.merge(SlideConfusionGeneration(session_id=session_id, page=data.page, student_id=user.id, tag_id=uid()))
-    if rects:
-        db.merge(SlideConfusionArea(session_id=session_id, page=data.page, student_id=user.id, rectangles=rects))
-    elif area:
-        db.delete(area)
-    db.commit()
-    notify(session_id)
-    return {"page": data.page}
-
-
-class ConfusionAcknowledgement(BaseModel):
-    page: int = Field(ge=1)
-    version: str = Field(min_length=1, max_length=64)
-    tag_ids: list[str] = Field(min_length=1, max_length=5000)
-
-
-@router.post("/sessions/{session_id}/live/confusion/acknowledge")
-def acknowledge_confusion(session_id: str, data: ConfusionAcknowledgement,
-                          credentials: HTTPAuthorizationCredentials | None = Depends(scheme),
-                          db: Session = Depends(session)):
-    # Use the same lock as tag updates, session closure, and page publishing.
-    locked = db.execute(select(ClassSession.id).where(ClassSession.id == session_id)
-                        .with_for_update()).scalar_one_or_none()
-    if locked is None:
-        raise HTTPException(404, "Session not found")
-    user, current, faculty, slide, _ = _live_reader(db, credentials, session_id, include_page=True)
-    if current.status == "CLOSED" or not slide or slide.version != data.version or slide.page != data.page:
-        raise HTTPException(409, "This page is no longer being shared")
-    votes = db.query(SlideConfusion, SlideConfusionGeneration.tag_id).outerjoin(
-        SlideConfusionGeneration, (SlideConfusion.session_id == SlideConfusionGeneration.session_id)
-        & (SlideConfusion.page == SlideConfusionGeneration.page)
-        & (SlideConfusion.student_id == SlideConfusionGeneration.student_id),
-    ).filter(SlideConfusion.session_id == session_id, SlideConfusion.page == data.page)
-    if not faculty:
-        votes = votes.filter(SlideConfusion.student_id == user.id)
-    target_ids = set(data.tag_ids)
-    students = [vote.student_id for vote, generation in votes
-                if _confusion_tag(vote, generation) in target_ids]
-    removed = len(students)
-    if students:
-        for model in (SlideConfusionArea, SlideConfusionGeneration, SlideConfusion):
-            db.query(model).filter(model.session_id == session_id, model.page == data.page,
-                                   model.student_id.in_(students)).delete(synchronize_session=False)
-    db.commit()
-    if removed:
-        notify(session_id)
-    return {"removed": removed}
 
 
 def _lock_open(db, s):
