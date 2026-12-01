@@ -58,6 +58,7 @@
 | I23 | (오개념·단계별 지원) 학생 말이 교안·교수자 확인 오개념과 어긋나 보이면 모델이 `concern=misconception`으로 표시하고 비교·반례·사례를 질문으로 던진다. 지원 메시지(`support`)는 hint/compare/example/explain 중 서버가 허용한 유형만, 해요체 140자 이내 서술(물음표 없음)이며 근거 ID는 승인된 것만 쓴다. hint/compare/example은 교안 관계를 알려 주지 않고, explain은 막힘이 2번 이어지거나 같은 오개념이 반복될 때만, 서명 근거 쪽수를 달고 근거를 베끼지 않아야 한다. 규칙에 어긋난 지원은 버려도 대화는 계속된다 | `thinking.support_allowed/check_support` | `test_support_is_limited...`, `test_explanation_needs...`, `test_support_that_tells...` |
 | I24 | (실제 발전) 모델은 Paul-Elder 기준(정확성·관련성·논리·깊이)과 직전 발화 대비 변화(`first/improved/same/regressed`)를 `thread.progress`로 낸다. 값이 이상하면 `unknown`/없음으로 기록하고 대화는 계속한다. 최종 질문은 오개념 표시가 남았거나 `regressed`이면 교수자 전달을 제안하지 않는다 | `thinking.clean_progress`, `final_proposal` | `test_progress_is_read...`, `test_a_question_is_not_proposed...` |
 | I25 | (마무리) 역질문이 3번 이어진 뒤(`REFRAME_AFTER`) 학생에게 처음 질문을 다시 써 보게 한다. 모델이 따르지 않으면 한 번 다시 묻고, 그래도 안 되면 고정 질문(`REFRAME_PROBE`)으로 대신한다. 학생이 이미 최종 질문을 썼거나 이미 한 번 물었으면 다시 묻지 않는다. 모델이 없어도 같다 | `thinking.reframe_due`, `coaching.run_coaching`, `_thinking_fallback` | `test_closing_reframe_after_a_few_follow_ups` |
+| I26 | (외부 지식) 교안 밖 분야 지식은 **질문을 더 깊게 만드는 데만** 쓴다. 교안 분석 때 미리 만든 외부 탐구 지점(`origin=external`)은 교안 개념에 걸려 있어 서명 근거 ID를 그대로 갖고, 질문 한 문장이며 외부 사실·수치·연도를 서술하지 않는다. 교수자가 확정한 것만, 그 수업이 외부 지식을 켠 경우에만 코칭에 들어가고(기본 꺼짐), 수업 중에는 검색하지 않는다. 학생 화면에는 외부 내용이 가지 않으며 `basis`는 모델에게만 가고 옮겨 쓰면 검증에서 막힌다 | `lesson_model.expand/for_course`, `lesson_models.CourseResearch`, `classroom._coach` | `ExternalExpansionTests`, `ExternalEndpointTests` |
 
 ## 운영 관측 (저장 코칭 JSON)
 

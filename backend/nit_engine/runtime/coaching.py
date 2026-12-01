@@ -61,6 +61,7 @@ student_question은 이번 학생 발화입니다. 질문일 수도, 주장이�
 - stuck이 있으면 학생이 막힌 상태입니다. 부담을 낮춘 짧은 질문(예: 어느 부분이 가장 헷갈리나요?)을 하세요.
 - question_frames: payload.question_frames.allowed가 true인 첫 질문에서만 학생 질문의 단어를 살려 한 단계 위 질문을 학생이 직접 완성하게 하는 질문 틀(빈칸 ___이 있고 ?로 끝나는 질문, 명령형 금지) 1~2개를 주세요. allowed가 false이면 반드시 빈 배열로 두세요.
 - selected_passage가 있으면 학생이 교안에서 고른 구절입니다. 그 구절의 낱말을 살려 학생이 말한 지점을 짚되, 구절을 그대로 인용해 되풀이하거나 설명하지 마세요.
+- lesson_model.seeds 중 origin이 external인 항목의 basis는 교수자가 확인한 교안 밖 분야 지식의 배경입니다. 질문을 더 날카롭게 만드는 데만 쓰고, basis의 내용을 reflection, follow_up_question, support에 서술하거나 옮기지 마세요. 외부 사실을 학생에게 알려 주는 문장은 쓰지 않습니다.
 - lesson_model이 없거나 비어 있으면 일반 탐구 질문(이유·조건·반례)으로 되묻고 probe는 {"seed_id": null, "grounded": false}로 두세요.
 - level_reason은 쓰지 마세요. growth_summary는 선택 키입니다.
 [연속성·진단·지원 규칙]
@@ -408,6 +409,7 @@ def run_coaching(out, question, policy, teacher_approved, signing_secret, authen
     conversation=None
     ground_state=None
     slice_=None
+    basis_texts=[]
     explored=[]
     stages=[]
     student_texts=[]
@@ -434,6 +436,7 @@ def run_coaching(out, question, policy, teacher_approved, signing_secret, authen
         slice_=lm.select(lesson_model,[*student_texts,question,passage],stage=_predicted_stage(stages),explored=explored)
         if slice_:
             payload['lesson_model']={k:slice_[k] for k in ('concepts','relations','seeds','recommended_seed','terms')}
+        basis_texts=[x['basis'] for x in (slice_ or {}).get('seeds',[]) if x.get('basis')]
         ground_state='none' if not lesson_model else ('matched' if slice_ else 'unmatched')
         if lesson_model and slice_:
             confirmed=_confirmed_misconceptions(lesson_model,slice_)
@@ -471,7 +474,7 @@ def run_coaching(out, question, policy, teacher_approved, signing_secret, authen
     for attempt in range(RETRY_LIMIT+1):
         try:
             response=gateway.generate(system,model_user if attempt==0 else model_user+'\n이전 응답이 스키마/정책 검증에 실패했습니다. 정확한 JSON 하나만 반환하세요.')
-            obj=validate_model_response(response.text,allowed,[v['text'] for v in id_map.values()],
+            obj=validate_model_response(response.text,allowed,[v['text'] for v in id_map.values()]+basis_texts,
                 with_relevance=bool(objective),student_question=question,thinking=thinking)
             thread=reflection=support=None
             soft=[]
@@ -497,7 +500,7 @@ def run_coaching(out, question, policy, teacher_approved, signing_secret, authen
                 if soft and attempt<RETRY_LIMIT:
                     raise InvalidModelOutput(soft[0])
                 support,support_dropped=tk.check_support(obj.get('support'),allowed=support_types,allowed_ids=allowed,
-                    evidence_texts=[v['text'] for v in id_map.values()],thread=thread,history=history,streak=streak,
+                    evidence_texts=[v['text'] for v in id_map.values()]+basis_texts,thread=thread,history=history,streak=streak,
                     model=lesson_model,said=[*student_texts,question])
                 if reframe_due and not thread['reframe'] and thread['stage']!='final':
                     # The closing step must happen even when the model did not take it.

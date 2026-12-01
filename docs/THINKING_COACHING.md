@@ -28,7 +28,7 @@
 - `GET /v1/materials/{id}/lesson-model/feedback` — 환류 제안 (헷갈려요 페이지 집계, 정체된 seed)
 
 ### 환경변수
-`NIT_COACHING_MODE`(기본 thinking, `legacy`면 v5 흐름), `NIT_STUDENT_LEVEL_VISIBLE`(기본 0), `NIT_LESSON_MODEL_AUTOGEN`(기본 1), `NIT_LESSON_MODEL_MAX_CALLS`(기본 12), `NIT_LESSON_MODEL_MAX_TOKENS`(2048), `NIT_LESSON_MODEL_TIMEOUT`(90)
+`NIT_COACHING_MODE`(기본 thinking, `legacy`면 v5 흐름), `NIT_STUDENT_LEVEL_VISIBLE`(기본 0), `NIT_LESSON_MODEL_AUTOGEN`(기본 1), `NIT_LESSON_MODEL_MAX_CALLS`(기본 12), `NIT_LESSON_MODEL_MAX_TOKENS`(2048), `NIT_LESSON_MODEL_TIMEOUT`(90), `NIT_RESEARCH_MODE`(model), `NIT_RESEARCH_MAX_CALLS`(3), `NIT_SEARCH_URL`, `NIT_SEARCH_API_KEY`
 
 ## 사고 발전형 흐름에서 알아 둘 점
 - 학생의 중간 발화(가설·답)는 질문이 아니라서 적합성 검사가 보드 제출을 막는다. 교수자에게는 최종 질문만 간다(명세 §3, §7.2와 일치).
@@ -41,6 +41,13 @@
 - 화면: 채팅에는 구체적 피드백(`reflection`) + 질문 + 필요할 때 지원 말풍선만 두고, 사고 단계와 변화(`improved/same/regressed`)는 콩나무 패널의 사고 흐름 영역으로 옮겼다. 역질문이 이어진 뒤에는 "처음 질문 다시 쓰기" 버튼이 나온다.
 - 막힌 한 단어 답: 사고 대화의 고쳐 쓰기에서 "모르겠어요" 같은 짧은 답은 더 이상 적합성 검사에서 차단되지 않고 코치에게 가서 지원을 받는다(`coaching_route(..., dialogue=True)`). 첫 질문은 그대로 내용이 있어야 한다.
 - 열어 둔 결정: `explain`(직접 설명)은 "정답·해설 금지" 원칙의 예외다. 서명 근거가 있고 막힘/오개념이 반복될 때만 짧게 허용하며, 쓰지 않으려면 `scaffold.allowed`에서 빼면 된다(`thinking.support_allowed`).
+
+## 외부 지식 질문 (선택)
+교안만으로는 질문 수준에 맞는 되물음이 얕아지는 문제를 위해, **교안 분석 때 한 번** 교안 밖 분야 지식으로 탐구 지점을 더 만든다. 수업 중에는 검색도 추가 모델 호출도 없어 답이 느려지지 않는다.
+- 만드는 곳: `lesson_models.build` 뒤에 `lesson_model.expand`(최대 `NIT_RESEARCH_MAX_CALLS`=3회). 실패해도 지식 모델 빌드는 성공한다. 다시 만들기를 눌러야 기존 교안에도 생긴다
+- 모드 `NIT_RESEARCH_MODE`: `model`(기본, 모델의 분야 지식, 출처 없음) · `search`(`NIT_SEARCH_URL`·`NIT_SEARCH_API_KEY`의 Tavily식 검색 API로 개념별 메모를 모아 출처 URL과 함께 제안, 45초 예산) · `off`
+- 외부 탐구 지점은 개념에 걸린 질문 한 문장 + 교수자용 `basis`(120자) + 출처. 처음엔 `inferred`이고 **교수자가 확정한 것만** 쓰인다. 출처 없는 항목은 패널에 경고가 붙는다
+- 수업(코스)별 스위치 `PUT /v1/courses/{id}/research`, 기본 꺼짐. 켜도 학생에게 외부 사실을 알려 주지 않고 질문만 날카로워진다(가드레일 I26)
 
 ## 다음에 할 만한 것 (명세 §15~16)
 - 시범 수업 후 §13 지표 측정(grounded 비율, 관계 서술 0건, 최종 질문 도달률)과 임계값 조정(`CONFUSION_PROPOSAL`, `STALL_PROPOSAL`)

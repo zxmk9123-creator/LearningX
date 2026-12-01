@@ -519,14 +519,16 @@ def _stored_anchor(db, row) -> dict | None:
 def _coach(db, s: ClassSession, user: User, text: str, history: dict | None = None, anchor: dict | None = None) -> dict:
     # One round trip for the material, the course and its owner; kept for the rest of the
     # request so the suitability check reads them from the identity map.
-    found = (db.query(Material, Course, User, lesson_models.LessonModelCurrent).select_from(Material)
+    found = (db.query(Material, Course, User, lesson_models.LessonModelCurrent, lesson_models.CourseResearch)
+             .select_from(Material)
              .join(Course, Course.id == s.course_id)
              .outerjoin(User, User.id == Course.created_by)
              .outerjoin(lesson_models.LessonModelCurrent, lesson_models.LessonModelCurrent.material_id == Material.id)
+             .outerjoin(lesson_models.CourseResearch, lesson_models.CourseResearch.course_id == Course.id)
              .filter(Material.id == s.material_id).first())
     if not found:
         raise HTTPException(404, "Session material not found")
-    m, c, owner, lesson_pointer = found
+    m, c, owner, lesson_pointer, research = found
     keep(db, m, c, owner)
     profile = session_profile(db, s.id)
     objective = coaching_payload(profile) if profile else None
@@ -545,6 +547,12 @@ def _coach(db, s: ClassSession, user: User, text: str, history: dict | None = No
             lesson, lesson_version = lesson_models.effective(db, m.id, fingerprint, lesson_pointer)
             context["mode"] = "thinking"
             context["lesson_model"] = lesson_version
+            # External-knowledge seeds reach coaching only when the course allows them and faculty
+            # confirmed them; the key changes only when that makes a difference.
+            allowed = nit.lesson_model_module().for_course(lesson, bool(research and research.enabled))
+            if allowed is not lesson and any(x.get("origin") == "external" for x in allowed.get("inquiry_seeds", [])):
+                context["external_research"] = True
+            lesson = allowed
         if anchor and anchor.get("quote"):
             # Same words, different selected passage: a different decision.
             context["passage"] = hashlib.sha256(f"{anchor.get('page')}|{anchor['quote']}".encode()).hexdigest()[:24]

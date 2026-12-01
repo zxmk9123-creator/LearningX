@@ -618,3 +618,5 @@ body.tab-ask:has(#screen-coach:not([hidden]):not(.is-chat-locked)){padding-botto
 .follow-up{display:block;margin-top:2px}
 .support{display:flex;flex-wrap:wrap;gap:6px;align-items:center;background:var(--surface-2,#f3f4f6);border-radius:12px;padding:8px 10px;font-size:14px}
 .support-kind{font-size:12px;font-weight:700;color:var(--primary)}
+.lm-research{margin:8px 0;padding:8px 0}
+.lm-basis{display:block;margin-top:2px}
