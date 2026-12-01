@@ -576,12 +576,3 @@ def reveal(text, model, student_texts):
         if all(_said(c, words) for c in ends) and not all(_said(c, said) for c in ends):
             return 'guardrail_reveals_relation'
     return None
-
-
-def unsaid_concepts(text, model, student_texts):
-    """Lesson concepts named in text that the student never mentioned."""
-    if not model or not text:
-        return []
-    said = _words(' '.join(t for t in student_texts if isinstance(t, str)))
-    words = _words(text)
-    return [c['id'] for c in _active(model.get('concepts', [])) if _said(c, words) and not _said(c, said)]

@@ -14,14 +14,13 @@ import unittest
 import zlib
 
 from pptx import Presentation
-from pptx.dml.color import RGBColor
 from pptx.oxml.xmlchemy import OxmlElement
-from pptx.util import Inches,Pt
+from pptx.util import Inches
 
 SCRIPTS=Path(__file__).resolve().parents[1]/"nit_engine"/"scripts"
 sys.path.insert(0,str(SCRIPTS))
 from pptx_layout_resolver import normalized_wingdings_text
-from ingest import pptx_pages, pptx_media_coverage, plan_vision
+from ingest import pptx_pages, pptx_media_coverage
 from lesson_boundary import detect
 from quality_gate import evaluate
 

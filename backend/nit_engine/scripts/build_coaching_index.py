@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Build deterministic source-grounded scaffolds; never invent definitions or questions as source facts."""
-import argparse, json, re
+import argparse, json
 from pathlib import Path
-from policy import authorize
 STEMS={
  'apply':'이 개념을 다른 상황에 적용하면 어떤 차이가 나타날까요?',
  'analyze':'이 현상의 원인과 결과를 구분하면 무엇이 달라지나요?',

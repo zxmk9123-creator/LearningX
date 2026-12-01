@@ -1,5 +1,4 @@
 """Server-side authorization gate: deny by default; not a regulatory classifier."""
-from typing import Literal
 VALID={'PROHIBITED','RESTRICTED_HINT_ONLY','PERMITTED'}
 def authorize(policy: str, action: str, role: str='student', teacher_approved: bool=False):
     if policy not in VALID: return False

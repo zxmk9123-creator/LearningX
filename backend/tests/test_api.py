@@ -1,6 +1,5 @@
 """Pilot backend authorization and workflow tests (frozen engine mocked only)."""
 import hashlib
-import io
 import json
 import os
 import tempfile
@@ -120,8 +119,6 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(self.req("GET",f"/v1/courses/{cid}/materials",self.to).status_code,403)
 
     def test_07_forged_token_and_evidence_boundary(self):
-        from learningx.security import secret
-        from learningx.storage import Material
         import jwt
         from datetime import datetime,timedelta,timezone
         forged=jwt.encode({"sub":self.student_id,"aud":"learningx","iss":"learningx-server",

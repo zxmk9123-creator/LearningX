@@ -16,7 +16,6 @@ os.environ.setdefault("NIT_STORAGE_DIR", str(Path(TEMP.name) / "private"))
 
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.testclient import TestClient
-from starlette.middleware import Middleware
 
 from learningx import api
 

@@ -5,7 +5,6 @@ shift, probe) and a reflection sentence. Everything here is deterministic: it sh
 conversation the model sees and accepts or rejects what the model wrote. The thinking
 state is recomputed from the stored turns every time; nothing about a student is learned.
 """
-import os
 import re
 
 from .guardrails import _squash, followup_violation
@@ -37,14 +36,6 @@ REFRAME_PROBE = '처음 질문을 지금 알게 된 생각으로 다시 써 본�
 ORIGIN_PROBE = '처음에 가장 알고 싶었던 점과 지금 이야기가 어떻게 이어질까요?'
 STUCK_PROBE = '어느 부분이 가장 헷갈리나요?'
 STUCK_PROBE_NEXT = '지금 떠오르는 낱말이나 장면 하나만 적어 볼까요?'
-
-
-def stuck_frames_after():
-    """How many stuck turns in a row before question frames are offered (spec §16, open)."""
-    try:
-        return max(1, int(os.environ.get('NIT_STUCK_FRAMES_AFTER', '2')))
-    except ValueError:
-        return 2
 
 
 _STUCK_WORDS = re.compile(r'모르겠|잘\s*모르|모름|몰라|글쎄|헷갈|어려워|어렵네|막혔|생각이\s*안|^\s*(?:네|예|응|음+|아니요?|ㅇㅇ|ㅠ+|ㅜ+|\.+|\?+)\s*$')
@@ -355,8 +346,11 @@ def check_support(value, *, allowed, allowed_ids, evidence_texts, thread, histor
 
 
 def student_thread(thread):
-    """What a student may see of the thinking state: the stage and the change, never IDs."""
+    """What a student may see of the thinking state: the stage, the change and whether the thinking
+    really moved (never IDs, claims or the grounding)."""
     if not isinstance(thread, dict) or thread.get('stage') not in STAGES:
         return None
+    progress = thread.get('progress') if isinstance(thread.get('progress'), dict) else {}
+    change = progress.get('change')
     return {'stage': thread['stage'], 'stage_label': STAGE_LABELS[thread['stage']],
-            'shift': thread.get('shift') or None}
+            'shift': thread.get('shift') or None, 'change': change if change in CHANGES else None}

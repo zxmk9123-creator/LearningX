@@ -18,8 +18,7 @@ def root():
     path=(Path(configured).expanduser() if configured
           else Path(__file__).resolve().parents[1]/"nit_engine")
     required=("scripts/ingest.py","scripts/parser_audit.py",
-              "scripts/verified_coaching.py","scripts/review_auth.py",
-              "scripts/text_normalization.py","scripts/verify_artifacts.py",
+              "scripts/verified_coaching.py","scripts/text_normalization.py",
               "runtime/coaching.py","runtime/gateway.py")
     if not all((path/rel).is_file() for rel in required):
         raise HTTPException(503,"Frozen NIT engine is not fully installed")

@@ -1,17 +1,13 @@
 """Server-side hash, size and upload bucket CORS safety contracts."""
 import hashlib
-import io
-import os
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
 
-from learningx.ingest_queue import _download_verified, MAX_UPLOAD_BYTES
+from learningx.ingest_queue import _download_verified
 from learningx.configure_cors import desired, matches
 from test_store import FakeS3
-from fastapi import HTTPException
 
 
 class WorkerSecurityTests(unittest.TestCase):

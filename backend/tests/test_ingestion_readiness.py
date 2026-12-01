@@ -3,10 +3,8 @@ import unittest
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from test_api import app
 from learningx.ingest_queue import _claim, _owned_job, _renew_lease, MAX_ATTEMPTS, WORKER_LEASE_SECONDS, process_next_job
 from learningx.storage import SessionLocal, User, Course, IngestJob, init_db
-from test_engine_regressions import ROOT
 from content_roles import classify_page
 
 

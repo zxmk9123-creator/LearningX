@@ -3,7 +3,7 @@
 Signature ensures a student cannot edit review JSON to self-approve. The host
 service MUST authenticate reviewer and securely manage the secret.
 """
-import argparse,hashlib,hmac,json,os,datetime,re,unicodedata
+import argparse,hashlib,hmac,json,os,re,unicodedata
 from pathlib import Path
 from policy import authorize
 # Shown when no model can coach (guest classes, no model configured): plain words a
