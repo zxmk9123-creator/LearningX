@@ -15,8 +15,8 @@
 | 1 | 결정론 차단 규칙 | 질문 형식 아님, 정보 조회 등 → `suitability_blocked` (모델 호출 없음) | `rule_reasons` — 저장된 판정보다 항상 우선 (`effective_check`) |
 | 2 | **결정 원장** `root_judgments` | 같은 맥락에서 같은 질문 → 저장된 결정을 그대로 재생 (모델 호출 없음) | 같은 교안 맥락에서 같은 질문 → 저장된 판정 재생 |
 | 3 | 근거 권한 검사 | 교수자 서명 근거 없음, 승인 안 된 쪽 인용 → 고정 폴백 | — |
-| 4 | 모델 제안 | 스키마 → 정책 → 가드레일 → 수준 규칙 순으로 검증한 뒤에만 채택하고 원장에 기록 | 스키마·이유 코드 검증 뒤 채택하고 원장에 기록 |
-| 5 | 실패 | 고정 폴백 문구 + **판정 보류**. 원장에 기록하지 않음 | 재시도 후 `check_unavailable`. 원장에 기록하지 않음 |
+| 4 | 모델 제안 | 역질문의 안전 규칙(I4·I15·I16) → 수준 규칙 순으로 검증한 뒤에만 채택하고 원장에 기록. 형식 어긋남(I27)은 보정하거나 그 부분만 버린다 | 스키마·이유 코드 검증 뒤 채택하고 원장에 기록 |
+| 5 | 실패 | 역질문이 안전 규칙을 어겼거나 JSON·역질문 자체가 없을 때만 고정 폴백 문구 + **판정 보류**. 원장에 기록하지 않음 | 재시도 후 `check_unavailable`. 원장에 기록하지 않음 |
 
 ## 결정 원장 키
 
@@ -25,7 +25,7 @@
 - **정규화:** NFKC, 연속 공백을 하나로, 끝의 물음표·마침표 제거.
 - **코칭 맥락 지문:** 교안 ID와 sha256, 서명 근거 집합 지문, 코스 정책, 교수자 승인 여부, 학습목표 프로필 버전, 고쳐 쓰기일 때는 이전 턴 대화 지문(턴 목록·단계·탐구 지점 포함), 사고 발전형 모드와 수업 지식 모델 버전(`lesson_model_version`).
 - **적합성 맥락 지문:** 교안 ID, 코스명, 쪽, 학생이 선택한 인용, 학습목표.
-- **코칭 루트 정책 버전** = `nit_coaching_v1 + coaching-prompt-v7 + level-rubric-v1 + guardrails-v3 + thinking-v5`
+- **코칭 루트 정책 버전** = `nit_coaching_v1 + coaching-prompt-v7 + level-rubric-v1 + guardrails-v4 + thinking-v6`
 - **적합성 루트 정책 버전** = `suitability-v1 + suitability-prompt-v1`
 - **규칙을 하나라도 바꾸면 해당 버전을 올린다.** 그러면 원장이 새로 시작되어, 옛 결정이 새 규칙 아래에서 재생되지 않는다.
 
@@ -46,7 +46,7 @@
 | I11 | 수준 이유(`level_reason`)는 최종 수준을 학생에게 직접 말하는 해요체 한 문장이다(80자 이내, 물음표·3인칭·정답 암시 없음). 모델 이유가 다른 수준을 말하거나 규칙에 어긋나면 규칙 단서 이유(`RULE_REASONS`), 단서가 없으면 수준 문장(`TIER_REASONS`)을 쓴다. 검증된 판정에는 언제나 이유가 붙는다 | `_clean_reason`, `_reason_for` | `test_coaching_phase2.ReasonTests` |
 | I12 | 질문 틀(`question_frames`)은 빈칸(`___`)이 있는 질문 최대 2개이며, 빈칸을 채워 루브릭으로 판정했을 때 학생 질문보다 높은 수준이어야 한다. 같은 수준·단서 없음·명령형("~해 보세요?")·빈칸 없음·정답 암시·학생 질문 되풀이는 버리고, 남는 틀이 없으면 고정 템플릿을 쓴다 | `_clean_frames`, `_frames_above`, `guideFor` | `test_coaching_phase2.FrameTests` |
 | I13 | 고쳐 쓰기에는 같은 질문의 이전 턴(처음 질문, 직전 질문, 직전 역질문·수준)을 서버 기록에서만 넘긴다. 직전 역질문을 그대로 되풀이하면 거절한다. 대화 지문이 원장 맥락에 들어가 다른 대화 뒤의 같은 문장은 새로 판정한다 | `_coaching_history`, `_conversation`, `classroom._coach` | `test_coaching_phase2.ConversationTests` |
-| I14 | (사고 발전형) 응답은 학생이 한 말을 짚는 해요체 한 문장(`reflection`)과 질문 한 문장이다. reflection은 학생 발화의 낱말을 하나 이상 쓰고, 일반적인 칭찬·정답 암시·물음표가 없다 | `runtime/thinking.check_reflection` | `test_thinking_coaching.GuardrailTests` |
+| I14 | (사고 발전형) 학생에게 가는 `reflection`은 학생이 한 말을 짚는 해요체 한 문장이고, 학생 발화의 낱말을 하나 이상 쓰며, 일반적인 칭찬·정답 암시·교안 관계·물음표가 없다. 규칙을 어긴 reflection은 첫 문장만 남겨 한 번 다시 검사하고, 그래도 어기면 **버린다**(화면에는 질문만 간다). 어긴 문장이 학생에게 가는 일은 없고, reflection 때문에 질문을 잃는 일도 없다 | `runtime/thinking.check_reflection`, `settle_reflection` | `test_thinking_coaching.GuardrailTests` |
 | I15 | 대화의 이전 역질문과 이미 다룬 탐구 지점(seed)은 되풀이하지 않는다. 역질문은 한 문장이다 | `thinking.check_follow_up`, `check_thread` | `AppendixAScenarioTests.test_turn_3...` |
 | I16 | 학생이나 앞선 대화에 나오지 않은 지식 모델 관계(두 개념의 연결)를 역질문·reflection에 담지 않는다 | `lesson_model.reveal` | `test_follow_up_may_not_tell_a_relation`, `test_reflection_may_not_state_a_lesson_relation` |
 | I17 | 지식 모델의 모든 개념·관계·탐구 지점은 서명 근거 ID를 가진다. 개념 용어는 인용 근거에 나타나고, 추출 관계의 두 개념은 인용 근거에 함께 나타나며, 탐구 지점 힌트는 관계를 서술하지 않는 질문 한 문장이다. 서명 근거가 바뀌면 그 모델은 쓰지 않는다 | `runtime/lesson_model._Builder`, `lesson_models.effective` | `test_thinking_coaching.ValidatorTests`, `test_lesson_model_review_api` |
@@ -59,6 +59,7 @@
 | I24 | (실제 발전) 모델은 Paul-Elder 기준(정확성·관련성·논리·깊이)과 직전 발화 대비 변화(`first/improved/same/regressed`)를 `thread.progress`로 낸다. 값이 이상하면 `unknown`/없음으로 기록하고 대화는 계속한다. 최종 질문은 오개념 표시가 남았거나 `regressed`이면 교수자 전달을 제안하지 않는다 | `thinking.clean_progress`, `final_proposal` | `test_progress_is_read...`, `test_a_question_is_not_proposed...` |
 | I25 | (마무리) 역질문이 3번 이어진 뒤(`REFRAME_AFTER`) 학생에게 처음 질문을 다시 써 보게 한다. 모델이 따르지 않으면 한 번 다시 묻고, 그래도 안 되면 고정 질문(`REFRAME_PROBE`)으로 대신한다. 학생이 이미 최종 질문을 썼거나 이미 한 번 물었으면 다시 묻지 않는다. 모델이 없어도 같다 | `thinking.reframe_due`, `coaching.run_coaching`, `_thinking_fallback` | `test_closing_reframe_after_a_few_follow_ups` |
 | I26 | (외부 지식) 교안 밖 분야 지식은 **질문을 더 깊게 만드는 데만** 쓴다. 교안 분석 때 미리 만든 외부 탐구 지점(`origin=external`)은 교안 개념에 걸려 있어 서명 근거 ID를 그대로 갖고, 질문 한 문장이며 외부 사실·수치·연도를 서술하지 않는다. 교수자가 확정한 것만, 그 수업이 외부 지식을 켠 경우에만 코칭에 들어가고(기본 꺼짐), 수업 중에는 검색하지 않는다. 학생 화면에는 외부 내용이 가지 않으며 `basis`는 모델에게만 가고 옮겨 쓰면 검증에서 막힌다 | `lesson_model.expand/for_course`, `lesson_models.CourseResearch`, `classroom._coach` | `ExternalExpansionTests`, `ExternalEndpointTests` |
+| I27 | (형식 관용) 규칙은 **내용**과 **형식**으로 나뉜다. 내용(역질문의 정답 암시·교안 베끼기·교안 관계 서술·한국어 아님·한 문장 질문 아님·직전 역질문 반복)은 그대로 엄격하게 막고 폴백한다. 형식(여분 키, 틀린 `schema_version`, 허용 목록 밖 근거 ID, 빠졌거나 틀린 `thread`·`reflection`·`goal_relevance`)은 보정하거나 그 부분만 버린다. 근거 ID는 허용된 것만 남으므로 승인 안 된 근거 인용은 여전히 없다. 보정한 내용은 `repairs`·`soft_flags`에 운영 기록으로만 남고 학생 화면에는 가지 않는다. 재시도 때는 실패한 규칙 코드를 모델에게 알려 준다 | `coaching.validate_model_response`, `thinking.default_thread/settle_reflection`, `coaching._retry_note` | `test_form_slips_never_cost_the_student_the_turn`, `test_an_answer_hint_in_the_question_still_falls_back`, `test_the_retry_names_the_rule_that_failed` |
 | I28 | (답 누설 방지) ① 코치의 말(역질문·도움말)에 교안 블록의 28자 이상이 그대로(띄어쓰기·문장부호·대소문자 무시) 들어 있으면, 앞뒤에 다른 말을 붙였어도 거절한다. ② 두 개념의 관계를 말했는지 볼 때 "이미 말한 것"은 **학생이 쓴 말**만 센다. 코치가 앞서 던진 질문 속 개념은 세지 않는다(학생 말을 짚는 `reflection`만 예외: 학생이 코치가 쓴 용어로 바꿔 말하는 경우가 있어서). ③ 직접 설명(`explain`) 도움말은 근거 ID를 달았다는 것만으로 통과하지 않는다. 인용한 블록의 낱말로 이루어져 있어야 하고(2글자 조각 20% 이상), 문장이 말하는 개념 관계는 인용한 블록이 직접 담은 관계여야 한다(추론 관계·다른 블록의 관계는 버린다) | `guardrails.copied_span/grounded_in`, `lesson_model.revealed_relations`, `thinking.check_follow_up/check_support` | `test_leak_guards` |
 | I29 | (품질·운영) ① 역질문이 학생 질문과 80% 이상(글자 2개 조각 기준) 겹치면 되돌려주기로 보고 거절한다(학생 질문이 8자 미만이면 겹침은 보지 않는다). ② `reflection`은 학생이 쓴 주제 낱말(앞 두 글자 기준, 그런·어떻·우리 같은 기능어 제외)을 하나 이상 써야 한다. 학생이 주제 낱말을 쓰지 않았으면(예: "왜 그런가요?") 따지지 않는다. ③ 재작성 요청에는 걸린 규칙 코드와 바꿀 점을 알린다(`RETRY_HINTS`, 고정 문구만이며 모델이 쓴 말은 싣지 않는다). ④ 거절된 시도의 규칙 코드는 모두 턴 기록(`rej`)에 남고, 교수자 전용 `coaching-paths`가 규칙별 걸린 턴 수·비율, 기본 질문 대체율(`fallback_rate`), 재시도로 살아난 턴(`retry_recovered`)을 보여 준다. 학생 화면에는 나가지 않는다 | `guardrails.followup_violation`, `thinking.echoes_student`, `coaching.retry_note`, `classroom.coaching_paths` | `test_p2_quality`, `EndpointTests.test_faculty_sees_which_rules_turned_attempts_away_and_the_retry_names_the_rule` |
 
@@ -68,6 +69,7 @@
 - `root_policy`: 판정에 쓰인 루트 정책 버전.
 - `level_basis`: `rule:<단서>`, `model`, 또는 원장에서 재생한 경우 원래의 근거.
 - `model_observability.model`, `model_observability.model_level`: 이번 호출의 모델과 그 모델의 원판정. 재생된 결정에는 없음.
+- `repairs`: 보정한 형식 어긋남(`extra_keys`, `evidence_ids_trimmed`, `schema_version` 등). `soft_flags`: 버린 reflection(`reflection_dropped:<코드>`)·기본값으로 바꾼 thread(`thread_defaulted:<코드>`).
 - `model_errors`: 거절 사유 코드. 예: `InvalidModelOutput: guardrail_answer_leak`. 모델 원문은 기록하지 않는다.
 
 ## 변경 절차
