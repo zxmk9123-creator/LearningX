@@ -31,7 +31,7 @@
     deep: { stem: ST1 + ST2 + ST3, leaves: () => [...pair(342, 324), ...pair(258, 240), ...pair(155.5, 137.5), ...bud(99, 0.7)] },
   };
 
-  /** @param {'seed'|'shallow'|'mid'|'deep'} stage  @param {{panel?:boolean,label?:string}} opt */
+  /** @param {'seed'|'shallow'|'mid'|'deep'} stage  @param {{panel?:boolean,label?:string,marks?:Array}} opt */
   function plant(stage, opt = {}) {
     const st = STAGES[stage] || STAGES.seed;
     const panel = !!opt.panel;
@@ -44,7 +44,7 @@
       s('ellipse', { cx: 74, cy: 54, rx: 26, ry: 16, fill: cloud }),
       s('ellipse', { cx: 124, cy: 50, rx: 30, ry: 20, fill: cloud })));
     if (panel) {
-      for (const [y, t] of [[300, '얕은'], [200, '중간'], [95, '깊은']]) {
+      for (const [y, t] of (opt.marks || [[300, '얕은'], [200, '중간'], [95, '깊은']])) {
         svg.append(s('line', { x1: 4, y1: y, x2: 58, y2: y, stroke: '#127A66', 'stroke-width': 1, 'stroke-dasharray': '3 4' }));
         const label = s('text', { x: 4, y: y - 6, 'font-size': 12, 'font-weight': 700, fill: '#0D5C4C', 'font-family': FONT });
         label.textContent = t;

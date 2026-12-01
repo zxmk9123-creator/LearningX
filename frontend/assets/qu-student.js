@@ -81,6 +81,11 @@
     ] },
   };
   const BLANK = /_{2,}/;
+  // Thinking-development coaching: the student sees how their thinking moved, not a question level.
+  const THINK_TEXT = { reason: '이유 탐색', hypothesis: '가설 형성', counterexample: '반례 검토',
+    application: '사례 적용', final: '최종 질문' };
+  const THINK_PLANT = { reason: 'shallow', hypothesis: 'mid', counterexample: 'mid', application: 'deep', final: 'deep' };
+  const THINK_MARKS = [[300, '이유'], [200, '가설·반례'], [95, '적용·질문']];
 
   /* ---------- helpers ---------- */
   function setError(node, msg) {
@@ -207,7 +212,8 @@
     st.stage = stage;
     $('badge-plant').replaceChildren(plant(stage));
     $('badge-level').textContent = STAGE_TEXT[stage];
-    $('panel-plant').replaceChildren(plant(stage, { panel: true, label: `내 질문의 키: ${STAGE_TEXT[stage]}` }));
+    $('panel-plant').replaceChildren(plant(stage, { panel: true, label: `내 질문의 키: ${STAGE_TEXT[stage]}`,
+      marks: st.levelsVisible ? undefined : THINK_MARKS }));
     $('panel-cap').textContent = stage === 'deep' ? '구름 위까지 자랐어요! 교수자에게 보내 보세요.'
       : stage === 'seed' ? '질문을 쓰면 콩나무가 자라요. 구름 위까지 키워 보세요.'
         : `지금은 ${STAGE_TEXT[stage]}이에요. 한 마디 더 키워 볼까요?`;
@@ -770,7 +776,53 @@
     }
   });
 
+  function setThinkingStage(stage) {
+    const grown = THINK_PLANT[stage] || 'seed';
+    if (RANK[grown] > RANK[st.stage]) {
+      const chip = el('div', { class: 'growth' });
+      chip.append(plant(grown), document.createTextNode(`생각이 자랐어요 · ${THINK_TEXT[stage]}`));
+      $('thread').append(chip);
+    }
+    st.stage = grown;
+    $('badge-plant').replaceChildren(plant(grown));
+    $('badge-level').textContent = THINK_TEXT[stage];
+    $('panel-plant').replaceChildren(plant(grown, { panel: true, label: `내 생각의 흐름: ${THINK_TEXT[stage]}`, marks: THINK_MARKS }));
+    $('panel-cap').textContent = stage === 'final' ? '내 질문이 완성됐어요! 교수자에게 보내 보세요.'
+      : `지금은 ${THINK_TEXT[stage]} 단계예요. 생각을 한 걸음 더 이어 볼까요?`;
+  }
+
+  // Spec v2 §7, §10: reflect what the student said, ask one question, show the thinking flow.
+  // Question frames appear only when the student stayed stuck; levels are never shown.
+  function renderThinking(c, draft) {
+    st.levelsVisible = false;
+    const stage = c.thread && THINK_TEXT[c.thread.stage] ? c.thread.stage : null;
+    if (stage) setThinkingStage(stage);
+    const parts = [];
+    if (c.reflection) parts.push(el('span', { text: c.reflection }));
+    if (c.follow_up_question) parts.push(el('span', {}, el('b', { text: '생각해 볼 질문 · ' }), c.follow_up_question));
+    if (c.growth_summary) parts.push(el('span', { class: 'muted thinking-flow', text: `내 생각의 흐름 · ${c.growth_summary}` }));
+    if (c.journey && c.journey.first && c.journey.first !== c.journey.final) {
+      parts.push(el('span', { class: 'muted', text: `처음 질문 · ${c.journey.first}` }),
+        el('span', { class: 'muted', text: `지금 질문 · ${c.journey.final}` }));
+    }
+    const pages = c.evidence_refs ? [...new Set(c.evidence_refs.map((r) => r.page).filter(Boolean))] : [];
+    if (pages.length) parts.push(el('div', { class: 'row' }, ...pages.slice(0, 4).map((p) => el('span', { class: 'evidence', text: `근거 · 교안 p.${p}` }))));
+    if (c.final_proposal && !batchSupported) {
+      parts.push(el('div', { class: 'row' },
+        el('button', { class: 'btn primary', type: 'button', text: '교수자에게 보내기', onclick: submitCurrent }),
+        el('button', { class: 'btn', type: 'button', text: '더 다듬기', onclick: () => { $('q-input').value = st.current.text; updateComposer(); $('q-input').focus(); } })));
+    }
+    if (!parts.length) parts.push(el('span', { text: '어떤 점이 가장 궁금한지 한 문장으로 더 적어 볼까요?' }));
+    coachMsg(...parts);
+    const frames = (Array.isArray(c.question_frames) ? c.question_frames : [])
+      .filter((f) => typeof f === 'string' && BLANK.test(f)).slice(0, 2);
+    if (frames.length) renderQuestionGuide({ next: '막힐 때 써 볼 질문 틀', items: frames.map((f, i) => [`틀 ${i + 1}`, f]) }, draft);
+    if (!draft) $('q-input').placeholder = c.final_proposal ? '질문을 더 다듬거나 교수자에게 보내 보세요' : '내 생각을 이어서 적어 보세요';
+  }
+
   function renderCoaching(level, c, draft) {
+    if (c && c.level_visible === false) return renderThinking(c, draft);
+    if (c && c.level_visible) st.levelsVisible = true;
     if (level === 'unassessed') {
       // Offer guidance without assigning a level or advancing the plant.
       const parts = [el('span', { class: 'lv unassessed', text: levelText(level) }),
@@ -868,10 +920,10 @@
   function showSent(res) {
     showScreen('sent');
     const card = $('sent-card');
-    card.replaceChildren(
-      el('span', { class: `lv ${res.level}`, text: levelText(res.level) }),
+    card.replaceChildren(...[
+      res.level ? el('span', { class: `lv ${res.level}`, text: levelText(res.level) }) : null,
       el('b', { text: res.text }),
-      res.original && res.original !== res.text ? el('span', { class: 'muted', text: `처음 질문: ${res.original}` }) : null);
+      res.original && res.original !== res.text ? el('span', { class: 'muted', text: `처음 질문: ${res.original}` }) : null].filter(Boolean));
     $('sent-mine').textContent = `내가 보낸 질문 ${st.sentCount}개`;
     $('ask-another').disabled = !openForQuestions();
   }
@@ -907,7 +959,7 @@
       return;
     }
     $('mine-list').replaceChildren(...sent.map((q) => el('div', { class: 'sent-card', id: 'my-indexed-' + q.id },
-      el('div', { class: 'row between' }, el('span', { class: `lv ${q.level}`, text: levelText(q.level) }),
+      el('div', { class: 'row between' }, q.level ? el('span', { class: `lv ${q.level}`, text: levelText(q.level) }) : el('span', { class: 'muted', text: q.coaching?.growth_summary || '' }),
         el('span', { class: 'muted', text: q.submitted_at ? new Date(q.submitted_at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }) : '' })),
       el('span', {class: 'muted', text: [q.slide_page ? q.slide_page + '쪽' : '', q.submitted ? '전송됨' : '작성 중'].filter(Boolean).join(' · ')}),
       q.original !== q.text ? el('span' , { class: 'muted', text: `처음 질문 · ${q.original}` }) : null,

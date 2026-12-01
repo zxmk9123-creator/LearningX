@@ -45,6 +45,7 @@
   const authApi = client(() => null);
   // Unit learning objective step, shown after evidence approval and right before the class opens.
   const objectiveRules = window.QU.objectiveRules;
+  const lessonModel = window.QU.createLessonModelPanel?.({ api, root: $('lesson-model-panel') });
   const objectiveForm = window.QU.createObjectiveForm({ api, root: $('objective-form'), status: $('objective-status'),
     onState: paintObjectiveBar });
 
@@ -96,6 +97,7 @@
   }
 
   function screen(name) {
+    if (name !== 'objective') lessonModel?.stop();
     for (const s of document.querySelectorAll('[data-screen]')) s.hidden = s.id !== 'screen-' + name;
     show($('prepare-bar'), name === 'prepare');
     show($('objective-bar'), name === 'objective');
@@ -496,6 +498,7 @@
     setError($('objective-error'), null);
     $('approval-edit').setAttribute('href', `#prepare/${courseId}/${materialId}`);
     resetSkip();
+    lessonModel?.load(materialId);  // optional review; never blocks the objective step
     await objectiveForm.load(materialId);
   }
 

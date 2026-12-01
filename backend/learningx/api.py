@@ -9,7 +9,7 @@ import threading
 from contextlib import ExitStack
 from typing import Literal
 import anyio
-from fastapi import FastAPI, Depends, UploadFile, File, HTTPException, Response
+from fastapi import BackgroundTasks, FastAPI, Depends, UploadFile, File, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -22,6 +22,8 @@ from .ingest_queue import router as ingest_router
 from .guest import router as guest_router, is_guest
 from .classroom import router as classroom_router
 from .objectives import router as objectives_router
+from .lesson_models import router as lesson_models_router
+from . import lesson_models
 from .neon_identity import router as neon_identity_router
 
 app=FastAPI(title="LearningX NIT Backend",version="0.1.0",docs_url=None,redoc_url=None)
@@ -226,7 +228,7 @@ def list_candidates(material_id:str,db:Session=Depends(session),user:User=Depend
             "approved_count":nit.verified_count(out)}
 
 @app.post("/v1/materials/{material_id}/approve")
-def approve(material_id:str,data:Review,db:Session=Depends(session),user:User=Depends(actor)):
+def approve(material_id:str,data:Review,background_tasks:BackgroundTasks,db:Session=Depends(session),user:User=Depends(actor)):
     m=db.query(Material).filter_by(id=material_id).with_for_update().first()
     if not m:raise HTTPException(404,"Material not found")
     require_course(db,m.course_id,user,"faculty")
@@ -243,6 +245,9 @@ def approve(material_id:str,data:Review,db:Session=Depends(session),user:User=De
         private_store.persist_approval(m,out)
     audit(db,user.id,m.course_id,"evidence_signed",m.id,detail=f"count={result['approved']}")
     db.commit()
+    # Spec §5.3: the lesson knowledge model is built once per approval, outside this request.
+    if lesson_models.autogenerate() and result["approved"]:
+        lesson_models.schedule_build(background_tasks,db,m,user)
     return {"material_id":m.id,"approved_count":result["approved"],"status":"FACULTY_SIGNED"}
 
 @app.post("/v1/courses/{course_id}/questions",status_code=201)
@@ -327,3 +332,6 @@ app.include_router(guest_router)
 
 # Unit learning objective profiles (faculty review/approval step).
 app.include_router(objectives_router)
+
+# Lesson knowledge models: build, faculty review and feedback (thinking-development coaching).
+app.include_router(lesson_models_router)

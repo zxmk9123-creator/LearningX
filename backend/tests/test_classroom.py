@@ -40,6 +40,10 @@ class ClassroomTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        # These tests observe the level pipeline (still used by the faculty board) through the
+        # student response, so they run with the transition flag that shows levels to students.
+        cls._levels_visible = patch.dict(os.environ, {"NIT_STUDENT_LEVEL_VISIBLE": "1"})
+        cls._levels_visible.start()
         cls.client = TestClient(app)
         cls.client.__enter__()
 
@@ -67,6 +71,7 @@ class ClassroomTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
+        cls._levels_visible.stop()
         cls.client.__exit__(None, None, None)
 
     def req(self, method, path, token=None, **kw):

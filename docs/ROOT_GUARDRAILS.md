@@ -23,9 +23,9 @@
 `sha256(종류, 루트 정책 버전, 맥락 지문, 정규화한 질문)`
 
 - **정규화:** NFKC, 연속 공백을 하나로, 끝의 물음표·마침표 제거.
-- **코칭 맥락 지문:** 교안 ID와 sha256, 서명 근거 집합 지문, 코스 정책, 교수자 승인 여부, 학습목표 프로필 버전, 고쳐 쓰기일 때는 이전 턴 대화 지문.
+- **코칭 맥락 지문:** 교안 ID와 sha256, 서명 근거 집합 지문, 코스 정책, 교수자 승인 여부, 학습목표 프로필 버전, 고쳐 쓰기일 때는 이전 턴 대화 지문(턴 목록·단계·탐구 지점 포함), 사고 발전형 모드와 수업 지식 모델 버전(`lesson_model_version`).
 - **적합성 맥락 지문:** 교안 ID, 코스명, 쪽, 학생이 선택한 인용, 학습목표.
-- **코칭 루트 정책 버전** = `nit_coaching_v1 + coaching-prompt-v5 + level-rubric-v1 + guardrails-v1`
+- **코칭 루트 정책 버전** = `nit_coaching_v1 + coaching-prompt-v6 + level-rubric-v1 + guardrails-v1 + thinking-v1`
 - **적합성 루트 정책 버전** = `suitability-v1 + suitability-prompt-v1`
 - **규칙을 하나라도 바꾸면 해당 버전을 올린다.** 그러면 원장이 새로 시작되어, 옛 결정이 새 규칙 아래에서 재생되지 않는다.
 
@@ -46,6 +46,13 @@
 | I11 | 수준 이유(`level_reason`)는 최종 수준을 학생에게 직접 말하는 해요체 한 문장이다(80자 이내, 물음표·3인칭·정답 암시 없음). 모델 이유가 다른 수준을 말하거나 규칙에 어긋나면 규칙 단서 이유(`RULE_REASONS`), 단서가 없으면 수준 문장(`TIER_REASONS`)을 쓴다. 검증된 판정에는 언제나 이유가 붙는다 | `_clean_reason`, `_reason_for` | `test_coaching_phase2.ReasonTests` |
 | I12 | 질문 틀(`question_frames`)은 빈칸(`___`)이 있는 질문 최대 2개이며, 빈칸을 채워 루브릭으로 판정했을 때 학생 질문보다 높은 수준이어야 한다. 같은 수준·단서 없음·명령형("~해 보세요?")·빈칸 없음·정답 암시·학생 질문 되풀이는 버리고, 남는 틀이 없으면 고정 템플릿을 쓴다 | `_clean_frames`, `_frames_above`, `guideFor` | `test_coaching_phase2.FrameTests` |
 | I13 | 고쳐 쓰기에는 같은 질문의 이전 턴(처음 질문, 직전 질문, 직전 역질문·수준)을 서버 기록에서만 넘긴다. 직전 역질문을 그대로 되풀이하면 거절한다. 대화 지문이 원장 맥락에 들어가 다른 대화 뒤의 같은 문장은 새로 판정한다 | `_coaching_history`, `_conversation`, `classroom._coach` | `test_coaching_phase2.ConversationTests` |
+| I14 | (사고 발전형) 응답은 학생이 한 말을 짚는 해요체 한 문장(`reflection`)과 질문 한 문장이다. reflection은 학생 발화의 낱말을 하나 이상 쓰고, 일반적인 칭찬·정답 암시·물음표가 없다 | `runtime/thinking.check_reflection` | `test_thinking_coaching.GuardrailTests` |
+| I15 | 대화의 이전 역질문과 이미 다룬 탐구 지점(seed)은 되풀이하지 않는다. 역질문은 한 문장이다 | `thinking.check_follow_up`, `check_thread` | `AppendixAScenarioTests.test_turn_3...` |
+| I16 | 학생이나 앞선 대화에 나오지 않은 지식 모델 관계(두 개념의 연결)를 역질문·reflection에 담지 않는다 | `lesson_model.reveal` | `test_follow_up_may_not_tell_a_relation`, `test_reflection_may_not_state_a_lesson_relation` |
+| I17 | 지식 모델의 모든 개념·관계·탐구 지점은 서명 근거 ID를 가진다. 개념 용어는 인용 근거에 나타나고, 추출 관계의 두 개념은 인용 근거에 함께 나타나며, 탐구 지점 힌트는 관계를 서술하지 않는 질문 한 문장이다. 서명 근거가 바뀌면 그 모델은 쓰지 않는다 | `runtime/lesson_model._Builder`, `lesson_models.effective` | `test_thinking_coaching.ValidatorTests`, `test_lesson_model_review_api` |
+| I18 | grounding·probe ID는 서버가 지식 모델에 있는지 확인하고, 없으면 grounded=false로 낮춘다 | `thinking.check_thread` | `test_unknown_seed_is_not_grounded` |
+| I19 | 학생 화면에는 질문 수준·수준 이유·지식 모델 내용이 가지 않는다. 질문 틀은 막힘이 `NIT_STUCK_FRAMES_AFTER`(기본 2)번 이어질 때만 준다. `NIT_STUDENT_LEVEL_VISIBLE=1`이면 예전 수준 표시를 복원한다 | `classroom._student_coaching` | `EndpointTests.test_conversation_turns...`, `test_levels_return_with_the_transition_flag` |
+| I20 | 지식 모델 환류는 지식 모델 ID별 횟수만 저장한다. 학생 원문은 저장하지 않으며, 바뀐 우선순위·헷갈리는 개념은 교수자가 반영해야 적용된다 | `lesson_models.record_turn_counts`, `feedback` | `EndpointTests.test_conversation_turns...` |
 
 ## 운영 관측 (저장 코칭 JSON)
 
