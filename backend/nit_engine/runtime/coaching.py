@@ -19,9 +19,9 @@ from . import thinking as tk
 LEVELS = frozenset(('clarify','apply','analyze','evaluate','create'))
 SCHEMA = 'nit_coaching_v1'
 RETRY_LIMIT = 1
-PROMPT_VERSION = 'coaching-prompt-v6'
+PROMPT_VERSION = 'coaching-prompt-v7'
 # Thinking-development dialogue rules (thread, reflection, stuck support, knowledge-model probes).
-THINKING_VERSION = 'thinking-v2'
+THINKING_VERSION = 'thinking-v3'
 # Every root rule a coaching decision depends on. Changing any of them starts a
 # fresh decision ledger, so old decisions are never replayed under new rules.
 ROOT_POLICY_VERSION = '+'.join((SCHEMA, PROMPT_VERSION, RUBRIC_VERSION, GUARDRAIL_VERSION, THINKING_VERSION))
@@ -62,7 +62,15 @@ student_question은 이번 학생 발화입니다. 질문일 수도, 주장이�
 - question_frames: payload.question_frames.allowed가 true인 첫 질문에서만 학생 질문의 단어를 살려 한 단계 위 질문을 학생이 직접 완성하게 하는 질문 틀(빈칸 ___이 있고 ?로 끝나는 질문, 명령형 금지) 1~2개를 주세요. allowed가 false이면 반드시 빈 배열로 두세요.
 - selected_passage가 있으면 학생이 교안에서 고른 구절입니다. 그 구절의 낱말을 살려 학생이 말한 지점을 짚되, 구절을 그대로 인용해 되풀이하거나 설명하지 마세요.
 - lesson_model이 없거나 비어 있으면 일반 탐구 질문(이유·조건·반례)으로 되묻고 probe는 {"seed_id": null, "grounded": false}로 두세요.
-- level_reason은 쓰지 마세요. growth_summary는 선택 키입니다.'''
+- level_reason은 쓰지 마세요. growth_summary는 선택 키입니다.
+[연속성·진단·지원 규칙]
+- origin은 학생의 처음 질문과 그 안의 교안 개념입니다. 학생이 다른 곳으로 흐르면 thread.concern을 "drift"로 표시하고, follow_up_question은 처음 질문의 핵심 개념과 학습목표(learning_objective)로 되돌아오는 연결 질문으로 쓰세요. 평소에도 학생의 답이 처음 질문의 어느 부분에 답이 되었고 어느 부분이 남았는지 이어서 물으세요.
+- 학생의 말이 allowed_evidence, lesson_model, confirmed_misconceptions와 어긋나 보이면(오개념 의심) 맞다고 받아 주지 말고 thread.concern을 "misconception"으로 표시하세요. 단정하지 말고 견줄 대상, 반례, 구체적 사례를 질문 형태로 던져 학생이 스스로 어긋남을 발견하게 하세요. 확실하지 않으면 concern은 비워 두세요.
+- done_activities는 지금까지 시킨 사고 활동입니다. thread.activities에 이번 follow_up_question이 시키는 활동을 next_activities에서 1~2개 골라 적으세요(reason/compare/counterexample/example/condition/criterion/rewrite). 이미 한 질문이나 같은 틀을 되풀이하지 말고 아직 다루지 않은 영역을 물으세요.
+- thread.progress: 학생의 이번 발화를 Paul-Elder 기준으로 읽습니다. accuracy, relevance, logic, depth를 각각 ok/partial/weak 중 하나로, change는 직전 학생 발화와 비교해 first(첫 발화)/improved/same/regressed 중 하나로 쓰세요. 사고 단계 이름이 바뀌었다는 이유만으로 improved로 쓰지 말고 정확성, 논리, 깊이가 실제로 나아졌는지로 판단하세요.
+- scaffold.allowed는 이번에 허용된 지원 유형입니다. 학생이 막혔거나(stuck) 같은 곳에서 어긋남이 반복될 때만 허용된 유형 하나로 support {"type": hint|compare|example|explain, "text": 해요체 140자 이내 서술(물음표 없이), "evidence_ids": []}를 추가하세요. hint는 살펴볼 방향, compare는 견줄 대상, example은 구체적 사례만 주고 정답이나 개념 사이의 관계를 서술하지 마세요. explain은 scaffold.allowed에 있을 때만, allowed_evidence의 근거 ID를 달고 근거에 있는 내용만 짧게 직접 설명하세요. 지원이 필요 없으면 support를 생략하세요.
+- reframe.due가 true이면 다른 질문 대신 학생이 처음 질문을 지금의 생각으로 다시 써 보게 하는 follow_up_question을 쓰고 thread.reframe을 true로 하세요. false이면 thread.reframe은 false입니다.
+- reflection은 학생의 말에서 무엇이 구체적으로 나아졌고 무엇이 아직 비었는지 짚는 피드백입니다. 사고 단계 이름이나 성장 문구는 쓰지 마세요.'''
 
 # Faculty learning objective profile (unit learning objective control panel).
 # The objective steers the follow-up question only; question_level is judged
@@ -116,7 +124,7 @@ def _clean_json(s):
 
 OPTIONAL_KEYS=frozenset(('question_frames','level_reason'))
 THINKING_KEYS=frozenset(('thread','reflection'))
-THINKING_OPTIONAL=frozenset(('question_frames','level_reason','growth_summary'))
+THINKING_OPTIONAL=frozenset(('question_frames','level_reason','growth_summary','support'))
 FRAME_BLANK='___'
 _FRAME_BLANK=re.compile(r'_{2,}')
 _FRAME_COMMAND=re.compile(r'(?:세요|십시오|해라|하라|보라)\s*\?$')
@@ -300,15 +308,40 @@ def _explicit_source_pages(question):
 def _thinking_fallback(reason, history, question, objective=None):
     """No validated model answer in a thinking conversation: a general probe not asked before
     (spec §11), no level, no thread. The stages so far still give the growth line."""
+    # Even without a model the conversation still closes (reframe) and returns to the first question (drift).
+    asked={_squash(q) for q in tk.coach_questions(history)}
+    probe=tk.general_probe(history,question)
+    reframe=tk.reframe_due(history) and _squash(tk.REFRAME_PROBE) not in asked
+    drift=not reframe and tk.drifted(history,question,strict=True) and _squash(tk.ORIGIN_PROBE) not in asked
+    if reframe:
+        probe=tk.REFRAME_PROBE
+    elif drift:
+        probe=tk.ORIGIN_PROBE
     answer={'mode':'DETERMINISTIC_FALLBACK','question_level':'analyze',
-        'follow_up_question':tk.general_probe(history,question),
+        'follow_up_question':probe,
         'evidence_refs':[], 'feedback':'', 'student_must_write_revision':True,
         'validation':'fallback', 'reason':reason, 'thinking':True, 'path':'fallback', 'fail':str(reason)[:48],
         'growth_summary':tk.growth_summary(tk.stages_of(history)),
         'stuck_support':bool(tk.stuck_streak(history,question))}
+    if reframe:
+        answer['reframe']={'asked':True,'first':((tk.all_student_texts(history) or [question])[0])[:240]}
+    if drift:
+        answer['drift']=True
     if objective:
         answer['goal_relevance']=None
     return answer
+
+
+def _confirmed_misconceptions(model, slice_):
+    """Faculty-confirmed misconceptions on the concepts this turn touches: [{'concept', 'note'}].
+    Trusted (faculty wrote them), used only to notice a mismatch, never shown to the student."""
+    matched={c['id'] for c in slice_.get('concepts',[])}
+    terms={c['id']:c['term'] for c in model.get('concepts',[]) if isinstance(c,dict) and 'id' in c}
+    out=[]
+    for item in model.get('misconceptions') or []:
+        if isinstance(item,dict) and item.get('concept_id') in matched and item.get('status')=='confirmed':
+            out.append({'concept':terms.get(item['concept_id']),'note':' '.join(str(item.get('note') or '').split())[:120]})
+    return out[:3]
 
 
 def _predicted_stage(stages):
@@ -379,6 +412,9 @@ def run_coaching(out, question, policy, teacher_approved, signing_secret, authen
     stages=[]
     student_texts=[]
     streak=0
+    drift=False
+    reframe_due=False
+    support_types=[]
     if thinking:
         turns=tk.turns_of(history)
         stages=tk.stages_of(history)
@@ -399,8 +435,27 @@ def run_coaching(out, question, policy, teacher_approved, signing_secret, authen
         if slice_:
             payload['lesson_model']={k:slice_[k] for k in ('concepts','relations','seeds','recommended_seed','terms')}
         ground_state='none' if not lesson_model else ('matched' if slice_ else 'unmatched')
+        if lesson_model and slice_:
+            confirmed=_confirmed_misconceptions(lesson_model,slice_)
+            if confirmed:
+                payload['confirmed_misconceptions']=confirmed
         if streak:
             payload['stuck']={'streak':streak}
+        done=tk.activities_of(history)
+        origin_text=tk.origin_terms(history,lesson_model)
+        if student_texts:
+            payload['origin']={'first_question':student_texts[0][:240],
+                'concepts':[c['term'] for c in lm.ground(lesson_model,student_texts[0])][:6] if lesson_model else []}
+            drift=tk.drifted(history,question,lesson_model)
+            if drift:
+                payload['origin']['maybe_drifted']=True
+        if done:
+            payload['done_activities']=done[-6:]
+        payload['next_activities']=tk.next_activities(history)
+        reframe_due=tk.reframe_due(history)
+        payload['reframe']={'due':reframe_due}
+        support_types=tk.support_allowed(history,streak,matched=bool(items))
+        payload['scaffold']={'level':max(streak,tk.concern_streak(history)),'allowed':support_types}
         # Question frames are offered once, with the student's first question, never later.
         payload['question_frames']={'allowed':not turns}
     else:
@@ -419,7 +474,9 @@ def run_coaching(out, question, policy, teacher_approved, signing_secret, authen
             response=gateway.generate(system,model_user if attempt==0 else model_user+'\n이전 응답이 스키마/정책 검증에 실패했습니다. 정확한 JSON 하나만 반환하세요.')
             obj=validate_model_response(response.text,allowed,[v['text'] for v in id_map.values()],
                 with_relevance=bool(objective),student_question=question,thinking=thinking)
-            thread=reflection=None
+            thread=reflection=support=None
+            soft=[]
+            support_dropped=None
             if thinking:
                 try:
                     tk.check_follow_up(obj['follow_up_question'],question,history,lesson_model)
@@ -427,6 +484,27 @@ def run_coaching(out, question, policy, teacher_approved, signing_secret, authen
                     reflection=tk.check_reflection(obj['reflection'],question,lesson_model,student_texts,tk.coach_questions(history))
                 except tk.ThreadError as ex:
                     raise InvalidModelOutput(str(ex)) from None
+                # Soft rules: the same question reworded, the same kind of thinking again, leaving the
+                # first question behind, a missed closing reframe. One retry, then accepted and logged.
+                if tk.similar_to_previous(obj['follow_up_question'],history):
+                    soft.append('guardrail_similar_follow_up')
+                done=tk.activities_of(history)
+                if thread['activities'] and len(done)>=2 and set(thread['activities'])<=set(done[-2:]):
+                    soft.append('guardrail_repeats_activity')
+                if drift and not tk.touches_origin(obj['follow_up_question'],history,lesson_model):
+                    soft.append('guardrail_off_origin')
+                if reframe_due and not thread['reframe'] and thread['stage']!='final':
+                    soft.append('guardrail_reframe_missing')
+                if soft and attempt<RETRY_LIMIT:
+                    raise InvalidModelOutput(soft[0])
+                support,support_dropped=tk.check_support(obj.get('support'),allowed=support_types,allowed_ids=allowed,
+                    evidence_texts=[v['text'] for v in id_map.values()],thread=thread,history=history,streak=streak,
+                    model=lesson_model,said=[*student_texts,question])
+                if reframe_due and not thread['reframe'] and thread['stage']!='final':
+                    # The closing step must happen even when the model did not take it.
+                    obj['follow_up_question']=tk.REFRAME_PROBE
+                    thread['reframe']=True
+                    soft.append('reframe_forced')
             # Asking the same follow-up again does not move the student forward.
             elif conversation and conversation.get('previous_follow_up') and \
                     _squash(obj['follow_up_question'])==_squash(conversation['previous_follow_up']):
@@ -451,9 +529,25 @@ def run_coaching(out, question, policy, teacher_approved, signing_secret, authen
             if objective:
                 answer['goal_relevance']=obj['goal_relevance']
             if thinking:
+                progress=thread.get('progress') or {}
                 answer.update({'thinking':True,'thread':thread,'reflection':reflection,
                     'growth_summary':tk.growth_summary(stages,thread['stage']),
-                    'stuck_support':bool(streak),'final_proposal':thread['stage']=='final'})
+                    'stuck_support':bool(streak),
+                    # A finished question is offered to the professor only when the thinking really moved:
+                    # not while a misconception stands and not when it got worse.
+                    'final_proposal':thread['stage']=='final' and thread['concern']!='misconception'
+                        and progress.get('change')!='regressed'})
+                if support:
+                    answer['support']={'type':support['type'],'text':support['text'],
+                        'evidence_refs':[{'id':i,'page':id_map[i]['page']} for i in support['evidence_ids']]}
+                if support_dropped:
+                    answer['support_dropped']=support_dropped
+                if thread['reframe']:
+                    answer['reframe']={'asked':True,'first':(student_texts[0] if student_texts else question)[:240]}
+                if drift:
+                    answer['drift']=True
+                if soft:
+                    answer['soft_flags']=soft
                 # Frames only with the first question of a conversation; later turns follow the dialogue.
                 frames=obj['question_frames'][:2] if not turns else []
                 if frames:

@@ -341,8 +341,34 @@ _STAGE_LABELS = {"reason": "이유 탐색", "hypothesis": "가설 형성", "coun
 def _student_thread(thread):
     if not isinstance(thread, dict) or thread.get("stage") not in _STAGE_LABELS:
         return None
+    progress = thread.get("progress") if isinstance(thread.get("progress"), dict) else {}
+    change = progress.get("change")
     return {"stage": thread["stage"], "stage_label": _STAGE_LABELS[thread["stage"]],
-            "shift": thread.get("shift") or None}
+            "shift": thread.get("shift") or None,
+            # Whether the thinking really moved, shown in the thinking-flow area, not in the chat.
+            "change": change if change in ("first", "improved", "same", "regressed") else None}
+
+
+def _student_support(coaching):
+    """A short support message with the lesson pages it rests on; never IDs or model metadata."""
+    support = coaching.get("support")
+    if coaching.get("mode") != "MODEL_VALIDATED" or not isinstance(support, dict):
+        return None
+    kind = support.get("type")
+    text = support.get("text")
+    if kind not in ("hint", "compare", "example", "explain") or not isinstance(text, str):
+        return None
+    pages = sorted({r.get("page") for r in support.get("evidence_refs") or [] if isinstance(r, dict)
+                    and isinstance(r.get("page"), int)})
+    return {"type": kind, "text": text, "pages": pages}
+
+
+def _student_reframe(coaching):
+    reframe = coaching.get("reframe")
+    if not isinstance(reframe, dict) or not reframe.get("asked"):
+        return None
+    first = reframe.get("first")
+    return {"asked": True, "first": first if isinstance(first, str) else None}
 
 
 def _student_coaching(coaching: dict) -> dict:
@@ -362,6 +388,7 @@ def _student_coaching(coaching: dict) -> dict:
             "reflection": coaching.get("reflection") if validated else None,
             "thread": _student_thread(coaching.get("thread")) if validated else None,
             "growth_summary": coaching.get("growth_summary"),
+            "support": _student_support(coaching), "reframe": _student_reframe(coaching),
             "final_proposal": bool(validated and coaching.get("final_proposal")),
             "journey": {"first": journey.get("first"), "final": journey.get("final")} if validated and journey else None,
             # The engine adds frames only to the first question of a conversation.
@@ -430,7 +457,8 @@ def _thinking_history(texts: list[str], latest: dict) -> dict:
     in the stored coaching for what the coach did. Older rows without a log still get their texts."""
     log = _turn_log(latest)
     offset = len(texts) - len(log)  # log entries belong to the latest turns
-    turns, stages, explored = [], [], []
+    turns, stages, explored, activities = [], [], [], []
+    reframed = False
     for index, text in enumerate(texts):
         entry = log[index - offset] if 0 <= index - offset < len(log) else {}
         coach = entry.get("follow_up")
@@ -441,12 +469,20 @@ def _thinking_history(texts: list[str], latest: dict) -> dict:
             stages.append(entry["stage"])
         if entry.get("seed"):
             explored.append(entry["seed"])
+        activities.extend(a for a in entry.get("act") or [] if isinstance(a, str))
+        reframed = reframed or bool(entry.get("reframe"))
     streak = 0
     for entry in reversed(log):
         if not entry.get("stuck"):
             break
         streak += 1
-    return {"turns": turns, "stages": stages, "explored": explored, "stuck_streak": streak}
+    concern = 0  # trailing turns in which the coach flagged a misconception
+    for entry in reversed(log):
+        if entry.get("concern") != "misconception":
+            break
+        concern += 1
+    return {"turns": turns, "stages": stages, "explored": explored, "stuck_streak": streak,
+            "activities": activities, "concern_streak": concern, "reframed": reframed}
 
 
 def _with_turn(db, s: ClassSession, coaching: dict, previous: dict | None) -> dict:
@@ -463,6 +499,15 @@ def _with_turn(db, s: ClassSession, coaching: dict, previous: dict | None) -> di
              # How this turn's answer came about: model / model_retry / fallback / ledger, and why it fell back.
              "path": "ledger" if coaching.get("decision_source") == "ledger" else coaching.get("path"),
              "ground": coaching.get("grounding_state"), "fail": coaching.get("fail")}
+    if validated and thread:
+        progress = thread.get("progress") if isinstance(thread.get("progress"), dict) else {}
+        support = coaching.get("support") if isinstance(coaching.get("support"), dict) else {}
+        entry.update({"act": thread.get("activities"), "concern": thread.get("concern"),
+                      "chg": progress.get("change"), "reframe": bool(thread.get("reframe")),
+                      "sup": support.get("type"), "sup_no": coaching.get("support_dropped"),
+                      "drift": bool(coaching.get("drift")), "soft": coaching.get("soft_flags")})
+    elif coaching.get("reframe") or coaching.get("drift"):  # a fallback still closes / returns to the first question
+        entry.update({"reframe": bool(coaching.get("reframe")), "drift": bool(coaching.get("drift"))})
     if thread and coaching.get("lesson_model_version"):
         last = log[-1] if log else {}
         lesson_models.record_turn_counts(db, s.material_id, thread, previous_seed=last.get("seed"),
@@ -1421,6 +1466,7 @@ def coaching_paths(session_id: str, response: Response = None,
     s = _faculty_session(db, session_id, user)
     response.headers["Cache-Control"] = "no-store"
     paths, ground, fails = {}, {}, {}
+    signals = {}
     turns = 0
     for (raw,) in db.query(SessionQuestion.latest_coaching_json).filter_by(session_id=s.id).limit(2000):
         try:
@@ -1435,8 +1481,19 @@ def coaching_paths(session_id: str, response: Response = None,
                 ground[entry["ground"]] = ground.get(entry["ground"], 0) + 1
             if path == "fallback" and entry.get("fail"):
                 fails[entry["fail"]] = fails.get(entry["fail"], 0) + 1
+            # How the dialogue itself went: returns to the first question, misconceptions, support, closing.
+            for key in ("drift", "reframe"):
+                if entry.get(key):
+                    signals[key] = signals.get(key, 0) + 1
+            for key, value in (("concern", entry.get("concern")), ("change", entry.get("chg")),
+                               ("support", entry.get("sup")), ("support_dropped", entry.get("sup_no"))):
+                if value:
+                    signals[f"{key}:{value}"] = signals.get(f"{key}:{value}", 0) + 1
+            for flag in entry.get("soft") or []:
+                if isinstance(flag, str):
+                    signals[f"soft:{flag}"] = signals.get(f"soft:{flag}", 0) + 1
     # "ground": none = no lesson model, unmatched = a model but nothing in the student's words matched it.
-    return {"turns": turns, "paths": paths, "ground": ground, "fallback_reasons": fails}
+    return {"turns": turns, "paths": paths, "ground": ground, "fallback_reasons": fails, "signals": signals}
 
 
 @router.post("/sessions/{session_id}/presence/leave", status_code=204)
@@ -1727,7 +1784,7 @@ def session_revise(row_id: str, data: SessionRevise, background_tasks: Backgroun
         raise HTTPException(423, CHAT_LOCKED)
     if row.submitted:
         raise HTTPException(409, "Question already submitted")
-    route = fit.coaching_route(data.text, anchored=fit.has_anchor(db, row.id))
+    route = fit.coaching_route(data.text, anchored=fit.has_anchor(db, row.id), dialogue=thinking_enabled())
     history = None if route == "block" else _coaching_history(db, row)
     coaching = ({"mode": "suitability_blocked"} if route == "block"
                 else _coach(db, s, user, data.text, history=history, anchor=_stored_anchor(db, row)))

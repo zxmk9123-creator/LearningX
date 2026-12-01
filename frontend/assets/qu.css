@@ -616,3 +616,14 @@ body.tab-ask .stu-head {top:var(--tabs-h);}
 /* 교안 열람 · 질문 탭: 채팅 입력창은 스크롤과 무관하게 화면 맨 아래에 고정 */
 body.tab-ask #screen-coach:not([hidden]) .composer-wrap{position:fixed;left:0;right:0;bottom:0;z-index:30;box-shadow:0 -4px 14px rgba(0,0,0,.06)}
 body.tab-ask:has(#screen-coach:not([hidden]):not(.is-chat-locked)){padding-bottom:calc(var(--composer-h, 128px) + env(safe-area-inset-bottom))}
+
+/* Thinking flow beside the chat, and the chat's own support bubble / follow-up line */
+.flow{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+.flow:empty{display:none}
+.flow li{font-size:12px;font-weight:700;color:var(--text-sub);background:var(--surface-2,#f3f4f6);border-radius:var(--radius-pill);padding:4px 10px}
+.flow li+li::before{content:"→";margin-right:6px;color:var(--text-sub);font-weight:400}
+.flow li.now{background:var(--ok-soft);color:var(--ok)}
+.plant-panel .cap.change:empty{display:none}
+.follow-up{display:block;margin-top:2px}
+.support{display:flex;flex-wrap:wrap;gap:6px;align-items:center;background:var(--surface-2,#f3f4f6);border-radius:12px;padding:8px 10px;font-size:14px}
+.support-kind{font-size:12px;font-weight:700;color:var(--primary)}

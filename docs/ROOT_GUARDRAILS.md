@@ -25,7 +25,7 @@
 - **정규화:** NFKC, 연속 공백을 하나로, 끝의 물음표·마침표 제거.
 - **코칭 맥락 지문:** 교안 ID와 sha256, 서명 근거 집합 지문, 코스 정책, 교수자 승인 여부, 학습목표 프로필 버전, 고쳐 쓰기일 때는 이전 턴 대화 지문(턴 목록·단계·탐구 지점 포함), 사고 발전형 모드와 수업 지식 모델 버전(`lesson_model_version`).
 - **적합성 맥락 지문:** 교안 ID, 코스명, 쪽, 학생이 선택한 인용, 학습목표.
-- **코칭 루트 정책 버전** = `nit_coaching_v1 + coaching-prompt-v6 + level-rubric-v1 + guardrails-v1 + thinking-v2`
+- **코칭 루트 정책 버전** = `nit_coaching_v1 + coaching-prompt-v7 + level-rubric-v1 + guardrails-v1 + thinking-v3`
 - **적합성 루트 정책 버전** = `suitability-v1 + suitability-prompt-v1`
 - **규칙을 하나라도 바꾸면 해당 버전을 올린다.** 그러면 원장이 새로 시작되어, 옛 결정이 새 규칙 아래에서 재생되지 않는다.
 
@@ -53,6 +53,11 @@
 | I18 | grounding·probe ID는 서버가 지식 모델에 있는지 확인하고, 없으면 grounded=false로 낮춘다 | `thinking.check_thread` | `test_unknown_seed_is_not_grounded` |
 | I19 | 학생 화면에는 질문 수준·수준 이유·지식 모델 내용이 가지 않는다. 질문 틀은 막힘이 `NIT_STUCK_FRAMES_AFTER`(기본 2)번 이어질 때만 준다. `NIT_STUDENT_LEVEL_VISIBLE=1`이면 예전 수준 표시를 복원한다 | `classroom._student_coaching` | `EndpointTests.test_conversation_turns...`, `test_levels_return_with_the_transition_flag` |
 | I20 | 지식 모델 환류는 지식 모델 ID별 횟수만 저장한다. 학생 원문은 저장하지 않으며, 바뀐 우선순위·헷갈리는 개념은 교수자가 반영해야 적용된다 | `lesson_models.record_turn_counts`, `feedback` | `EndpointTests.test_conversation_turns...` |
+| I21 | (대화 연속성) 처음 질문과 그 안의 교안 개념(`origin`)을 둘째 턴부터 모델에 준다. 학생 말이 처음 질문과 낱말을 하나도 공유하지 않으면 `maybe_drifted`를 붙이고, 그때 역질문이 처음 질문의 낱말을 하나도 쓰지 않으면 한 번 다시 묻는다(그래도 안 되면 채택하고 `guardrail_off_origin` 기록). 모델 없이도 직전 답까지 벗어났으면 되돌아오는 고정 질문을 쓴다 | `thinking.drifted/touches_origin`, `coaching.run_coaching` | `DialogueSprintTests.test_origin_is_sent...`, `test_drifting_follow_up...` |
+| I22 | (반복 방지) 지금까지 시킨 사고 활동(`done_activities`)과 아직 안 한 활동(`next_activities`)을 주고, 직전 역질문과 글자 겹침(bigram Dice) 0.8 이상이거나 최근 두 활동만 되풀이하면 한 번 다시 묻는다. 정확히 같은 역질문은 여전히 거절한다. 소프트 규칙은 마지막 시도에서는 채택하고 `soft_flags`에 남긴다 | `thinking.similar_to_previous`, `activities_of` | `test_a_reworded_repeat_is_a_soft_signal`, `test_same_kind_of_thinking_again...` |
+| I23 | (오개념·단계별 지원) 학생 말이 교안·교수자 확인 오개념과 어긋나 보이면 모델이 `concern=misconception`으로 표시하고 비교·반례·사례를 질문으로 던진다. 지원 메시지(`support`)는 hint/compare/example/explain 중 서버가 허용한 유형만, 해요체 140자 이내 서술(물음표 없음)이며 근거 ID는 승인된 것만 쓴다. hint/compare/example은 교안 관계를 알려 주지 않고, explain은 막힘이 2번 이어지거나 같은 오개념이 반복될 때만, 서명 근거 쪽수를 달고 근거를 베끼지 않아야 한다. 규칙에 어긋난 지원은 버려도 대화는 계속된다 | `thinking.support_allowed/check_support` | `test_support_is_limited...`, `test_explanation_needs...`, `test_support_that_tells...` |
+| I24 | (실제 발전) 모델은 Paul-Elder 기준(정확성·관련성·논리·깊이)과 직전 발화 대비 변화(`first/improved/same/regressed`)를 `thread.progress`로 낸다. 값이 이상하면 `unknown`/없음으로 기록하고 대화는 계속한다. 최종 질문은 오개념 표시가 남았거나 `regressed`이면 교수자 전달을 제안하지 않는다 | `thinking.clean_progress`, `final_proposal` | `test_progress_is_read...`, `test_a_question_is_not_proposed...` |
+| I25 | (마무리) 역질문이 3번 이어진 뒤(`REFRAME_AFTER`) 학생에게 처음 질문을 다시 써 보게 한다. 모델이 따르지 않으면 한 번 다시 묻고, 그래도 안 되면 고정 질문(`REFRAME_PROBE`)으로 대신한다. 학생이 이미 최종 질문을 썼거나 이미 한 번 물었으면 다시 묻지 않는다. 모델이 없어도 같다 | `thinking.reframe_due`, `coaching.run_coaching`, `_thinking_fallback` | `test_closing_reframe_after_a_few_follow_ups` |
 
 ## 운영 관측 (저장 코칭 JSON)
 

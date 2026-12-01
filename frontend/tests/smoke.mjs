@@ -875,7 +875,12 @@ console.log('OK: API origin confinement protects invite codes and tokens');
  // Thinking-development coaching (spec v2 §10): no level on the student screen; reflection, one
  // question and the thinking flow instead; frames only when the student stayed stuck.
  assert.ok(quStudent.includes('if (c && c.level_visible === false) return renderThinking(c, draft);'), 'hidden levels use the thinking view');
- assert.ok(quStudent.includes('if (c.reflection)') && quStudent.includes('내 생각의 흐름 · '), 'reflection and flow shown');
+ assert.ok(quStudent.includes('if (c.reflection)') && quStudent.includes("$('panel-flow').replaceChildren("), 'feedback in the chat, flow beside it');
+ // Dialogue sprint: the chat has no stage label, growth line or growth chip; support and reframe are shown.
+ const thinkingView = quStudent.slice(quStudent.indexOf('function renderThinking('), quStudent.indexOf('function renderCoaching('));
+ assert.ok(!thinkingView.includes('내 생각의 흐름 · ') && !thinkingView.includes('생각해 볼 질문 · ') && !quStudent.includes('생각이 자랐어요 · '), 'chat carries no repeated stage text');
+ assert.ok(thinkingView.includes('supportBubble(c.support)') && thinkingView.includes('처음 질문 다시 쓰기'), 'support bubble and reframe button');
+ assert.ok(fs.readFileSync(path.join(root,'student.html'),'utf8').includes('id="panel-flow"'), 'flow area on the page');
  assert.ok(quStudent.includes("'질문을 키워 볼 틀 (처음 질문에서만)'"), 'frames only with the first question');
  assert.ok(quStudent.includes('res.level ? el(') && quStudent.includes('q.level ? el('), 'no level badge when levels are hidden');
  const quPlant = fs.readFileSync(path.join(root,'assets/qu-plant.js'),'utf8');
