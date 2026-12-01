@@ -573,7 +573,7 @@ html.live-view-expanded {overflow:hidden;}
 .presence-roster .dot{width:8px;height:8px;border-radius:50%;background:#2e9d5b;flex:none}
 .presence-roster li.away{color:var(--text-sub)}
 .presence-roster li.away .dot{background:#b5bcb8}
-.presence-roster .who{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.presence-roster .roster-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .presence-roster .state{font-size:12px;color:var(--text-sub)}
 @media (prefers-reduced-motion:reduce){.presence-chevron{transition:none}}
 

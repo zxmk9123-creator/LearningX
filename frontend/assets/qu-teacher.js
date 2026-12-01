@@ -741,7 +741,7 @@
       const li = document.createElement('li');
       li.className = r.online ? '' : 'away';
       const dot = document.createElement('span'); dot.className = 'dot';
-      const who = document.createElement('span'); who.className = 'who';
+      const who = document.createElement('span'); who.className = 'roster-name';
       who.textContent = r.name ? (r.email ? `${r.name} (${r.email})` : r.name) : `익명 학생 ${r.number}`;
       const st = document.createElement('span'); st.className = 'state';
       st.textContent = r.online ? '접속 중' : '나감';
