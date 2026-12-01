@@ -1,0 +1,47 @@
+# 사고 발전형 코칭 (명세 v2) 구현 노트
+
+기준 저장소: `zxmk9123-creator/LearningX` main `1a5c980`.
+적용: `git apply thinking-coaching.patch` (저장소 루트에서 실행)
+
+## 상태
+- 백엔드 P0~P3, 학생 화면, 교수자 지식 모델 검토 패널 구현 완료
+- 백엔드 테스트 321개 통과(신규 `tests/test_thinking_coaching.py` 31개 포함), 프론트 스모크 통과
+
+## 구현한 것
+| 파일 | 내용 |
+|---|---|
+| `nit_engine/runtime/lesson_model.py` (신규) | 지식 모델 생성(섹션 호출 + 병합 1회), 검증기(근거·공기·외부사실·질문형·해시 ID), 교수자 리뷰 적용, 버전, 탐구 지점 선택(§7.1), 관계 누설 검사 |
+| `nit_engine/runtime/thinking.py` (신규) | 턴 목록(처음+최근 7), 사고 단계, reflection 검증(학생 말 짚기·칭찬 금지·한 문장), 막힘 판정, 일반 되묻기, 성장 요약 |
+| `nit_engine/runtime/coaching.py` | `PROMPT_VERSION` v6 + `thinking-v1`, `SYSTEM_THINKING`, `run_coaching(..., thinking=True, lesson_model=...)`, thread/reflection 필수 키, 반복 질문·반복 seed 거부, 막힘 2회 이상일 때만 question_frames |
+| `learningx/lesson_models.py` (신규) | 테이블 4개(lesson_models, lesson_model_reviews, lesson_model_current, lesson_model_counts), 백그라운드 생성, 교수자 API, 집계 환류 |
+| `learningx/classroom.py` | 대화 이력 UNION 1쿼리, 턴 로그를 `latest_coaching_json.turn_log`에 저장(추가 쿼리 0), 학생 화면에서 수준·이유·기본 틀 숨김, `NIT_STUDENT_LEVEL_VISIBLE=1`로 복원 |
+| `learningx/api.py` | 교안 승인 후 지식 모델 자동 생성 예약, 라우터 등록 |
+| `learningx/judgments.py` | 판정 기록에 새 필드 추가 (키에 lesson_model_version 포함) |
+| `frontend/assets/qu-student.js`, `qu-plant.js` | 수준이 숨겨지면 reflection + 질문 + 생각의 흐름 표시, 콩나무는 사고 단계로 성장(라벨 이유/가설·반례/적용·질문), 최종 질문이면 처음→지금 질문과 보내기 버튼, 막힐 때만 질문 틀 |
+| `frontend/assets/qu-lesson-model.js` (신규), `teacher.html`, `qu-teacher.js` | 학습목표 단계에 지식 모델 검토 패널: 생성 상태 폴링, 개념·관계·탐구 지점 확정/제외/되돌리기, 힌트 수정, 헷갈리는 개념 표시, 수업 결과 제안 반영(낙관적 동시성) |
+| 기존 테스트 4개 | 수준 파이프라인 테스트는 전환 플래그(`NIT_STUDENT_LEVEL_VISIBLE=1`)로 실행, 버전 문자열 v6 |
+
+### 새 API (교수자 전용)
+- `GET /v1/materials/{id}/lesson-model` — 상태, 버전, stale 여부, 항목
+- `POST /v1/materials/{id}/lesson-model` — (재)생성, 202
+- `POST /v1/materials/{id}/lesson-model/reviews` — `{expected_version, items:[{item_id, decision: confirm|reject|edit|misconception|boost|reset, fields}]}`, 버전 불일치 시 409
+- `GET /v1/materials/{id}/lesson-model/feedback` — 환류 제안 (헷갈려요 페이지 집계, 정체된 seed)
+
+### 환경변수
+`NIT_COACHING_MODE`(기본 thinking, `legacy`면 v5 흐름), `NIT_STUDENT_LEVEL_VISIBLE`(기본 0), `NIT_STUCK_FRAMES_AFTER`(기본 2), `NIT_LESSON_MODEL_AUTOGEN`(기본 1), `NIT_LESSON_MODEL_MAX_CALLS`(기본 12), `NIT_LESSON_MODEL_MAX_TOKENS`(2048), `NIT_LESSON_MODEL_TIMEOUT`(90)
+
+## 사고 발전형 흐름에서 알아 둘 점
+- 학생의 중간 발화(가설·답)는 질문이 아니라서 적합성 검사가 보드 제출을 막는다. 교수자에게는 최종 질문만 간다(명세 §3, §7.2와 일치).
+- 교수자 보드의 수준 필터는 그대로다(수준은 내부 판정으로 계속 기록).
+
+## 다음에 할 만한 것 (명세 §15~16)
+- 시범 수업 후 §13 지표 측정(grounded 비율, 관계 서술 0건, 최종 질문 도달률)과 임계값 조정(`CONFUSION_PROPOSAL`, `STALL_PROPOSAL`, `NIT_STUCK_FRAMES_AFTER`)
+- 교수자 보드에 처음→최종 질문과 사고 흐름 표시(MVP 이후, 평가로 오해될 위험 검토)
+- P4 과목 단위 개념 연결
+
+## 명세와 다르게 정한 점
+- 저장: 지식 모델 JSON은 R2 대신 DB(`lesson_models.model_json`, sha256 기록). 수백 KB 이내라 트랜잭션·리뷰 연동이 단순해서. 필요하면 `private_store`로 옮기면 됨.
+- inferred 관계·seed의 evidence_ids: 명세 예시는 `[]`지만 §12("서명된 근거 없이는 만들지도 쓰지도 않는다")에 맞춰 끝점 개념의 근거를 물려받게 함.
+- 턴별 코치 기록은 새 테이블 대신 `latest_coaching_json.turn_log`에 누적(쿼리 예산 유지). 학생 원문은 기존 questions/revisions에만 있음.
+- "헷갈려요"는 제품에서 빠져 있어 기존 `slide_confusions` 데이터(페이지 단위)만 집계에 씀.
+- "학생이 자주 제안한 신규 개념" 환류는 학생 원문 저장 금지 원칙과 충돌해 미구현(개념 적중·seed 정체 횟수만 집계).

@@ -27,7 +27,10 @@ SUITABILITY = "suitability"
 # observability is per call and is not replayed.
 COACHING_FIELDS = ("mode", "question_level", "follow_up_question", "feedback", "evidence_refs",
                    "student_must_write_revision", "validation", "goal_relevance", "level_basis", "level_rubric",
-                   "level_reason", "question_frames", "evidence_mode")
+                   "level_reason", "question_frames", "evidence_mode",
+                   # Thinking-development dialogue (spec v2 §9).
+                   "thinking", "thread", "reflection", "growth_summary", "stuck_support", "final_proposal",
+                   "journey")
 
 
 def now():

@@ -1,0 +1,566 @@
+"""Thinking-development coaching (spec v2): lesson knowledge model + thinking dialogue.
+
+Covers spec §13's acceptance scenarios with the Appendix A conversation (부모의 자기 이해):
+- §5.3 validator: evidence, co-occurrence, no outside facts, question-form hints, stable IDs
+- §7 policy: reflection picks up the student's words, one question, no repeats, no relation told
+- §7.1 probe selection from the knowledge model, grounded flag verified by the server
+- §10 student screen: no level, level reason, default frames or knowledge-model content
+- §11 server-built turns (first + latest 7), lesson_model_version in the decision key
+- no model / guest: general probes, no error
+"""
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+TEMP = tempfile.TemporaryDirectory(prefix="learningx-thinking-")
+os.environ.setdefault("DATABASE_URL", "sqlite:///" + str(Path(TEMP.name) / "test.sqlite3"))
+os.environ.setdefault("NIT_JWT_SECRET", "test-only-signing-key-12345678901234567890")
+os.environ.setdefault("NIT_STORAGE_DIR", str(Path(TEMP.name) / "private"))
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from learningx import engine_adapter as nit  # noqa: E402
+from learningx import lesson_models  # noqa: E402
+from learningx.api import app  # noqa: E402
+from learningx.security import issue_token  # noqa: E402
+from learningx.storage import Course, Material, Member, SessionLocal, User, uid  # noqa: E402
+
+nit._modules()
+import runtime.coaching as engine  # noqa: E402
+import runtime.lesson_model as lm  # noqa: E402
+import runtime.thinking as tk  # noqa: E402
+
+EVIDENCE = [
+    {"page": 12, "block_id": "b0034", "text": "부모의 자기 이해는 양육 태도의 일관성에 영향을 준다."},
+    {"page": 12, "block_id": "b0036", "text": "양육 태도의 일관성은 자녀가 부모의 마음을 이해하는 데 도움이 된다."},
+    {"page": 13, "block_id": "b0040", "text": "자녀에 대한 이해는 부모와 자녀의 긍정적 관계의 바탕이다."},
+]
+PROPOSAL = {
+    "concepts": [
+        {"term": "부모의 자기 이해", "aliases": ["자기 이해"], "summary": "부모가 자신을 아는 것",
+         "evidence_ids": ["p12:b0034"]},
+        {"term": "양육 태도의 일관성", "aliases": ["일관성", "일관적인 태도"], "evidence_ids": ["p12:b0034", "p12:b0036"]},
+        {"term": "자녀에 대한 이해", "aliases": ["자녀의 입장"], "evidence_ids": ["p13:b0040"]},
+        {"term": "긍정적 관계", "evidence_ids": ["p13:b0040"]},
+        {"term": "애착 이론", "evidence_ids": ["p12:b0034"]},          # not in the lesson: dropped
+        {"term": "공감", "evidence_ids": []},                          # no evidence: dropped
+    ],
+    "relations": [
+        {"type": "influences", "from": "부모의 자기 이해", "to": "양육 태도의 일관성", "evidence_ids": ["p12:b0034"]},
+        {"type": "influences", "from": "부모의 자기 이해", "to": "긍정적 관계", "evidence_ids": ["p12:b0034"]},  # no co-occurrence
+        {"type": "condition_of", "from": "자녀에 대한 이해", "to": "긍정적 관계", "evidence_ids": []},
+    ],
+    "inquiry_seeds": [
+        {"type": "counterexample", "anchor": [{"from": "부모의 자기 이해", "type": "influences", "to": "양육 태도의 일관성"}],
+         "hint": "일관된 태도가 항상 긍정적인 결과로 이어질까요?", "evidence_ids": ["p12:b0036"]},
+        {"type": "application_case", "anchor": ["긍정적 관계"],
+         "hint": "관계가 나빠진 사례에서는 무엇을 함께 살펴봐야 할까요?", "evidence_ids": []},
+        {"type": "criterion_split", "anchor": ["자녀에 대한 이해"],
+         "hint": "두 요소 중 무엇이 더 큰 영향을 줬는지 어떻게 판단할 수 있을까요?", "evidence_ids": []},
+        {"type": "missing_factor", "anchor": [{"from": "부모의 자기 이해", "type": "influences", "to": "양육 태도의 일관성"}],
+         "hint": "부모의 자기 이해가 양육 태도의 일관성을 만들까요?", "evidence_ids": []},   # states the relation
+        {"type": "boundary_condition", "anchor": ["양육 태도의 일관성"],
+         "hint": "일관성은 중요합니다.", "evidence_ids": []},                              # not a question
+    ],
+}
+
+
+def lesson():
+    items, dropped = lm.validate_items([PROPOSAL], EVIDENCE)
+    return {"schema_version": lm.SCHEMA, "evidence_fingerprint": lm.evidence_fingerprint_of(EVIDENCE),
+            "generation_policy": lm.GENERATION_POLICY_VERSION, **items, "misconceptions": [], "counts": {},
+            "stats": {"dropped": dropped}}
+
+
+def ids(model):
+    by_term = {c["term"]: c["id"] for c in model["concepts"]}
+    seeds = {s["type"]: s["id"] for s in model["inquiry_seeds"]}
+    return by_term, seeds
+
+
+def answer(**extra):
+    body = {"schema_version": "nit_coaching_v1", "question_level": "analyze", "evidence_ids": [],
+            "follow_up_question": "자기 이해가 있을 때와 없을 때 자녀를 대하는 태도는 어떻게 다를까요?",
+            "thread": {"stage": "reason", "claims": [], "grounding": {"concepts": [], "relations": []},
+                       "shift": "", "probe": {"seed_id": None, "grounded": False}},
+            "reflection": "부모의 자기 이해가 왜 필요한지 궁금하군요."}
+    body.update(extra)
+    return SimpleNamespace(text=json.dumps(body, ensure_ascii=False), provider="mock", model="mock")
+
+
+def run(gateway, question, history=None, model=None):
+    with patch.object(engine, "signed_evidence_coach", return_value={"evidence": EVIDENCE[:1]}), \
+         patch.object(engine, "verify_signed_evidence", return_value=EVIDENCE):
+        return engine.run_coaching(Path(TEMP.name), question, "PERMITTED", True, "s" * 40, "student", gateway,
+                                   history=history, lesson_model=model, thinking=True)
+
+
+def gateway_of(*responses):
+    g = Mock()
+    g.generate.side_effect = list(responses)
+    return g
+
+
+class ValidatorTests(unittest.TestCase):
+    def setUp(self):
+        self.model = lesson()
+        self.terms, self.seeds = ids(self.model)
+
+    def test_only_grounded_items_survive(self):
+        self.assertEqual(set(self.terms), {"부모의 자기 이해", "양육 태도의 일관성", "자녀에 대한 이해", "긍정적 관계"})
+        dropped = self.model["stats"]["dropped"]
+        self.assertEqual(dropped.get("concept_not_in_evidence"), 1)
+        self.assertEqual(dropped.get("concept_no_evidence"), 1)
+        self.assertEqual(dropped.get("relation_no_cooccurrence"), 1)
+        self.assertEqual(dropped.get("seed_states_relation"), 1)
+        self.assertGreaterEqual(dropped.get("seed_hint_not_question", 0), 1)
+
+    def test_every_item_rests_on_signed_evidence(self):
+        allowed = {lm.evidence_key(e) for e in EVIDENCE}
+        for key in ("concepts", "relations", "inquiry_seeds"):
+            for item in self.model[key]:
+                self.assertTrue(item["evidence_ids"], item)
+                self.assertTrue(set(item["evidence_ids"]) <= allowed, item)
+
+    def test_statuses(self):
+        relations = {r["type"]: r for r in self.model["relations"]}
+        self.assertEqual(relations["influences"]["status"], "extracted")
+        self.assertEqual(relations["condition_of"]["status"], "inferred")
+        self.assertTrue(all(s["status"] == "inferred" for s in self.model["inquiry_seeds"]))
+        for seed in self.model["inquiry_seeds"]:
+            self.assertTrue(seed["hint"].endswith("?"))
+
+    def test_ids_are_stable(self):
+        again = lesson()
+        self.assertEqual([c["id"] for c in again["concepts"]], [c["id"] for c in self.model["concepts"]])
+        self.assertEqual([s["id"] for s in again["inquiry_seeds"]], [s["id"] for s in self.model["inquiry_seeds"]])
+
+    def test_build_splits_sections_and_merges_once(self):
+        g = Mock()
+        g.generate.side_effect = [SimpleNamespace(text=json.dumps(PROPOSAL, ensure_ascii=False)),
+                                  SimpleNamespace(text=json.dumps({"relations": [], "inquiry_seeds": []}))]
+        model = lm.build(EVIDENCE, g, max_calls=4, material_id="m1")
+        self.assertEqual(model["stats"]["calls"], 2)
+        self.assertEqual(len(model["concepts"]), 4)
+        self.assertEqual(model["evidence_fingerprint"], lm.evidence_fingerprint_of(EVIDENCE))
+        with self.assertRaises(lm.LessonModelError):
+            lm.build(EVIDENCE, None)
+
+    def test_reviews_change_status_and_version(self):
+        concept = self.terms["부모의 자기 이해"]
+        v0 = lm.model_version(self.model, [])
+        reviews = [{"item_id": concept, "decision": "confirm"},
+                   {"item_id": self.seeds["application_case"], "decision": "reject"},
+                   {"item_id": self.seeds["counterexample"], "decision": "edit",
+                    "fields": {"hint": "일관된 태도가 언제나 좋은 관계로 이어질까요?"}}]
+        reviewed = lm.apply_reviews(self.model, reviews)
+        by_id = {i["id"]: i for k in ("concepts", "inquiry_seeds") for i in reviewed[k]}
+        self.assertEqual(by_id[concept]["status"], "confirmed")
+        self.assertEqual(by_id[self.seeds["application_case"]]["status"], "rejected")
+        self.assertEqual(by_id[self.seeds["counterexample"]]["hint"], "일관된 태도가 언제나 좋은 관계로 이어질까요?")
+        self.assertNotEqual(lm.model_version(self.model, reviews), v0)
+        bad = lm.apply_reviews(self.model, [{"item_id": self.seeds["counterexample"], "decision": "edit",
+                                             "fields": {"hint": "정답은 일관성입니다."}}])
+        self.assertNotEqual(next(s for s in bad["inquiry_seeds"] if s["type"] == "counterexample")["hint"],
+                            "정답은 일관성입니다.")
+
+
+class SelectionTests(unittest.TestCase):
+    def setUp(self):
+        self.model = lesson()
+        self.terms, self.seeds = ids(self.model)
+
+    def test_hypothesis_gets_a_counterexample_from_the_connected_relation(self):
+        picked = lm.select(self.model, ["부모가 자신을 알면 일관적인 태도를 보일 수 있을 것 같아요."], stage="hypothesis")
+        self.assertEqual(picked["recommended_seed"], self.seeds["counterexample"])
+        self.assertLessEqual(len(picked["seeds"]), lm.SLICE_SEEDS)
+        self.assertNotIn("summary", json.dumps(picked, ensure_ascii=False))  # no source-derived sentences
+
+    def test_explored_and_rejected_seeds_are_skipped(self):
+        texts = ["일관적인 태도", "자녀의 입장도 이해해야 할 것 같아요", "긍정적 관계"]
+        picked = lm.select(self.model, texts, stage="hypothesis", explored=[self.seeds["counterexample"]])
+        self.assertNotIn(self.seeds["counterexample"], [s["id"] for s in picked["seeds"]])
+        rejected = lm.apply_reviews(self.model, [{"item_id": s, "decision": "reject"} for s in self.seeds.values()])
+        self.assertEqual(lm.select(rejected, texts, stage="application")["seeds"], [])
+
+    def test_nothing_grounded_returns_none(self):
+        self.assertIsNone(lm.select(self.model, ["오늘 날씨가 좋네요"], stage="reason"))
+
+    def test_relation_reveal(self):
+        said = ["부모의 자기 이해가 왜 필요할까?"]
+        self.assertEqual(lm.reveal("부모의 자기 이해가 양육 태도의 일관성을 높일까요?", self.model, said),
+                         "guardrail_reveals_relation")
+        self.assertIsNone(lm.reveal("자기 이해가 일관적인 태도와 이어진다고 보셨네요.", self.model,
+                                    ["자기 이해가 있으면 일관적인 태도를 보일 것 같아요"]))
+
+
+class AppendixAScenarioTests(unittest.TestCase):
+    """Spec Appendix A, turn by turn, with the server-built history the classroom passes."""
+
+    def setUp(self):
+        self.model = lesson()
+        self.terms, self.seeds = ids(self.model)
+
+    def test_turn_1_reason(self):
+        result = run(gateway_of(answer()), "부모가 되기 전에 나를 이해해야 하는 이유는 무엇일까?", model=self.model)
+        self.assertEqual(result["mode"], "MODEL_VALIDATED")
+        self.assertEqual(result["thread"]["stage"], "reason")
+        self.assertEqual(result["growth_summary"], "이유 탐색")
+        self.assertNotIn("question_frames", result)
+        self.assertNotIn("level_reason", result)
+
+    def test_turn_2_hypothesis_is_checked_with_one_counterexample(self):
+        history = {"turns": [{"student": "부모가 되기 전에 나를 이해해야 하는 이유는 무엇일까?",
+                              "coach": "자기 이해가 있을 때와 없을 때 자녀를 대하는 태도는 어떻게 다를까요?"}],
+                   "stages": ["reason"]}
+        g = gateway_of(answer(
+            follow_up_question="부모가 항상 엄격한 태도를 일관되게 유지해도 자녀와 긍정적인 관계를 만들 수 있을까요?",
+            reflection="자기 이해와 일관적인 태도를 연결했네요.",
+            thread={"stage": "hypothesis", "claims": ["자기 이해 → 일관적인 태도"],
+                    "grounding": {"concepts": [self.terms["부모의 자기 이해"], "c_doesnotexist"], "relations": []},
+                    "shift": "이유를 묻다가 자신의 가설을 세움",
+                    "probe": {"seed_id": self.seeds["counterexample"], "grounded": True}}))
+        result = run(g, "부모가 자신을 알면 일관적인 태도를 보일 수 있고, 자녀도 부모의 마음을 더 잘 이해할 수 있을 것 같아요.",
+                     history=history, model=self.model)
+        self.assertEqual(result["mode"], "MODEL_VALIDATED", result.get("model_errors"))
+        self.assertEqual(result["thread"]["probe"], {"seed_id": self.seeds["counterexample"], "grounded": True})
+        self.assertEqual(result["thread"]["grounding"]["concepts"], [self.terms["부모의 자기 이해"]])  # unknown ID dropped
+        self.assertEqual(result["growth_summary"], "이유 탐색 → 가설 형성")
+        self.assertEqual(result["follow_up_question"].count("?"), 1)
+        sent = json.loads(g.generate.call_args.args[1])
+        self.assertEqual(sent["conversation"]["turns"][0]["coach"], history["turns"][0]["coach"])
+        self.assertEqual(sent["lesson_model"]["recommended_seed"], self.seeds["counterexample"])
+        self.assertNotIn("excerpt", json.dumps(sent["lesson_model"], ensure_ascii=False))
+
+    def test_turn_3_revision_is_named_and_the_question_is_not_repeated(self):
+        asked = "부모가 항상 엄격한 태도를 일관되게 유지해도 자녀와 긍정적인 관계를 만들 수 있을까요?"
+        history = {"turns": [{"student": "부모가 되기 전에 나를 이해해야 하는 이유는 무엇일까?", "coach": "왜 그럴까요?"},
+                             {"student": "부모가 자신을 알면 일관적인 태도를 보일 수 있을 것 같아요.", "coach": asked}],
+                   "stages": ["reason", "hypothesis"], "explored": [self.seeds["counterexample"]]}
+        repeat = answer(follow_up_question=asked, reflection="일관성보다 자녀의 입장도 중요하다고 보셨네요.",
+                        thread={"stage": "counterexample", "probe": {"seed_id": None}})
+        reused_seed = answer(follow_up_question="관계가 좋지 않은 사례에서는 어떤 요소를 함께 살펴봐야 할까요?",
+                             reflection="일관성보다 자녀의 입장도 중요하다고 보셨네요.",
+                             thread={"stage": "counterexample", "probe": {"seed_id": self.seeds["counterexample"]}})
+        result = run(gateway_of(repeat, reused_seed), "아닌 것 같아요. 일관성이 있다고 무조건 좋은 것은 아니고 자녀의 입장도 이해해야 할 것 같아요.",
+                     history=history, model=self.model)
+        self.assertEqual(result["mode"], "DETERMINISTIC_FALLBACK")
+        self.assertIn("guardrail_repeats_follow_up", " ".join(result["model_errors"]))
+        self.assertIn("guardrail_repeats_seed", " ".join(result["model_errors"]))
+        self.assertNotEqual(result["follow_up_question"], asked)
+        good = answer(follow_up_question="관계가 좋지 않은 사례에서는 어떤 요소들을 함께 살펴봐야 할까요?",
+                      reflection="처음엔 일관성을, 이제는 자녀의 입장도 이해해야 한다고 보셨네요.",
+                      thread={"stage": "counterexample", "shift": "자녀 이해도 필요하다고 봄",
+                              "probe": {"seed_id": self.seeds["application_case"]}})
+        result = run(gateway_of(good), "아닌 것 같아요. 일관성이 있다고 무조건 좋은 것은 아니고 자녀의 입장도 이해해야 할 것 같아요.",
+                     history=history, model=self.model)
+        self.assertEqual(result["mode"], "MODEL_VALIDATED", result.get("model_errors"))
+        self.assertIn("이제는", result["reflection"])
+        self.assertEqual(result["growth_summary"], "이유 탐색 → 가설 형성 → 반례 검토")
+
+    def test_turn_5_final_question_gets_summary_and_send_proposal(self):
+        first = "부모가 되기 전에 나를 이해해야 하는 이유는 무엇일까?"
+        final = ("부모와 자녀의 관계가 악화된 사례에서 부모의 자기 이해 부족과 자녀에 대한 이해 부족이 각각 어떤 영향을 "
+                 "미치는지, 그 원인을 구분하여 판단할 수 있는 기준은 무엇일까?")
+        history = {"turns": [{"student": first, "coach": "a?"}, {"student": "b", "coach": "b?"},
+                             {"student": "c", "coach": "c?"}, {"student": "d", "coach": "d?"}],
+                   "stages": ["reason", "hypothesis", "counterexample", "application"]}
+        g = gateway_of(answer(question_level="evaluate",
+                              follow_up_question="이 질문을 교수자에게 전달해 볼까요?",
+                              reflection="처음엔 이유를 물었지만 이제는 원인을 구분할 기준을 묻고 있어요.",
+                              thread={"stage": "final", "probe": {"seed_id": None}}))
+        result = run(g, final, history=history, model=self.model)
+        self.assertEqual(result["mode"], "MODEL_VALIDATED", result.get("model_errors"))
+        self.assertTrue(result["final_proposal"])
+        self.assertEqual(result["journey"], {"first": first, "final": final})
+        self.assertEqual(result["growth_summary"], "이유 탐색 → 가설 형성 → 반례 검토 → 사례 적용 → 최종 질문")
+
+
+class GuardrailTests(unittest.TestCase):
+    def setUp(self):
+        self.model = lesson()
+
+    def check(self, **extra):
+        return run(gateway_of(answer(**extra), answer(**extra)), "부모가 되기 전에 나를 이해해야 하는 이유는 무엇일까?",
+                   model=self.model)
+
+    def test_generic_praise_is_rejected(self):
+        result = self.check(reflection="좋은 질문이에요, 이해에 대해 생각했네요.")
+        self.assertIn("reflection_generic_praise", " ".join(result["model_errors"]))
+
+    def test_reflection_must_pick_up_the_students_words(self):
+        result = self.check(reflection="흥미로운 주제를 꺼냈군요.")
+        self.assertIn("reflection_ignores_student", " ".join(result["model_errors"]))
+
+    def test_reflection_may_not_state_a_lesson_relation(self):
+        result = self.check(reflection="부모의 자기 이해가 양육 태도의 일관성을 만든다는 점이 궁금하군요.")
+        self.assertIn("reflection_tells_lesson", " ".join(result["model_errors"]))
+
+    def test_follow_up_may_not_tell_a_relation(self):
+        result = self.check(follow_up_question="부모의 자기 이해는 양육 태도의 일관성에 어떤 영향을 줄까요?")
+        self.assertIn("guardrail_reveals_relation", " ".join(result["model_errors"]))
+
+    def test_two_sentences_are_rejected(self):
+        result = self.check(follow_up_question="자기 이해는 중요하죠. 왜 그럴까요?")
+        self.assertEqual(result["mode"], "DETERMINISTIC_FALLBACK")
+
+    def test_missing_thread_is_unassessed(self):
+        g = gateway_of(*[SimpleNamespace(text=json.dumps({"schema_version": "nit_coaching_v1", "question_level": "analyze",
+                                                          "evidence_ids": [], "follow_up_question": "왜 그렇게 생각했나요?"}),
+                                         provider="m", model="m")] * 2)
+        result = run(g, "부모가 되기 전에 나를 이해해야 하는 이유는 무엇일까?")
+        self.assertEqual(result["mode"], "DETERMINISTIC_FALLBACK")
+        self.assertEqual(result["follow_up_question"], tk.GENERAL_PROBES[0])
+
+    def test_unknown_seed_is_not_grounded(self):
+        result = self.check(thread={"stage": "reason", "probe": {"seed_id": "s_0000000000", "grounded": True}})
+        self.assertEqual(result["thread"]["probe"], {"seed_id": None, "grounded": False})
+
+
+class StuckTests(unittest.TestCase):
+    FRAMES = ["자기 이해가 ___할 때 자녀와의 관계는 어떻게 달라질까요?"]
+
+    def test_first_stuck_turn_gets_a_low_burden_question_without_frames(self):
+        g = gateway_of(answer(follow_up_question="어느 부분이 가장 헷갈리나요?", question_frames=self.FRAMES,
+                              reflection="모르겠다고 솔직하게 말해 주었군요."))
+        result = run(g, "잘 모르겠어요", history={"turns": [{"student": "이해가 왜 필요해?", "coach": "왜 그럴까요?"}]})
+        self.assertEqual(result["mode"], "MODEL_VALIDATED", result.get("model_errors"))
+        self.assertTrue(result["stuck_support"])
+        self.assertNotIn("question_frames", result)
+        self.assertEqual(json.loads(g.generate.call_args.args[1])["stuck"], {"streak": 1, "frames_allowed": False})
+
+    def test_frames_after_repeated_stuck_turns(self):
+        g = gateway_of(answer(follow_up_question="떠오르는 낱말 하나만 적어 볼까요?", question_frames=self.FRAMES,
+                              reflection="아직 모르겠다고 했군요."))
+        result = run(g, "모르겠어요", history={"turns": [{"student": "음", "coach": "어느 부분이 가장 헷갈리나요?"}],
+                                          "stuck_streak": 1})
+        self.assertEqual(result["question_frames"], self.FRAMES)
+
+    def test_no_model_stuck_fallback(self):
+        result = run(None, "모르겠어요", history={"turns": [{"student": "음", "coach": tk.STUCK_PROBE}]})
+        self.assertEqual(result["follow_up_question"], tk.STUCK_PROBE_NEXT)
+
+    def test_general_probes_do_not_repeat(self):
+        history = {"turns": [{"student": "자기 이해가 왜 필요할까?", "coach": tk.GENERAL_PROBES[0]}]}
+        self.assertEqual(run(None, "일관된 태도를 보일 수 있을 것 같아요", history=history)["follow_up_question"],
+                         tk.GENERAL_PROBES[1])
+
+    def test_turns_are_capped_to_first_and_latest_seven(self):
+        history = {"turns": [{"student": f"발화 {i}", "coach": f"질문 {i}?"} for i in range(12)]}
+        turns = tk.turns_of(history)
+        self.assertEqual(len(turns), tk.MAX_TURNS)
+        self.assertEqual(turns[0]["student"], "발화 0")
+        self.assertEqual(turns[-1]["student"], "발화 11")
+
+
+class EndpointTests(unittest.TestCase):
+    """The classroom: server-built turns, hidden levels, lesson model in the decision key, API."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.client = TestClient(app)
+        cls.client.__enter__()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.client.__exit__(None, None, None)
+
+    def setUp(self):
+        folder = Path(TEMP.name) / ("lesson-" + uid())
+        folder.mkdir(parents=True)
+        (folder / "document.json").write_text(json.dumps({"pages": [{"page": 1, "blocks": []}]}))
+        with SessionLocal() as db:
+            faculty = User(email=f"th-{uid()}@test.local", role="faculty")
+            db.add(faculty)
+            db.flush()
+            course = Course(title="부모 교육", policy="PERMITTED", teacher_approved=True, created_by=faculty.id)
+            db.add(course)
+            db.flush()
+            db.add(Member(course_id=course.id, user_id=faculty.id, role="faculty"))
+            material = Material(course_id=course.id, filename="lesson.pdf", sha256="7" * 64,
+                                out_dir=str(folder), ingested_by=faculty.id)
+            db.add(material)
+            db.commit()
+            self.course_id, self.material_id, self.faculty_id = course.id, material.id, faculty.id
+        self.faculty = issue_token(self.faculty_id)
+        with patch.object(nit, "verified_count", return_value=1):
+            opened = self.client.post(f"/v1/courses/{self.course_id}/sessions", json={"material_id": self.material_id},
+                                      headers=self.h(self.faculty)).json()
+        self.sid = opened["id"]
+        self.client.put(f"/v1/sessions/{self.sid}/chat", json={"open": True}, headers=self.h(self.faculty))
+        self.student = self.client.post("/v1/join", json={"code": opened["join_code"]}).json()["access_token"]
+
+    @staticmethod
+    def h(token):
+        return {"Authorization": "Bearer " + token}
+
+    def store_model(self):
+        model = lesson()
+        with SessionLocal() as db:
+            record = lesson_models.LessonModelRecord(material_id=self.material_id, status=lesson_models.READY,
+                                                     requested_by=self.faculty_id,
+                                                     evidence_fingerprint=model["evidence_fingerprint"],
+                                                     generation_policy=model["generation_policy"],
+                                                     model_json=json.dumps(model, ensure_ascii=False))
+            db.add(record)
+            db.flush()
+            lesson_models._point(db, self.material_id, record)
+            db.commit()
+        return model
+
+    def engine_coach(self, responses):
+        """coach_question running the real engine with a scripted model; returns the calls made."""
+        g = gateway_of(*responses)
+        calls = []
+
+        def coach(out, student, text, policy, approved, *, use_model=True, objective=None, history=None,
+                  lesson_model=None, thinking=False):
+            calls.append({"history": history, "lesson_model": lesson_model, "thinking": thinking})
+            # The scripted model answers whenever it has answers left (the suitability check is
+            # left without a model so it decides by its rules).
+            return run(g if responses else None, text, history=history, model=lesson_model)
+        return coach, calls
+
+    def test_conversation_turns_come_from_the_server_and_levels_stay_hidden(self):
+        model = self.store_model()
+        terms, seeds = ids(model)
+        coach, calls = self.engine_coach([
+            answer(),
+            answer(follow_up_question="부모가 항상 엄격한 태도를 일관되게 유지해도 관계가 좋아질까요?",
+                   reflection="자기 이해와 일관적인 태도를 연결했네요.",
+                   thread={"stage": "hypothesis", "claims": ["자기 이해 → 일관적인 태도"],
+                           "grounding": {"concepts": [terms["부모의 자기 이해"]]},
+                           "probe": {"seed_id": seeds["counterexample"], "grounded": True}}),
+            answer(question_level="evaluate", follow_up_question="이 질문을 교수자에게 전달해 볼까요?",
+                   reflection="처음엔 이유를 물었지만 이제는 원인을 구분할 기준을 묻고 있어요.",
+                   thread={"stage": "final", "probe": {"seed_id": None}}),
+        ])
+        fingerprint = model["evidence_fingerprint"]
+        with patch.object(nit, "coach_question", side_effect=coach), \
+             patch.object(nit, "evidence_fingerprint", return_value=fingerprint), \
+             patch.object(nit, "model_gateway", return_value=object()):
+            body = self.client.post(f"/v1/sessions/{self.sid}/questions",
+                                    json={"question": "부모가 되기 전에 나를 이해해야 하는 이유는 무엇일까?"},
+                                    headers=self.h(self.student)).json()
+            revised = self.client.post(f"/v1/session-questions/{body['id']}/revisions",
+                                       json={"text": "부모가 자신을 알면 일관적인 태도를 보일 수 있을 것 같아요."},
+                                       headers=self.h(self.student)).json()
+        self.assertTrue(all(c["thinking"] for c in calls))
+        self.assertIsNotNone(calls[0]["lesson_model"])
+        history = calls[1]["history"]
+        self.assertEqual(history["turns"][0], {"student": "부모가 되기 전에 나를 이해해야 하는 이유는 무엇일까?",
+                                               "coach": answer and json.loads(answer().text)["follow_up_question"]})
+        self.assertEqual(history["stages"], ["reason"])
+        coaching = revised["coaching"]
+        for hidden in ("question_level", "level", "level_reason"):
+            self.assertIsNone(coaching[hidden], hidden)
+        self.assertIsNone(revised["level"])
+        self.assertEqual(coaching["question_frames"], [])
+        self.assertEqual(coaching["reflection"], "자기 이해와 일관적인 태도를 연결했네요.")
+        self.assertEqual(coaching["thread"], {"stage": "hypothesis", "stage_label": "가설 형성", "shift": None})
+        self.assertEqual(coaching["growth_summary"], "이유 탐색 → 가설 형성")
+        text = json.dumps(revised, ensure_ascii=False)
+        for secret in ("seed_id", "grounding", "claims", seeds["counterexample"], "turn_log"):
+            self.assertNotIn(secret, text)
+        # Claims are thinking steps; the student's own final question is what reaches faculty.
+        final = "관계가 나빠진 사례에서 부모의 자기 이해 부족과 자녀 이해 부족의 영향을 어떤 기준으로 구분할 수 있을까요?"
+        with patch.object(nit, "coach_question", side_effect=coach), \
+             patch.object(nit, "evidence_fingerprint", return_value=fingerprint), \
+             patch.object(nit, "model_gateway", return_value=None):
+            last = self.client.post(f"/v1/session-questions/{body['id']}/revisions", json={"text": final},
+                                    headers=self.h(self.student)).json()
+        # A real question waits for the suitability check; the student's list shows its coaching after.
+        mine = self.client.get(f"/v1/sessions/{self.sid}/mine", headers=self.h(self.student)).json()
+        item = next(i for i in mine["items"] if i["id"] == last["id"])
+        self.assertIsNone(item["level"])
+        self.assertTrue(item["coaching"]["final_proposal"], item)
+        self.assertEqual(item["coaching"]["journey"]["final"], final)
+        self.assertEqual(calls[2]["history"]["stages"], ["reason", "hypothesis"])
+        # The faculty board still filters by the internal level.
+        sent = self.client.post(f"/v1/session-questions/{body['id']}/submit", headers=self.h(self.student))
+        self.assertEqual(sent.status_code, 200, sent.text)
+        board = self.client.get(f"/v1/sessions/{self.sid}/board?level=mid", headers=self.h(self.faculty)).json()
+        self.assertIn(body["id"], json.dumps(board))
+        with SessionLocal() as db:
+            counts = dict(db.query(lesson_models.LessonModelCount.key, lesson_models.LessonModelCount.count)
+                          .filter_by(material_id=self.material_id).all())
+        self.assertEqual(counts.get("seed_asked:" + seeds["counterexample"]), 1)
+        self.assertNotIn("부모", json.dumps(counts, ensure_ascii=False))  # counts only, never student text
+
+    def test_levels_return_with_the_transition_flag(self):
+        coach, _ = self.engine_coach([answer()])
+        with patch.dict(os.environ, {"NIT_STUDENT_LEVEL_VISIBLE": "1"}), \
+             patch.object(nit, "coach_question", side_effect=coach), \
+             patch.object(nit, "model_gateway", return_value=object()):
+            body = self.client.post(f"/v1/sessions/{self.sid}/questions",
+                                    json={"question": "부모가 되기 전에 나를 이해해야 하는 이유는 무엇일까?"},
+                                    headers=self.h(self.student)).json()
+        self.assertEqual(body["level"], "mid")
+
+    def test_without_a_model_the_class_still_answers(self):
+        coach, _ = self.engine_coach([])
+        with patch.object(nit, "coach_question", side_effect=coach), patch.object(nit, "model_gateway", return_value=None):
+            response = self.client.post(f"/v1/sessions/{self.sid}/questions",
+                                        json={"question": "부모가 되기 전에 나를 이해해야 하는 이유는 무엇일까?"},
+                                        headers=self.h(self.student))
+        self.assertEqual(response.status_code, 201, response.text)
+        self.assertEqual(response.json()["coaching"]["follow_up_question"], tk.GENERAL_PROBES[0])
+
+    def test_lesson_model_review_api(self):
+        self.store_model()
+        with patch.object(nit, "evidence_fingerprint", return_value=lm.evidence_fingerprint_of(EVIDENCE)):
+            view = self.client.get(f"/v1/materials/{self.material_id}/lesson-model", headers=self.h(self.faculty)).json()
+            self.assertFalse(view["stale"])
+            self.assertEqual(len(view["items"]["concepts"]), 4)
+            concept = view["items"]["concepts"][0]["id"]
+            ok = self.client.post(f"/v1/materials/{self.material_id}/lesson-model/reviews",
+                                  json={"expected_version": view["version"],
+                                        "items": [{"item_id": concept, "decision": "confirm"}]},
+                                  headers=self.h(self.faculty))
+            self.assertEqual(ok.status_code, 200, ok.text)
+            self.assertNotEqual(ok.json()["version"], view["version"])
+            stale = self.client.post(f"/v1/materials/{self.material_id}/lesson-model/reviews",
+                                     json={"expected_version": view["version"],
+                                           "items": [{"item_id": concept, "decision": "reject"}]},
+                                     headers=self.h(self.faculty))
+            self.assertEqual(stale.status_code, 409)
+            self.assertEqual(self.client.get(f"/v1/materials/{self.material_id}/lesson-model",
+                                             headers=self.h(self.student)).status_code, 403)
+        with patch.object(nit, "evidence_fingerprint", return_value="other"):
+            view = self.client.get(f"/v1/materials/{self.material_id}/lesson-model", headers=self.h(self.faculty)).json()
+            self.assertTrue(view["stale"], "a re-approval makes the stored model stale")
+
+    def test_build_without_a_model_provider_fails_cleanly(self):
+        with SessionLocal() as db:
+            record = lesson_models.LessonModelRecord(material_id=self.material_id, requested_by=self.faculty_id)
+            db.add(record)
+            db.commit()
+            record_id = record.id
+        with patch.object(nit, "signed_evidence", return_value=EVIDENCE), \
+             patch.object(nit, "lesson_gateway", return_value=None):
+            lesson_models.build(record_id)
+        with SessionLocal() as db:
+            record = db.get(lesson_models.LessonModelRecord, record_id)
+            self.assertEqual((record.status, record.error), ("FAILED", "model_unavailable"))
+        g = Mock()
+        g.generate.return_value = SimpleNamespace(text=json.dumps(PROPOSAL, ensure_ascii=False))
+        with SessionLocal() as db:
+            record = lesson_models.LessonModelRecord(material_id=self.material_id, requested_by=self.faculty_id)
+            db.add(record)
+            db.commit()
+            record_id = record.id
+        with patch.object(nit, "signed_evidence", return_value=EVIDENCE), \
+             patch.object(nit, "lesson_gateway", return_value=g):
+            lesson_models.build(record_id)
+        with SessionLocal() as db:
+            record = db.get(lesson_models.LessonModelRecord, record_id)
+            self.assertEqual(record.status, "READY")
+            self.assertEqual(db.get(lesson_models.LessonModelCurrent, self.material_id).record_id, record_id)
+
+
+if __name__ == "__main__":
+    unittest.main()

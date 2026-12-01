@@ -45,11 +45,16 @@ def fallback(reason, level="analyze"):
 class UnassessedLevelTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        # These tests observe the level pipeline (still used by the faculty board) through the
+        # student response, so they run with the transition flag that shows levels to students.
+        cls._levels_visible = patch.dict(os.environ, {"NIT_STUDENT_LEVEL_VISIBLE": "1"})
+        cls._levels_visible.start()
         cls.client = TestClient(app)
         cls.client.__enter__()
 
     @classmethod
     def tearDownClass(cls):
+        cls._levels_visible.stop()
         cls.client.__exit__(None, None, None)
 
     def setUp(self):
@@ -114,7 +119,7 @@ class UnassessedLevelTests(unittest.TestCase):
         """A faculty (non-guest) class on a server with no model gets the deterministic coaching, not a 503."""
         student = self.req("POST", "/v1/join", json={"code": self.code}).json()["access_token"]
         calls = []
-        def coach(out, sid, text, policy, approved, *, use_model=True, objective=None):
+        def coach(out, sid, text, policy, approved, *, use_model=True, objective=None, **_):
             calls.append(use_model)
             return fallback("guest_model_disabled") if not use_model else validated("analyze")
         with patch.object(nit, "model_gateway", return_value=None), patch.object(nit, "coach_question", side_effect=coach):

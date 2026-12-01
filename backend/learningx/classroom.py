@@ -27,7 +27,7 @@ from fastapi.security import HTTPAuthorizationCredentials
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 from sqlalchemy.exc import DBAPIError, IntegrityError
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, and_, case, func, select, true
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, and_, case, func, literal, select, true, union_all
 from sqlalchemy.orm import Mapped, Session, mapped_column, undefer
 
 from . import engine_adapter as nit
@@ -38,6 +38,7 @@ from .live_timing import LiveTimingRoute, record_phase
 from .objectives import coaching_payload, link_latest_profile, session_profile
 from . import suitability as fit
 from . import judgments
+from . import lesson_models
 from .security import ANCHORS, CHAT_HINT, PARTICIPANT, actor, decode_token, issue_token, keep, require_course, scheme, session
 from .storage import Audit, Base, Course, CourseDeletion, Material, Member, Question, Revision, LiveReadSession, PublishSession, SessionLocal, User, publish_engine, uid
 
@@ -56,6 +57,17 @@ LEVEL_MAP = {"clarify": "shallow", "apply": "mid", "analyze": "mid",
 # Its reason stays in the stored coaching JSON (mode, reason).
 UNASSESSED = "unassessed"
 LEVEL_LABEL = {"shallow": "얕은", "mid": "중간", "deep": "깊은", UNASSESSED: "판정 보류"}
+
+
+def thinking_enabled() -> bool:
+    """Thinking-development coaching (spec v2) is the default; 'legacy' keeps the v5 flow."""
+    return os.getenv("NIT_COACHING_MODE", "thinking").strip().lower() != "legacy"
+
+
+def level_visible() -> bool:
+    """Question levels are internal (faculty board filter only). NIT_STUDENT_LEVEL_VISIBLE=1 shows
+    them to students again during the transition (spec §10)."""
+    return os.getenv("NIT_STUDENT_LEVEL_VISIBLE", "0") == "1"
 
 
 def now():
@@ -183,6 +195,7 @@ class QuestionAnchor(Base):
     __tablename__ = "question_anchors"
     question_id: Mapped[str] = mapped_column(ForeignKey("session_questions.id"), primary_key=True)
     location: Mapped[str] = mapped_column(Text)
+
 
 
 # ---------- schemas ----------
@@ -321,8 +334,41 @@ def _level(coaching: dict) -> str:
     return LEVEL_MAP.get(str(coaching.get("question_level", "")), UNASSESSED)
 
 
+_STAGE_LABELS = {"reason": "이유 탐색", "hypothesis": "가설 형성", "counterexample": "반례 검토",
+                 "application": "사례 적용", "final": "최종 질문"}
+
+
+def _student_thread(thread):
+    if not isinstance(thread, dict) or thread.get("stage") not in _STAGE_LABELS:
+        return None
+    return {"stage": thread["stage"], "stage_label": _STAGE_LABELS[thread["stage"]],
+            "shift": thread.get("shift") or None}
+
+
 def _student_coaching(coaching: dict) -> dict:
-    """Only fields a student screen needs; never model metadata."""
+    """Only fields a student screen needs; never model metadata, never knowledge-model content.
+
+    Spec §10: levels, level reasons and default question frames are hidden; the student sees the
+    reflection on what they said, one question, and how their thinking moved.
+    """
+    if not level_visible():
+        validated = coaching.get("mode") == "MODEL_VALIDATED"
+        journey = coaching.get("journey") if isinstance(coaching.get("journey"), dict) else None
+        return {
+            "mode": coaching.get("mode"),
+            "question_level": None, "level": None, "level_visible": False, "level_reason": None,
+            "follow_up_question": coaching.get("follow_up_question"),
+            "feedback": None,
+            "reflection": coaching.get("reflection") if validated else None,
+            "thread": _student_thread(coaching.get("thread")) if validated else None,
+            "growth_summary": coaching.get("growth_summary"),
+            "final_proposal": bool(validated and coaching.get("final_proposal")),
+            "journey": {"first": journey.get("first"), "final": journey.get("final")} if validated and journey else None,
+            # Frames only for a student who stayed stuck (spec §7.2), never by default.
+            "question_frames": [f for f in coaching.get("question_frames") or [] if isinstance(f, str)][:2]
+                               if coaching.get("stuck_support") else [],
+            "evidence_refs": [{"page": r.get("page")} for r in coaching.get("evidence_refs", []) if isinstance(r, dict)],
+        }
     level = _level(coaching)
     return {
         "mode": coaching.get("mode"),
@@ -336,7 +382,14 @@ def _student_coaching(coaching: dict) -> dict:
         "question_frames": [f for f in coaching.get("question_frames") or [] if isinstance(f, str)][:2]
                            if level != UNASSESSED else [],
         "evidence_refs": [{"page": r.get("page")} for r in coaching.get("evidence_refs", []) if isinstance(r, dict)],
+        "level_visible": True,
+        "reflection": coaching.get("reflection"), "thread": _student_thread(coaching.get("thread")),
+        "growth_summary": coaching.get("growth_summary"),
     }
+
+
+def _student_level(level):
+    return level if level_visible() else None
 
 
 def _coaching_history(db, row: SessionQuestion) -> dict:
@@ -345,37 +398,105 @@ def _coaching_history(db, row: SessionQuestion) -> dict:
         before = json.loads(row.latest_coaching_json or "{}")
     except ValueError:
         before = {}
-    # One round trip: the first-asked text and how many rewrites came before.
-    first, turns = db.query(
-        Question.text,
-        select(func.count(Revision.id)).where(Revision.question_id == row.question_id).scalar_subquery(),
-    ).filter(Question.id == row.question_id).one_or_none() or (row.latest_text, 0)
+    # One round trip for every student utterance of this question, first-asked text first.
+    first_q = select(Question.text.label("text"), literal(0).label("o"), Question.created_at.label("at"),
+                     literal("").label("rid")).where(Question.id == row.question_id)
+    revisions = select(Revision.text, literal(1), Revision.created_at, Revision.id).where(
+        Revision.question_id == row.question_id)
+    texts = [r[0] for r in db.execute(union_all(first_q, revisions).order_by("o", "at", "rid")).all()]
+    if not texts:
+        texts = [row.latest_text]
+    first, turns = texts[0], len(texts) - 1
     history = {"first_question": first or row.latest_text, "previous_question": row.latest_text,
                "turn": turns + 2}
     if isinstance(before, dict) and before.get("mode") == "MODEL_VALIDATED":
         history["previous_follow_up"] = before.get("follow_up_question")
         history["previous_level"] = before.get("question_level")
+    if thinking_enabled():
+        history.update(_thinking_history(texts, before))
     return {k: v for k, v in history.items() if v}
+
+
+TURN_LOG_LIMIT = 60
+
+
+def _turn_log(coaching) -> list:
+    log = coaching.get("turn_log") if isinstance(coaching, dict) else None
+    return [t for t in log if isinstance(t, dict)][-TURN_LOG_LIMIT:] if isinstance(log, list) else []
+
+
+def _thinking_history(texts: list[str], latest: dict) -> dict:
+    """Spec §11: the whole conversation as turns (student words, coach question), from the
+    server's own records only: questions/revisions for the student's words and the turn log kept
+    in the stored coaching for what the coach did. Older rows without a log still get their texts."""
+    log = _turn_log(latest)
+    offset = len(texts) - len(log)  # log entries belong to the latest turns
+    turns, stages, explored = [], [], []
+    for index, text in enumerate(texts):
+        entry = log[index - offset] if 0 <= index - offset < len(log) else {}
+        coach = entry.get("follow_up")
+        if coach is None and index == len(texts) - 1 and isinstance(latest, dict):
+            coach = latest.get("follow_up_question")
+        turns.append({"student": text, **({"coach": coach} if coach else {})})
+        if entry.get("stage"):
+            stages.append(entry["stage"])
+        if entry.get("seed"):
+            explored.append(entry["seed"])
+    streak = 0
+    for entry in reversed(log):
+        if not entry.get("stuck"):
+            break
+        streak += 1
+    return {"turns": turns, "stages": stages, "explored": explored, "stuck_streak": streak}
+
+
+def _with_turn(db, s: ClassSession, coaching: dict, previous: dict | None) -> dict:
+    """Append this turn to the coach's turn log (stored with the coaching, no extra query) and add
+    the knowledge-model counts. Only IDs, stages and the coach's own question are kept."""
+    if not thinking_enabled():
+        return coaching
+    log = _turn_log(previous)
+    validated = coaching.get("mode") == "MODEL_VALIDATED"
+    thread = coaching.get("thread") if validated and isinstance(coaching.get("thread"), dict) else None
+    seed = ((thread or {}).get("probe") or {}).get("seed_id")
+    entry = {"follow_up": coaching.get("follow_up_question"), "stage": (thread or {}).get("stage"),
+             "seed": seed if isinstance(seed, str) else None, "stuck": bool(coaching.get("stuck_support"))}
+    if thread and coaching.get("lesson_model_version"):
+        last = log[-1] if log else {}
+        lesson_models.record_turn_counts(db, s.material_id, thread, previous_seed=last.get("seed"),
+                                         previous_stage=last.get("stage"))
+    return {**coaching, "turn_log": (log + [{k: v for k, v in entry.items() if v}])[-TURN_LOG_LIMIT:]}
 
 
 def _coach(db, s: ClassSession, user: User, text: str, history: dict | None = None) -> dict:
     # One round trip for the material, the course and its owner; kept for the rest of the
     # request so the suitability check reads them from the identity map.
-    found = (db.query(Material, Course, User).select_from(Material).join(Course, Course.id == s.course_id)
-             .outerjoin(User, User.id == Course.created_by).filter(Material.id == s.material_id).first())
+    found = (db.query(Material, Course, User, lesson_models.LessonModelCurrent).select_from(Material)
+             .join(Course, Course.id == s.course_id)
+             .outerjoin(User, User.id == Course.created_by)
+             .outerjoin(lesson_models.LessonModelCurrent, lesson_models.LessonModelCurrent.material_id == Material.id)
+             .filter(Material.id == s.material_id).first())
     if not found:
         raise HTTPException(404, "Session material not found")
-    m, c, owner = found
+    m, c, owner, lesson_pointer = found
     keep(db, m, c, owner)
     profile = session_profile(db, s.id)
     objective = coaching_payload(profile) if profile else None
+    thinking = thinking_enabled()
+    lesson, lesson_version = None, None
     with private_store.material_workspace(m) as out:
         # Root decision ledger first: an identical question in the same context gets the
         # decision already made, without a model call (docs/ROOT_GUARDRAILS.md).
         policy = judgments.coaching_policy()
-        context = {"material": m.id, "material_sha256": m.sha256, "evidence": nit.evidence_fingerprint(out),
+        fingerprint = nit.evidence_fingerprint(out)
+        context = {"material": m.id, "material_sha256": m.sha256, "evidence": fingerprint,
                    "course_policy": c.policy, "teacher_approved": bool(c.teacher_approved),
                    "profile": f"{profile.id}:{profile.version}" if profile else None}
+        if thinking:
+            # Spec §5.6, §11: the knowledge-model version is part of every decision key.
+            lesson, lesson_version = lesson_models.effective(db, m.id, fingerprint, lesson_pointer)
+            context["mode"] = "thinking"
+            context["lesson_model"] = lesson_version
         if history:
             # The same revision after a different conversation is a different decision.
             context["conversation"] = hashlib.sha256(json.dumps(history, ensure_ascii=False, sort_keys=True)
@@ -386,6 +507,9 @@ def _coach(db, s: ClassSession, user: User, text: str, history: dict | None = No
             options = {"objective": objective} if objective else {}
             if history:
                 options["history"] = history
+            if thinking:
+                options["thinking"] = True
+                options["lesson_model"] = lesson
             # Guest classes and deployments without a configured model use the deterministic coaching
             # (recorded as unassessed) instead of failing the student's question with a 503.
             use_model = not (owner and is_guest(owner)) and nit.model_gateway() is not None
@@ -400,6 +524,8 @@ def _coach(db, s: ClassSession, user: User, text: str, history: dict | None = No
         else:
             coaching = {**decided, "decision_source": "ledger"}
     coaching = {**coaching, "root_policy": policy}
+    if thinking:
+        coaching = {**coaching, "lesson_model_version": lesson_version}
     if profile:
         # Coaching logs record the profile version so results can be reviewed with the same settings.
         coaching = {**coaching, "objective_profile": {"id": profile.id, "version": profile.version}}
@@ -836,7 +962,8 @@ def _snapshot(db, current, user, faculty, version, cursor=None):
     else:
         query = query.filter(SessionQuestion.student_id == user.id)
     order_time = SessionQuestion.submitted_at if faculty else SessionQuestion.created_at
-    index = [{"id": row.id, "level": row.level, "page": row.page, "text": row.latest_text,
+    index = [{"id": row.id, "level": row.level if faculty or level_visible() else None,
+              "page": row.page, "text": row.latest_text,
               "anchor": json.loads(row.location) if row.location else None}
              for row in query.order_by(order_time, SessionQuestion.id).limit(500)]
     snapshot = _slide_metadata(slide, version)
@@ -1471,7 +1598,7 @@ def _question_response(db, row):
     starter = fit.is_starter(state, coaching)
     blocked = state and state["status"] == "needs_revision" and not starter
     waiting = state and state["status"] == "pending"
-    return {"id": row.id, "level": None if blocked or waiting else row.level,
+    return {"id": row.id, "level": None if blocked or waiting else _student_level(row.level),
             "coaching": None if blocked or waiting else _student_coaching(coaching),
             "message": fit.REJECTION_MESSAGE if blocked else None, "starter": starter,
             "revision_id": head.revision_id if head else None, "suitability": state}
@@ -1500,6 +1627,7 @@ def session_ask(session_id: str, data: SessionAsk, background_tasks: BackgroundT
     coaching = ({"mode": "suitability_blocked"} if fit.coaching_route(data.question, anchored=anchored) == "block"
                 else _coach(db, s, user, data.question))
     _lock_open(db, s)
+    coaching = _with_turn(db, s, coaching, None)
     q = Question(course_id=s.course_id, material_id=s.material_id, student_id=user.id,
                  text=data.question, feedback_json=json.dumps(coaching, ensure_ascii=False))
     db.add(q)
@@ -1554,13 +1682,15 @@ def session_revise(row_id: str, data: SessionRevise, background_tasks: Backgroun
     if row.submitted:
         raise HTTPException(409, "Question already submitted")
     route = fit.coaching_route(data.text, anchored=fit.has_anchor(db, row.id))
+    history = None if route == "block" else _coaching_history(db, row)
     coaching = ({"mode": "suitability_blocked"} if route == "block"
-                else _coach(db, s, user, data.text, history=_coaching_history(db, row)))
+                else _coach(db, s, user, data.text, history=history))
     _lock_open(db, s)
     db.refresh(row, with_for_update=True)  # same order as submits: session row, then question rows
     if row.submitted:
         raise HTTPException(409, "Question already submitted")
     db.add(Revision(question_id=row.question_id, student_id=user.id, text=data.text))
+    coaching = _with_turn(db, s, coaching, json.loads(row.latest_coaching_json or "{}"))
     row.latest_text = data.text
     row.level = _level(coaching)
     row.latest_coaching_json = json.dumps(coaching, ensure_ascii=False)
@@ -1642,7 +1772,7 @@ def session_submit(row_id: str, data: SingleSubmit | None = None,
         db.commit()
         notify(s.id)
     head, _ = fit.current(db, row.id)
-    return {"id": row.id, "submitted": True, "level": row.level, "text": row.latest_text,
+    return {"id": row.id, "submitted": True, "level": _student_level(row.level), "text": row.latest_text,
             "original": _original_text(db, row), "revision_id": head.revision_id if head else None,
             "submitted_at": _iso(row.submitted_at)}
 
@@ -1703,8 +1833,9 @@ def mine(session_id: str, db: Session = Depends(session), user: User = Depends(a
         waiting = not row.submitted and state["status"] == "pending"
         show_coaching = not (blocked or waiting)
         items.append({
-            "id": row.id, "slide_page": pages.get(row.id), "level": row.level if show_coaching else None,
-            "level_label": LEVEL_LABEL[row.level] if show_coaching else None,
+            "id": row.id, "slide_page": pages.get(row.id),
+            "level": _student_level(row.level) if show_coaching else None,
+            "level_label": LEVEL_LABEL[row.level] if show_coaching and level_visible() else None,
             "text": row.latest_text if not blocked else None,
             "original": originals[row.question_id] if not blocked else None,
             "submitted": row.submitted, "submitted_at": _iso(row.submitted_at),

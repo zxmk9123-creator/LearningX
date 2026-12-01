@@ -871,3 +871,18 @@ console.log('OK: API origin confinement protects invite codes and tokens');
  assert.equal(ctx.joinUrl('AB12CD'), 'https://learning-x-one.vercel.app/student.html?code=AB12CD');
  console.log('OK: QR entry links to the student page with the code; 헷갈려요 is gone');
 }
+{
+ // Thinking-development coaching (spec v2 §10): no level on the student screen; reflection, one
+ // question and the thinking flow instead; frames only when the student stayed stuck.
+ assert.ok(quStudent.includes('if (c && c.level_visible === false) return renderThinking(c, draft);'), 'hidden levels use the thinking view');
+ assert.ok(quStudent.includes('if (c.reflection)') && quStudent.includes('내 생각의 흐름 · '), 'reflection and flow shown');
+ assert.ok(quStudent.includes("'막힐 때 써 볼 질문 틀'"), 'frames only as stuck support');
+ assert.ok(quStudent.includes('res.level ? el(') && quStudent.includes('q.level ? el('), 'no level badge when levels are hidden');
+ const quPlant = fs.readFileSync(path.join(root,'assets/qu-plant.js'),'utf8');
+ assert.ok(quPlant.includes('opt.marks ||'), 'plant marks can show thinking stages');
+ const lessonPanel = fs.readFileSync(path.join(root,'assets/qu-lesson-model.js'),'utf8');
+ const teacherHtml = fs.readFileSync(path.join(root,'teacher.html'),'utf8');
+ assert.ok(teacherHtml.includes('id="lesson-model-panel"') && teacherHtml.includes('assets/qu-lesson-model.js'), 'review panel on the objective step');
+ assert.ok(lessonPanel.includes('expected_version: view.version') && lessonPanel.includes('err.status === 409'), 'reviews use optimistic concurrency');
+ console.log('OK: students see their thinking flow, not levels; faculty can review the lesson knowledge model');
+}

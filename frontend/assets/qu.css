@@ -602,3 +602,13 @@ body.tab-ask .stu-head {top:var(--tabs-h);}
 .browse-view {user-select:text; -webkit-user-select:text;}
 @media (prefers-reduced-motion: reduce) {.stu-tab {transition:none;}}
 @media (max-width: 480px) {.stu-tabs {padding:8px 8px 0; gap:2px;} .stu-tab {padding:10px 10px 9px; font-size:13px; flex:1; justify-content:center;}}
+/* Lesson knowledge model review (objective step) */
+.lesson-model{display:flex;flex-direction:column;gap:8px}
+.lesson-model .k{font-weight:700;color:var(--primary-strong)}
+.lm-section summary{cursor:pointer;padding:6px 0}
+.lm-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 0;border-top:1px solid var(--line,#E5E8EC)}
+.lm-row .grow{flex:1;min-width:200px}
+.lm-row .input{flex:1;min-width:200px}
+.lm-actions{gap:4px}
+.lm-feedback{display:flex;flex-direction:column;gap:4px}
+.thinking-flow{display:block;margin-top:4px}
