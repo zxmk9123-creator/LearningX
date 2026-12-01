@@ -40,7 +40,7 @@ Vercel → learningx-api → Settings → Environment Variables에서 Production
 | `AWS_REGION` | `ap-southeast-1` |
 | `NIT_STORAGE_BUCKET` | `learningx-private-lessons` (Private) |
 
-**Vercel 정적 프론트엔드 환경변수로 비밀키를 보내지 마세요.** 프론트는 `/app.html` 서버 연결 모드에서 백엔드 URL과 **교수자/학생별 단기 JWT**만 메모리로 사용합니다.
+**Vercel 정적 프론트엔드 환경변수로 비밀키를 보내지 마세요.** 프론트는 백엔드 URL과 **교수자/학생별 단기 JWT**만 메모리로 사용합니다.
 
 `backend/app.py`가 `NIT_SERVERLESS_RUNTIME=1`을 내부에서 설정하므로 운영자가 이 변수를 직접 입력할 필요가 없습니다.
 
@@ -51,7 +51,7 @@ Vercel → learningx-api → Settings → Environment Variables에서 Production
 1. `GET /health` → `{"status":"ok","service":"learningx-backend"}`
 2. `GET /health/db` → `{"status":"ok","database":"connected"}` (실제 Neon SELECT 1)
 3. 교수자 및 학생 계정 발급은 [backend/README.md](README.md)의 `learningx.admin` 운영 CLI 절차 사용. **로컬 관리자 작업에도 동일한 Neon 연결 주소와 JWT 서명키 필요**
-4. Vercel 프론트엔드 `https://learning-x-one.vercel.app/app.html` → **서버 연결** → `learningx-api` 도메인과 JWT 입력
+4. Vercel 프론트엔드 `https://learning-x-one.vercel.app/` 에서 로그인 후 `learningx-api` 도메인으로 연결되는지 확인
 
 환경변수 변경은 새로운 배포를 해야 적용됩니다. SQLite가 실수로 사용되지 않도록 Vercel 서버 런타임에서는 `DATABASE_URL`이 없으면 서버 초기화를 거부합니다.
 
