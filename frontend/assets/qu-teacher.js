@@ -937,26 +937,12 @@
     }));
   }
 
-  // Names of Google students are masked until the faculty clicks; the choice survives board refreshes.
-  const revealedNames = new Set();
+  // Google students' names are shown plainly on the faculty board (never on the projector or in the CSV).
   function studentChip(q) {
     if (!q.student) return null;
     const { name, email } = q.student;
-    const label = (shown) => (shown ? `${name} 학생, ${email}. 눌러서 다시 가리기` : '가려진 학생 이름. 눌러서 보기');
-    const shown = revealedNames.has(q.id);
-    const nameNode = el('span', { class: 'who-name', text: name, 'aria-hidden': shown ? null : 'true' });
-    const chip = el('button', { class: 'who' + (shown ? ' is-shown' : ''), type: 'button', 'aria-pressed': String(shown),
-      'aria-label': label(shown), title: shown ? email : '눌러서 학생 이름 보기' }, nameNode);
-    chip.addEventListener('click', () => {
-      const now = !revealedNames.has(q.id);
-      if (now) revealedNames.add(q.id); else revealedNames.delete(q.id);
-      chip.classList.toggle('is-shown', now);
-      chip.setAttribute('aria-pressed', String(now));
-      chip.setAttribute('aria-label', label(now));
-      chip.title = now ? email : '눌러서 학생 이름 보기';
-      if (now) nameNode.removeAttribute('aria-hidden'); else nameNode.setAttribute('aria-hidden', 'true');
-    });
-    return chip;
+    return el('span', { class: 'who is-shown', title: email, 'aria-label': `${name} 학생, ${email}` },
+      el('span', { class: 'who-name', text: name }));
   }
 
   function questionCard(q, isNew) {

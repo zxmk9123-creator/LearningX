@@ -101,7 +101,7 @@ def _master_user(db, email: str, role: str) -> User:
 
 class UserProfile(Base):
     """Display name from the school Google account (new table only). Shown to the class's
-    faculty on submitted questions, masked until clicked; never on the projector or CSV."""
+    faculty on submitted questions, shown plainly; never on the projector or CSV."""
     __tablename__ = "user_profiles"
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
     display_name: Mapped[str] = mapped_column(String(120), nullable=False)
