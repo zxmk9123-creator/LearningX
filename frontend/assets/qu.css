@@ -576,3 +576,29 @@ html.live-view-expanded {overflow:hidden;}
 .presence-roster .who{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .presence-roster .state{font-size:12px;color:var(--text-sub)}
 @media (prefers-reduced-motion:reduce){.presence-chevron{transition:none}}
+
+
+/* ---------- 학생 상단 탭 (폴더형) ---------- */
+body.tab-live, body.tab-ask {--tabs-h: 46px;}
+.stu-tabs {position:sticky; top:0; z-index:7; display:flex; align-items:flex-end; gap:4px; padding:8px 16px 0;
+  background:var(--surface-chat); border-bottom:1px solid var(--border);}
+.stu-tabs[hidden] {display:none;}
+.stu-tab {position:relative; display:inline-flex; align-items:center; gap:6px; margin:0 0 -1px; padding:10px 18px 9px;
+  border:1px solid var(--border); border-bottom:0; border-radius:12px 12px 0 0; background:var(--surface-subtle);
+  color:var(--text-sub); font:inherit; font-size:14px; font-weight:600; cursor:pointer; white-space:nowrap;
+  transition:background .15s ease, color .15s ease;}
+.stu-tab:hover {background:var(--surface); color:var(--text);}
+.stu-tab:focus-visible {outline:2px solid var(--primary); outline-offset:-2px;}
+.stu-tab[aria-selected="true"] {z-index:1; background:var(--surface); color:var(--primary); padding-top:8px;
+  border-top:3px solid var(--primary); box-shadow:0 -2px 6px rgba(19,128,106,.08);}
+.stu-tab-dot {width:8px; height:8px; border-radius:50%; background:var(--primary);}
+.stu-tab-dot[hidden] {display:none;}
+.stu-tabs + .card, .stu-tabs ~ .card {margin-top:12px;}
+body.tab-live [data-screen], body.tab-live #student-browse {display:none !important;}
+body.tab-ask #student-slide:not(.live-expanded) {position:fixed; left:-10000px; top:0; width:min(960px, 100vw);
+  visibility:hidden; pointer-events:none;}
+body.tab-ask .stu-head {top:var(--tabs-h);}
+.browse-ask {gap:10px; align-items:center; flex-wrap:wrap;}
+.browse-view {user-select:text; -webkit-user-select:text;}
+@media (prefers-reduced-motion: reduce) {.stu-tab {transition:none;}}
+@media (max-width: 480px) {.stu-tabs {padding:8px 8px 0; gap:2px;} .stu-tab {padding:10px 10px 9px; font-size:13px; flex:1; justify-content:center;}}
