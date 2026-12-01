@@ -74,9 +74,6 @@
   let questionAnchor;
   const slidePanel = $('student-slide');
   const expandButton = $('student-slide-expand');
-  // 교안은 입장 직후부터 화면 맨 위에 고정하고, 질문 머리글은 그 아래에 붙인다.
-  const pinOffset = () => document.documentElement.style.setProperty('--slide-pin', (slidePanel.hidden || expanded() ? 0 : Math.ceil(slidePanel.getBoundingClientRect().height)) + 'px');
-  if (typeof ResizeObserver === 'function') new ResizeObserver(pinOffset).observe(slidePanel);
 
   const fullscreenElement = () => document.fullscreenElement || document.webkitFullscreenElement;
   let fullscreenResizeFrame;
