@@ -62,7 +62,7 @@ def _run_once(command, staged, out, timeout, kind, total, attempted, result):
         return dict(result, status="FAILED", reason="INVALID_STAGE_REPORT")
 
 
-def _stage(source, out, engine, kind):
+def _stage(source, out, engine, kind, run=True, should_stop=None):
     total = _jobs(out, kind)
     result = {"status": "NOT_RUN" if total else "NOT_REQUIRED", "total_jobs": total,
               "completed_jobs": 0, "verified_for_coaching": False}
@@ -75,6 +75,9 @@ def _stage(source, out, engine, kind):
         return dict(result, status="UNAVAILABLE", reason="PROVIDER_NOT_CONFIGURED")
     if kind == "ocr" and not shutil.which("tesseract"):
         return dict(result, status="UNAVAILABLE", reason="OCR_RUNTIME_MISSING")
+    if not run:
+        # The caller publishes the lesson first and reads the pages afterwards.
+        return dict(result, status="DEFERRED")
     if kind == "ocr":
         # A scanned lecture needs every page read. The time budget grows with the pages
         # (about 0.8 CPU-seconds a page, so ~8 s on a 0.1 vCPU worker) up to 30 minutes;
@@ -101,7 +104,7 @@ def _stage(source, out, engine, kind):
         pages, latest = 0, result
         while pages < min(total, cap):
             remaining = deadline - time.monotonic()
-            if remaining < 5:
+            if remaining < 5 or (should_stop and pages and should_stop()):
                 break
             pages = min(pages + step, total, cap)
             attempt = _run_once(base + ["--max-pages", str(pages)] + options, staged, out, remaining,
@@ -113,9 +116,15 @@ def _stage(source, out, engine, kind):
     return result
 
 
-def enrich(source, out, engine):
+def finish_ocr(source, out, engine, should_stop=None):
+    """OCR for a lesson that was already published; ``should_stop`` is asked between rounds."""
+    return _stage(Path(source), Path(out), Path(engine), "ocr", should_stop=should_stop)
+
+
+def enrich(source, out, engine, defer_ocr=False):
     source, out, engine = Path(source), Path(out), Path(engine)
-    stages = {kind: _stage(source, out, engine, kind) for kind in ("ocr", "vision")}
+    stages = {kind: _stage(source, out, engine, kind, run=not (defer_ocr and kind == "ocr"))
+              for kind in ("ocr", "vision")}
     document = json.loads((out / "document.json").read_text(encoding="utf-8"))
     document["deep_analysis"] = stages
     document["vision_execution"] = dict(stages["vision"], visual_semantics_verified=False)

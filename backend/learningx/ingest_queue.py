@@ -325,10 +325,67 @@ def process_next_job(job_id=None, *, prepare_live_preview=False, renew_lease=Fal
             return {"result":"EMPTY" if not row else "ERROR","job_id":job_id}
         claimed, attempt = claimed
     with _heartbeat(claimed, attempt, renew_lease):
-        return _run_claimed_job(claimed, attempt, prepare_live_preview)
+        return _run_claimed_job(claimed, attempt, prepare_live_preview, defer_ocr=renew_lease)
 
 
-def _run_claimed_job(claimed, attempt, prepare_live_preview):
+def _reuse_published(db, store, row, job_id, attempt, digest):
+    """Same file already analysed in this course: copy its published result instead of redoing it."""
+    donor=(db.query(IngestJob)
+           .filter(IngestJob.course_id==row.course_id,IngestJob.file_sha256==digest,
+                   IngestJob.status=="READY",IngestJob.id!=row.id,IngestJob.material_id.isnot(None))
+           .order_by(IngestJob.updated_at.desc()).first())
+    db.rollback()
+    if not donor or not donor.coverage_json:
+        return None
+    try:
+        coverage=json.loads(donor.coverage_json)
+        if "live_pages_prepared" not in coverage:
+            return None
+        location=store.clone_material(row.course_id,donor.material_id,row.id)
+    except Exception as exc:
+        logger.warning("learningx_ingest_reuse_unavailable job=%s exception=%s",job_id,type(exc).__name__)
+        return None
+    coverage["reused_from_job"]=donor.id
+    owned=_owned_job(db,job_id,attempt)
+    if not owned:
+        return {"result":"LEASE_LOST","job_id":job_id}
+    if db.get(Material,owned.id) is None:
+        db.add(Material(id=owned.id,course_id=owned.course_id,filename=owned.filename,
+                        sha256=digest,out_dir=location,ingested_by=owned.uploaded_by))
+    owned.material_id=owned.id
+    owned.file_sha256=digest
+    owned.coverage_json=json.dumps(coverage,ensure_ascii=False)
+    owned.status="READY"
+    owned.error_code=None
+    owned.lease_until=None
+    db.commit()
+    return {"result":"READY","job_id":job_id,"reused":True}
+
+
+def _finish_ocr(job_id, original, parsed):
+    """Read scanned pages after the lesson is already READY; a waiting upload goes first."""
+    from .deep_analysis import finish_ocr
+    def upload_waiting():
+        with SessionLocal() as db:
+            return db.query(IngestJob.id).filter(IngestJob.status=="QUEUED").first() is not None
+    started=monotonic()
+    _log_ingest(job_id, 0, "ocr_followup", "start")
+    try:
+        result=finish_ocr(original, parsed, nit.root(), should_stop=upload_waiting)
+    except Exception as exc:
+        logger.warning("learningx_ocr_followup_failed job=%s exception=%s",job_id,type(exc).__name__)
+        result={"status":"FAILED","reason":"OCR_FOLLOWUP_ERROR"}
+    with SessionLocal() as db:
+        job=db.get(IngestJob,job_id)
+        if job and job.coverage_json:
+            data=json.loads(job.coverage_json)
+            data["ocr"]=result
+            job.coverage_json=json.dumps(data,ensure_ascii=False)
+            db.commit()
+    _log_ingest(job_id, 0, "ocr_followup", "done", round((monotonic() - started) * 1000))
+
+
+def _run_claimed_job(claimed, attempt, prepare_live_preview, defer_ocr=False):
     with SessionLocal() as db:
         row = db.get(IngestJob, claimed)
         if not row or row.attempts != attempt or row.status != "RUNNING":
@@ -355,6 +412,10 @@ def _run_claimed_job(claimed, attempt, prepare_live_preview):
                 original=root/("source"+ext)
                 advance("download")
                 digest=_download_verified(store,row,original)
+                reused=_reuse_published(db,store,row,claimed,attempt,digest)
+                if reused:
+                    _log_ingest(claimed, attempt, stage, "done", round((monotonic() - started) * 1000))
+                    return reused
                 parsed=root/"parsed"
                 advance("parse")
                 document=nit.ingest(original,parsed)
@@ -362,7 +423,7 @@ def _run_claimed_job(claimed, attempt, prepare_live_preview):
                     raise ValueError("Parser source digest mismatch")
                 advance("optional_analysis")
                 from .deep_analysis import enrich
-                document = enrich(original, parsed, nit.root())
+                document = enrich(original, parsed, nit.root(), defer_ocr=defer_ocr)
                 preview_ready = None
                 if ext == ".pptx" and prepare_live_preview:
                     from .pptx_preview import generate_preview
@@ -424,6 +485,8 @@ def _run_claimed_job(claimed, attempt, prepare_live_preview):
                 row.lease_until=None
                 db.commit()
                 _log_ingest(claimed, attempt, stage, "done", round((monotonic() - started) * 1000))
+                if document["deep_analysis"]["ocr"].get("status") == "DEFERRED":
+                    _finish_ocr(claimed, original, parsed)
                 return {"result":"READY","job_id":claimed}
         except Exception as exc:
             _log_ingest(claimed, attempt, stage, "failed", round((monotonic() - started) * 1000))
