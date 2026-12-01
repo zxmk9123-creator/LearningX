@@ -23,6 +23,18 @@ GENERAL_PROBES = ('그렇게 생각한 이유는 무엇인가요?',
                   '그 생각이 맞으려면 어떤 조건이 필요할까요?',
                   '그 생각에 들어맞지 않는 경우도 있을까요?',
                   '지금까지의 생각을 바탕으로 교수님께 묻고 싶은 질문을 직접 만들어 볼까요?')
+# Thinking activities the coach can ask for (problem 3: do not ask the same kind of thing twice).
+ACTIVITIES = ('reason', 'compare', 'counterexample', 'example', 'condition', 'criterion', 'rewrite')
+PROGRESS_KEYS = ('accuracy', 'relevance', 'logic', 'depth')   # Paul-Elder criteria (problem 5)
+PROGRESS_VALUES = ('ok', 'partial', 'weak')
+CHANGES = ('first', 'improved', 'same', 'regressed')
+CONCERNS = ('misconception', 'drift')
+SUPPORT_TYPES = ('hint', 'compare', 'example', 'explain')
+SUPPORT_TEXT = 140
+REFRAME_AFTER = 3      # coach questions already asked before the student is asked to rewrite the first question
+SIMILAR_AT = 0.8       # bigram overlap above which a follow-up is the same question reworded (soft signal)
+REFRAME_PROBE = '처음 질문을 지금 알게 된 생각으로 다시 써 본다면 어떻게 달라질까요?'
+ORIGIN_PROBE = '처음에 가장 알고 싶었던 점과 지금 이야기가 어떻게 이어질까요?'
 STUCK_PROBE = '어느 부분이 가장 헷갈리나요?'
 STUCK_PROBE_NEXT = '지금 떠오르는 낱말이나 장면 하나만 적어 볼까요?'
 
@@ -97,6 +109,83 @@ def stuck_streak(history, text):
         return 0
     previous = history.get('stuck_streak', 0) if isinstance(history, dict) else 0
     return (previous if isinstance(previous, int) and 0 <= previous < 100 else 0) + 1
+
+
+def activities_of(history):
+    """Thinking activities asked so far, oldest first (flat, from the server's turn log)."""
+    if not isinstance(history, dict):
+        return []
+    return [a for a in (history.get('activities') or [])[:300] if a in ACTIVITIES]
+
+
+def next_activities(history):
+    """Activities not asked in the last three asks (rewrite is only for the closing reframe)."""
+    recent = set(activities_of(history)[-3:])
+    fresh = [a for a in ACTIVITIES if a != 'rewrite' and a not in recent]
+    return fresh or [a for a in ACTIVITIES if a != 'rewrite']
+
+
+def concern_streak(history):
+    """Turns in a row, ending at the previous one, where the coach flagged a misconception."""
+    value = history.get('concern_streak', 0) if isinstance(history, dict) else 0
+    return value if isinstance(value, int) and 0 <= value < 100 else 0
+
+
+def reframe_due(history):
+    """After a few follow-ups the student is asked once to rewrite the first question."""
+    if isinstance(history, dict) and history.get('reframed'):
+        return False
+    return len(coach_questions(history)) >= REFRAME_AFTER
+
+
+def support_allowed(history, streak, *, matched):
+    """Which support types may be used this turn. Direct explanation needs a stuck or repeated
+    problem and signed lesson evidence to explain from (problem 2, 4)."""
+    allowed = ['hint', 'compare', 'example']
+    if matched and (streak >= 2 or concern_streak(history) >= 1):
+        allowed.append('explain')
+    return allowed
+
+
+def _bigrams(text):
+    squashed = _squash(text)
+    return {squashed[i:i + 2] for i in range(len(squashed) - 1)}
+
+
+def similarity(a, b):
+    """Dice overlap of character bigrams: 1.0 for the same sentence, near 0 for unrelated ones."""
+    x, y = _bigrams(a), _bigrams(b)
+    return 2 * len(x & y) / (len(x) + len(y)) if x and y else 0.0
+
+
+def similar_to_previous(question, history):
+    return any(similarity(question, q) >= SIMILAR_AT for q in coach_questions(history)[-4:])
+
+
+def origin_terms(history, model=None):
+    """The first question and the lesson concept names in it: what a drifting talk is tied back to."""
+    texts = all_student_texts(history)
+    if not texts:
+        return ''
+    terms = [c['term'] for c in lm.ground(model, texts[0])][:6] if model else []
+    return ' '.join([texts[0], *terms])
+
+
+def drifted(history, text, model=None, strict=False):
+    """The student's words share nothing with the first question (a hint; the model also judges).
+    strict (no model to judge): the previous answer has to have left it too."""
+    origin = _roots(origin_terms(history, model))
+    if not origin or is_stuck(text) or origin & _roots(text):
+        return False
+    if strict:
+        texts = all_student_texts(history)
+        return len(texts) >= 2 and not (origin & _roots(texts[-1]))
+    return True
+
+
+def touches_origin(question, history, model=None):
+    origin = _roots(origin_terms(history, model))
+    return not origin or bool(origin & _roots(question))
 
 
 def growth_summary(stages, current=None):
@@ -201,8 +290,68 @@ def check_thread(value, *, model=None, slice_=None, explored=()):
     # Grounded only when the seed was actually offered for this turn (none offered: nothing is grounded).
     if not (isinstance(seed, str) and seed in known['inquiry_seeds'] and seed in offered):
         seed = None
+    activities = [a for a in dict.fromkeys(value.get('activities') or []) if a in ACTIVITIES][:2] \
+        if isinstance(value.get('activities'), list) else []
+    concern = value.get('concern') if value.get('concern') in CONCERNS else None
     return {'stage': stage, 'claims': claims, 'grounding': {'concepts': concepts, 'relations': relations},
-            'shift': shift, 'probe': {'seed_id': seed, 'grounded': seed is not None}}
+            'shift': shift, 'probe': {'seed_id': seed, 'grounded': seed is not None},
+            # Lenient on purpose: a missing or odd value is simply not recorded, never fatal.
+            'activities': activities, 'concern': concern, 'progress': clean_progress(value.get('progress')),
+            'reframe': value.get('reframe') is True}
+
+
+def clean_progress(value):
+    """Paul-Elder reading of the student's words and whether they actually moved (problem 5)."""
+    if not isinstance(value, dict):
+        return None
+    out = {key: value.get(key) if value.get(key) in PROGRESS_VALUES else 'unknown' for key in PROGRESS_KEYS}
+    out['change'] = value.get('change') if value.get('change') in CHANGES else None
+    return out
+
+
+_NORMAL = re.compile(r'\s+')
+
+
+def check_support(value, *, allowed, allowed_ids, evidence_texts, thread, history, streak, model, said):
+    """One short, validated support message, or (None, reason). A bad support never fails the turn.
+
+    hint / compare / example give a direction, a thing to compare or a concrete case and must not tell the
+    lesson. explain tells the lesson, only from cited signed evidence, only when the server allowed it and
+    the problem really repeats.
+    """
+    if value is None:
+        return None, None
+    if not isinstance(value, dict):
+        return None, 'support_not_object'
+    kind = value.get('type')
+    if kind not in SUPPORT_TYPES or kind not in allowed:
+        return None, 'support_type_not_allowed'
+    text = ' '.join(str(value.get('text') or '').split())
+    if not (10 <= len(text) <= SUPPORT_TEXT) or '?' in text or '\n' in text or '```' in text or 'http' in text:
+        return None, 'support_shape'
+    if not _POLITE_END.search(text):
+        return None, 'support_not_polite'
+    if followup_violation(text + '?', '') in ('guardrail_not_korean', 'guardrail_model_meta'):
+        return None, 'support_not_korean'
+    ids = value.get('evidence_ids') if isinstance(value.get('evidence_ids'), list) else []
+    ids = [i for i in dict.fromkeys(ids) if isinstance(i, str)]
+    if not set(ids) <= set(allowed_ids):
+        return None, 'support_unapproved_evidence'
+    normalized = _NORMAL.sub('', text).lower()
+    for source in evidence_texts:
+        st = _NORMAL.sub('', str(source)).lower()
+        if len(normalized) >= 28 and normalized in st:
+            return None, 'support_copies_source'
+    if kind == 'explain':
+        repeated = (thread or {}).get('concern') == 'misconception' and concern_streak(history) >= 1
+        if not ids or not (repeated or streak >= 2):
+            return None, 'support_explain_not_earned'
+    else:
+        if _LEAK.search(text):
+            return None, 'support_answer_leak'
+        if model and lm.reveal(text, model, said):
+            return None, 'support_tells_lesson'
+    return {'type': kind, 'text': text, 'evidence_ids': ids[:3]}, None
 
 
 def student_thread(thread):

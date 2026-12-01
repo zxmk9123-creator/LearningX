@@ -420,6 +420,226 @@ class GroundingAndPathTests(unittest.TestCase):
         self.assertNotEqual(lm.model_version(self.model, []), lm.model_version(other, []))
 
 
+STUCK_REFLECTION = "모르겠다고 솔직하게 말해 주었군요."
+
+
+class DialogueSprintTests(unittest.TestCase):
+    """The seven dialogue problems: origin, misconceptions, repeated asks, adaptive support,
+    real progress, closing reframe, separated feedback."""
+    FIRST = "부모가 되기 전에 자기 이해가 필요한 이유는 무엇일까?"
+    COACHES = ["자기 이해가 있을 때와 없을 때 자녀를 대하는 태도는 어떻게 다를까요?",
+               "그 생각이 맞으려면 어떤 조건이 필요할까요?",
+               "그 생각에 들어맞지 않는 경우도 있을까요?"]
+
+    def setUp(self):
+        self.model = lesson()
+        self.terms, self.seeds = ids(self.model)
+
+    def history(self, count=1, **extra):
+        turns = [{"student": self.FIRST, "coach": self.COACHES[0]}]
+        for i in range(1, count):
+            turns.append({"student": f"자기 이해가 태도를 바꾼다고 생각해요 {i}", "coach": self.COACHES[min(i, 2)]})
+        return {"turns": turns, "stages": ["reason"] * count, **extra}
+
+    def thread(self, **extra):
+        base = {"stage": "hypothesis", "claims": [], "grounding": {"concepts": [], "relations": []},
+                "shift": "", "probe": {"seed_id": None, "grounded": False}}
+        base.update(extra)
+        return base
+
+    def say(self, **extra):
+        extra.setdefault("reflection", "자기 이해가 태도를 바꾼다고 보는군요.")
+        extra.setdefault("follow_up_question", "그 생각을 평소 아는 부모의 장면에 대어 보면 어떻게 될까요?")
+        return answer(**extra)
+
+    TEXT = "자기 이해가 태도를 바꾼다고 생각해요"
+
+    def test_origin_is_sent_from_the_second_turn_and_drift_is_hinted(self):
+        g = gateway_of(self.say(thread=self.thread()))
+        run(g, self.TEXT, history=self.history(), model=self.model)
+        sent = json.loads(g.generate.call_args.args[1])
+        self.assertEqual(sent["origin"]["first_question"], self.FIRST)
+        self.assertIn("부모의 자기 이해", sent["origin"]["concepts"])
+        g = gateway_of(self.say(reflection="점심으로 김밥을 먹었군요.", thread=self.thread(stage="reason")))
+        run(g, "점심으로 김밥을 먹었어요 아주 맛있었습니다", history=self.history(), model=self.model)
+        self.assertTrue(json.loads(g.generate.call_args.args[1])["origin"]["maybe_drifted"])
+        g = gateway_of(answer())
+        run(g, self.FIRST, model=self.model)
+        self.assertNotIn("origin", json.loads(g.generate.call_args.args[1]))  # the first utterance has no origin yet
+
+    def test_drifting_follow_up_is_retried_then_returns_to_the_first_question(self):
+        drift = answer(reflection="점심으로 김밥을 먹었군요.", thread=self.thread(stage="reason", concern="drift"),
+                       follow_up_question="그 김밥에는 어떤 재료가 들어갔나요?")
+        back = answer(reflection="점심으로 김밥을 먹었군요.", thread=self.thread(stage="reason", concern="drift"),
+                      follow_up_question="그 이야기가 처음에 궁금했던 부모의 자기 이해와 어떻게 이어질까요?")
+        result = run(gateway_of(drift, back), "점심으로 김밥을 먹었어요 아주 맛있었습니다",
+                     history=self.history(), model=self.model)
+        self.assertEqual((result["mode"], result["path"], result["drift"]), ("MODEL_VALIDATED", "model_retry", True))
+        self.assertNotIn("soft_flags", result)
+        # Both attempts drift: accepted on the last attempt but logged, never a dead end.
+        stubborn = run(gateway_of(drift, drift), "점심으로 김밥을 먹었어요 아주 맛있었습니다",
+                       history=self.history(), model=self.model)
+        self.assertEqual(stubborn["mode"], "MODEL_VALIDATED")
+        self.assertIn("guardrail_off_origin", stubborn["soft_flags"])
+
+    def test_a_reworded_repeat_is_a_soft_signal(self):
+        again = answer(thread=self.thread(), follow_up_question="그 생각이 맞으려면 어떤 조건이 필요한가요?",
+                       reflection="자기 이해가 태도를 바꾼다고 보는군요.")
+        fresh = answer(thread=self.thread(), reflection="자기 이해가 태도를 바꾼다고 보는군요.",
+                       follow_up_question="주변에서 비슷한 상황을 겪은 부모의 사례를 하나 떠올릴 수 있을까요?")
+        history = self.history(2)
+        result = run(gateway_of(again, fresh), self.TEXT, history=history, model=self.model)
+        self.assertEqual(result["path"], "model_retry")
+        self.assertEqual(tk.similarity("그 생각이 맞으려면 어떤 조건이 필요할까요?", "그 생각이 맞으려면 어떤 조건이 필요할까요"), 1.0)
+        # Not the same question: a different one passes without any flag.
+        ok = run(gateway_of(fresh), self.TEXT, history=history, model=self.model)
+        self.assertEqual(ok["path"], "model")
+        self.assertNotIn("soft_flags", ok)
+
+    def test_same_kind_of_thinking_again_is_retried_and_activities_are_sent(self):
+        history = self.history(3, activities=["counterexample", "counterexample"])
+        g = gateway_of(self.say(thread=self.thread(activities=["counterexample"])),
+                       self.say(thread=self.thread(activities=["example"]),
+                                follow_up_question="평소 아는 부모를 떠올려 한 가지 사례를 적어 볼까요?"))
+        result = run(g, self.TEXT, history=history, model=self.model)
+        sent = json.loads(g.generate.call_args_list[0].args[1])
+        self.assertEqual(sent["done_activities"], ["counterexample", "counterexample"])
+        self.assertNotIn("counterexample", sent["next_activities"])
+        self.assertEqual((result["path"], result["thread"]["activities"]), ("model_retry", ["example"]))
+
+    def test_closing_reframe_after_a_few_follow_ups(self):
+        history = self.history(3)
+        self.assertTrue(tk.reframe_due(history))
+        self.assertFalse(tk.reframe_due({**history, "reframed": True}))
+        self.assertFalse(tk.reframe_due(self.history(2)))
+        g = gateway_of(self.say(thread=self.thread(reframe=True),
+                                follow_up_question="지금 알게 된 것으로 처음 질문을 내 말로 다시 써 볼까요?"))
+        result = run(g, self.TEXT, history=history, model=self.model)
+        self.assertTrue(json.loads(g.generate.call_args.args[1])["reframe"]["due"])
+        self.assertEqual(result["reframe"], {"asked": True, "first": self.FIRST})
+        # The model does not take the step: it is taken for it, after one retry.
+        stubborn = self.say(thread=self.thread())
+        forced = run(gateway_of(stubborn, stubborn), self.TEXT, history=history, model=self.model)
+        self.assertEqual(forced["follow_up_question"], tk.REFRAME_PROBE)
+        self.assertIn("reframe_forced", forced["soft_flags"])
+        self.assertTrue(forced["thread"]["reframe"])
+        # A student who already wrote the final question is not asked again.
+        done = run(gateway_of(self.say(thread=self.thread(stage="final"),
+                                       follow_up_question="이 질문을 교수님께 전달해 볼까요?")),
+                   self.TEXT, history=history, model=self.model)
+        self.assertNotIn("reframe", done)
+        # No model at all: the conversation still closes.
+        fallback = run(None, self.TEXT, history=history)
+        self.assertEqual((fallback["follow_up_question"], fallback["reframe"]["asked"]), (tk.REFRAME_PROBE, True))
+
+    def test_support_is_limited_by_how_stuck_the_student_is(self):
+        self.assertEqual(tk.support_allowed({}, 0, matched=True), ["hint", "compare", "example"])
+        self.assertEqual(tk.support_allowed({}, 2, matched=True), ["hint", "compare", "example", "explain"])
+        self.assertEqual(tk.support_allowed({"concern_streak": 1}, 0, matched=True)[-1], "explain")
+        self.assertNotIn("explain", tk.support_allowed({}, 3, matched=False))  # nothing signed to explain from
+        g = gateway_of(self.say(thread=self.thread(stage="reason"), reflection=STUCK_REFLECTION,
+                               support={"type": "example", "text": "예를 들어 아이가 속상해 하는 장면을 하나 떠올려 보세요.",
+                                        "evidence_ids": []}))
+        result = run(g, "모르겠어요", history=self.history(), model=self.model)
+        self.assertEqual(result["support"], {"type": "example",
+                         "text": "예를 들어 아이가 속상해 하는 장면을 하나 떠올려 보세요.", "evidence_refs": []})
+        self.assertEqual(json.loads(g.generate.call_args.args[1])["scaffold"], {"level": 1,
+                         "allowed": ["hint", "compare", "example"]})
+
+    def test_explanation_needs_a_real_problem_and_a_signed_page(self):
+        text = "양육 태도의 일관성은 자녀가 부모의 마음을 헤아리도록 돕는다고 교안에 나와 있어요."
+        explain = {"type": "explain", "text": text, "evidence_ids": ["p12:b0034"]}
+        # Not earned on the first stuck turn: dropped, the dialogue goes on.
+        early = run(gateway_of(self.say(thread=self.thread(stage="reason"), support=explain, reflection=STUCK_REFLECTION)),
+                    "모르겠어요", history=self.history(), model=self.model)
+        self.assertEqual((early["mode"], early.get("support")), ("MODEL_VALIDATED", None))
+        self.assertEqual(early["support_dropped"], "support_type_not_allowed")
+        # Second stuck turn in a row: allowed, tied to a signed page.
+        late = run(gateway_of(self.say(thread=self.thread(stage="reason"), support=explain, reflection=STUCK_REFLECTION)),
+                   "모르겠어요", history=self.history(2, stuck_streak=1), model=self.model)
+        self.assertEqual(late["support"]["type"], "explain")
+        self.assertEqual(late["support"]["evidence_refs"], [{"id": "p12:b0034", "page": 12}])
+        # An explanation without a cited page, or with an unapproved one, never reaches the student.
+        for bad in ({**explain, "evidence_ids": []}, {**explain, "evidence_ids": ["p99:zzz"]}):
+            result = run(gateway_of(self.say(thread=self.thread(stage="reason"), support=bad, reflection=STUCK_REFLECTION)),
+                         "모르겠어요", history=self.history(2, stuck_streak=1), model=self.model)
+            self.assertIsNone(result.get("support"))
+            self.assertTrue(result["support_dropped"])
+
+    def test_support_that_tells_the_lesson_or_asks_is_dropped(self):
+        for bad, reason in (
+                ({"type": "hint", "text": "부모의 자기 이해는 양육 태도의 일관성에 영향을 줘요.", "evidence_ids": []}, "support_tells_lesson"),
+                ({"type": "hint", "text": "어떤 사례가 있을까요?", "evidence_ids": []}, "support_shape"),
+                ({"type": "hint", "text": "정답은 일관성이에요, 이렇게 생각해 보세요.", "evidence_ids": []}, "support_answer_leak"),
+                ({"type": "advice", "text": "이렇게 생각해 보세요, 도움이 될 거예요.", "evidence_ids": []}, "support_type_not_allowed")):
+            with self.subTest(reason=reason):
+                result = run(gateway_of(self.say(thread=self.thread(), support=bad)), self.TEXT,
+                             history=self.history(), model=self.model)
+                self.assertEqual(result["mode"], "MODEL_VALIDATED")
+                self.assertIsNone(result.get("support"))
+                self.assertEqual(result["support_dropped"], reason)
+
+    def test_misconceptions_confirmed_by_faculty_reach_the_model(self):
+        model = json.loads(json.dumps(self.model))
+        cid = self.terms["양육 태도의 일관성"]
+        model["misconceptions"] = [{"concept_id": cid, "note": "일관성을 엄격함과 같은 뜻으로 오해함", "status": "confirmed"}]
+        g = gateway_of(self.say(thread=self.thread(concern="misconception")))
+        result = run(g, "일관된 태도는 엄격하게 대하는 거라고 생각해요", history=self.history(), model=model)
+        sent = json.loads(g.generate.call_args.args[1])
+        self.assertEqual(sent["confirmed_misconceptions"][0]["concept"], "양육 태도의 일관성")
+        self.assertEqual(result["thread"]["concern"], "misconception")
+
+    def test_progress_is_read_by_criteria_and_odd_values_are_not_fatal(self):
+        good = {"accuracy": "ok", "relevance": "ok", "logic": "partial", "depth": "weak", "change": "improved"}
+        result = run(gateway_of(self.say(thread=self.thread(progress=good))), self.TEXT,
+                     history=self.history(), model=self.model)
+        self.assertEqual(result["thread"]["progress"], good)
+        odd = run(gateway_of(self.say(thread=self.thread(progress={"accuracy": "great", "change": "wow"}))), self.TEXT,
+                  history=self.history(), model=self.model)
+        self.assertEqual(odd["mode"], "MODEL_VALIDATED")
+        self.assertEqual(odd["thread"]["progress"]["accuracy"], "unknown")
+        self.assertIsNone(odd["thread"]["progress"]["change"])
+
+    def test_a_question_is_not_proposed_while_a_misconception_stands_or_when_it_got_worse(self):
+        final = self.thread(stage="final")
+        ok = run(gateway_of(self.say(thread={**final, "progress": {"change": "improved"}},
+                                     follow_up_question="이 질문을 교수님께 전달해 볼까요?")),
+                 self.TEXT, history=self.history(2), model=self.model)
+        self.assertTrue(ok["final_proposal"])
+        for extra in ({"concern": "misconception"}, {"progress": {"change": "regressed"}}):
+            result = run(gateway_of(self.say(thread={**final, **extra}, follow_up_question="이 질문을 교수님께 전달해 볼까요?")),
+                         self.TEXT, history=self.history(2), model=self.model)
+            self.assertFalse(result["final_proposal"], extra)
+
+
+    def test_student_view_and_turn_log_for_the_new_fields(self):
+        from learningx import classroom
+        coaching = {"mode": "MODEL_VALIDATED", "question_level": None, "follow_up_question": "이 사례에서는 어떨까요?",
+                    "reflection": "자기 이해를 짚었군요.", "growth_summary": "이유 탐색 → 가설 형성",
+                    "thread": {"stage": "hypothesis", "activities": ["example"], "concern": "misconception",
+                               "progress": {"accuracy": "weak", "change": "same"}, "reframe": True,
+                               "probe": {"seed_id": "s_x", "grounded": True}},
+                    "support": {"type": "explain", "text": "교안에 나온 내용이에요.",
+                                "evidence_refs": [{"id": "p12:b0034", "page": 12}]},
+                    "reframe": {"asked": True, "first": "처음 질문"}, "drift": True, "soft_flags": ["reframe_forced"]}
+        view = classroom._student_coaching(coaching)
+        self.assertEqual(view["support"], {"type": "explain", "text": "교안에 나온 내용이에요.", "pages": [12]})
+        self.assertEqual(view["reframe"], {"asked": True, "first": "처음 질문"})
+        self.assertEqual(view["thread"]["change"], "same")
+        text = json.dumps(view, ensure_ascii=False)
+        for secret in ("p12:b0034", "s_x", "misconception", "soft_flags", "accuracy"):
+            self.assertNotIn(secret, text)
+        with SessionLocal() as db:
+            entry = classroom._with_turn(db, SimpleNamespace(material_id=None), coaching, None)["turn_log"][-1]
+        self.assertEqual((entry["act"], entry["concern"], entry["chg"], entry["sup"], entry["reframe"], entry["drift"]),
+                         (["example"], "misconception", "same", "explain", True, True))
+        history = classroom._thinking_history(["처음 질문", "두 번째"], {"turn_log": [
+            {"follow_up": "a?", "act": ["compare"], "concern": "misconception"},
+            {"follow_up": "b?", "act": ["example"], "concern": "misconception", "reframe": True}]})
+        self.assertEqual((history["activities"], history["concern_streak"], history["reframed"]),
+                         (["compare", "example"], 2, True))
+
+
 class EndpointTests(unittest.TestCase):
     """The classroom: server-built turns, hidden levels, lesson model in the decision key, API."""
 
@@ -488,6 +708,28 @@ class EndpointTests(unittest.TestCase):
             return run(g if responses else None, text, history=history, model=lesson_model)
         return coach, calls
 
+    def test_a_stuck_one_word_reply_reaches_the_coach_and_is_not_rejected(self):
+        coach, calls = self.engine_coach([answer(), answer(
+            thread={"stage": "reason", "claims": [], "grounding": {"concepts": [], "relations": []}, "shift": "",
+                    "probe": {"seed_id": None, "grounded": False}},
+            reflection="모르겠다고 솔직하게 말해 주었군요.", follow_up_question="어느 부분이 가장 헷갈리나요?",
+            support={"type": "example", "text": "아이가 속상해 하는 장면을 하나 떠올려 보세요.", "evidence_ids": []})])
+        with patch.object(nit, "coach_question", side_effect=coach), patch.object(nit, "model_gateway", return_value=object()):
+            body = self.client.post(f"/v1/sessions/{self.sid}/questions",
+                                    json={"question": "부모가 되기 전에 나를 이해해야 하는 이유는 무엇일까?"},
+                                    headers=self.h(self.student)).json()
+            stuck = self.client.post(f"/v1/session-questions/{body['id']}/revisions", json={"text": "모르겠어요"},
+                                     headers=self.h(self.student)).json()
+        self.assertEqual(len(calls), 2)  # the second turn was coached, not blocked
+        self.assertNotEqual(stuck["coaching"]["mode"], "suitability_blocked")
+        self.assertEqual(stuck["coaching"]["support"]["type"], "example")
+        # A first question of one word still needs substance.
+        with patch.object(nit, "coach_question", side_effect=coach), patch.object(nit, "model_gateway", return_value=object()):
+            first = self.client.post(f"/v1/sessions/{self.sid}/questions", json={"question": "모르겠어요"},
+                                     headers=self.h(self.student))
+        self.assertEqual(len(calls), 2)
+        self.assertIn(first.status_code, (200, 201, 422))
+
     def test_conversation_turns_come_from_the_server_and_levels_stay_hidden(self):
         model = self.store_model()
         terms, seeds = ids(model)
@@ -524,7 +766,7 @@ class EndpointTests(unittest.TestCase):
         self.assertIsNone(revised["level"])
         self.assertEqual(coaching["question_frames"], [])
         self.assertEqual(coaching["reflection"], "자기 이해와 일관적인 태도를 연결했네요.")
-        self.assertEqual(coaching["thread"], {"stage": "hypothesis", "stage_label": "가설 형성", "shift": None})
+        self.assertEqual(coaching["thread"], {"stage": "hypothesis", "stage_label": "가설 형성", "shift": None, "change": None})
         self.assertEqual(coaching["growth_summary"], "이유 탐색 → 가설 형성")
         text = json.dumps(revised, ensure_ascii=False)
         for secret in ("seed_id", "grounding", "claims", seeds["counterexample"], "turn_log"):

@@ -30,7 +30,7 @@ COACHING_FIELDS = ("mode", "question_level", "follow_up_question", "feedback", "
                    "level_reason", "question_frames", "evidence_mode",
                    # Thinking-development dialogue (spec v2 §9).
                    "thinking", "thread", "reflection", "growth_summary", "stuck_support", "final_proposal",
-                   "journey")
+                   "journey", "support", "reframe", "drift", "soft_flags", "support_dropped")
 
 
 def now():

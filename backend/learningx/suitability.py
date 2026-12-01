@@ -344,7 +344,7 @@ def _has_substance(text: str) -> bool:
     return len(_SUBSTANCE.findall(_visible_text(text))) >= 2
 
 
-def coaching_route(text: str, *, anchored=False) -> str:
+def coaching_route(text: str, *, anchored=False, dialogue=False) -> str:
     """'coach' (a question), 'starter' (coach; board only after revision) or 'block' (no coaching).
 
     Built on intake_reasons, the same rules the board gate uses, so the two never disagree
@@ -358,8 +358,12 @@ def coaching_route(text: str, *, anchored=False) -> str:
         content = rule_reasons(text, anchored=anchored)
         if any(code not in STARTER_REASONS for code in content):
             return "block"
-        if expression_reason(text) or not _has_substance(text):
+        if expression_reason(text):
             return "block"
+        if not _has_substance(text):
+            # In a thinking dialogue a very short reply ("모르겠어요", "네") is a student who is stuck:
+            # the coach should answer with support, not a rejection. A first question still needs substance.
+            return "starter" if dialogue else "block"
         return "starter"
     return "starter" if set(reasons) <= STARTER_REASONS else "block"
 

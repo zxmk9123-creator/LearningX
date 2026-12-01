@@ -742,7 +742,8 @@
         batchSupported = true;
         drafts.delete(st.current.id);
         hideThinking();
-        coachMsg(el('span', {class: 'muted', text: '좋은 출발이에요. 아래 질문을 참고해 내 질문으로 다듬으면 교수자에게 보낼 수 있어요.'}));
+        // The thinking dialogue answers each turn on its own; this fixed line would repeat every turn.
+        if (res.coaching.level_visible !== false) coachMsg(el('span', {class: 'muted', text: '좋은 출발이에요. 아래 질문을 참고해 내 질문으로 다듬으면 교수자에게 보낼 수 있어요.'}));
         renderCoaching(res.level, res.coaching, null);
         scheduleDraftPoll();
       } else if (res.revision_id) {
@@ -781,37 +782,58 @@
     }
   });
 
-  function setThinkingStage(stage) {
+  // The thinking flow (stages gone through, whether the thinking really moved) lives beside the chat,
+  // never inside it: the chat carries concrete feedback and the next question only.
+  const CHANGE_TEXT = { first: '', improved: '지난 말보다 생각이 나아졌어요', same: '지난 말과 비슷해요. 새 점을 하나 더해 볼까요?',
+    regressed: '조금 흐려졌어요. 처음 질문을 다시 떠올려 볼까요?' };
+  const SUPPORT_LABEL = { hint: '살펴볼 방향', compare: '견줘 보기', example: '사례', explain: '짧은 설명' };
+  function setThinkingStage(stage, c) {
     const grown = THINK_PLANT[stage] || 'seed';
-    if (RANK[grown] > RANK[st.stage]) {
-      const chip = el('div', { class: 'growth' });
-      chip.append(plant(grown), document.createTextNode(`생각이 자랐어요 · ${THINK_TEXT[stage]}`));
-      $('thread').append(chip);
-    }
     st.stage = grown;
+    const change = c && c.thread && c.thread.change;
     $('badge-plant').replaceChildren(plant(grown));
-    $('badge-level').textContent = THINK_TEXT[stage];
+    $('badge-level').textContent = change === 'improved' ? `${THINK_TEXT[stage]} · 나아짐` : THINK_TEXT[stage];
     $('panel-plant').replaceChildren(plant(grown, { panel: true, label: `내 생각의 흐름: ${THINK_TEXT[stage]}`, marks: THINK_MARKS }));
+    const steps = c && c.growth_summary ? String(c.growth_summary).split(' → ') : [THINK_TEXT[stage]];
+    $('panel-flow').replaceChildren(...steps.map((label, i) => el('li', { class: i === steps.length - 1 ? 'now' : '', text: label })));
+    $('panel-change').textContent = CHANGE_TEXT[change] || '';
     $('panel-cap').textContent = stage === 'final' ? '내 질문이 완성됐어요! 교수자에게 보내 보세요.'
       : `지금은 ${THINK_TEXT[stage]} 단계예요. 생각을 한 걸음 더 이어 볼까요?`;
   }
 
-  // Spec v2 §7, §10: reflect what the student said, ask one question, show the thinking flow.
-  // Question frames appear only when the student stayed stuck; levels are never shown.
+  function supportBubble(support) {
+    if (!support || typeof support.text !== 'string' || !SUPPORT_LABEL[support.type]) return null;
+    const pages = Array.isArray(support.pages) ? support.pages.filter(Number.isInteger).slice(0, 3) : [];
+    return el('div', { class: `support ${support.type}` },
+      el('span', { class: 'support-kind', text: SUPPORT_LABEL[support.type] }),
+      el('span', { text: support.text }),
+      ...pages.map((p) => el('span', { class: 'evidence', text: `교안 p.${p}` })));
+  }
+
+  // Spec v2 §7, §10: concrete feedback on what the student said, one question, support only when it is
+  // needed. The flow beside the chat shows how the thinking moved. Frames only with the first question.
   function renderThinking(c, draft) {
     st.levelsVisible = false;
     const stage = c.thread && THINK_TEXT[c.thread.stage] ? c.thread.stage : null;
-    if (stage) setThinkingStage(stage);
+    if (stage) setThinkingStage(stage, c);
     const parts = [];
-    if (c.reflection) parts.push(el('span', { text: c.reflection }));
-    if (c.follow_up_question) parts.push(el('span', {}, el('b', { text: '생각해 볼 질문 · ' }), c.follow_up_question));
-    if (c.growth_summary) parts.push(el('span', { class: 'muted thinking-flow', text: `내 생각의 흐름 · ${c.growth_summary}` }));
+    if (c.reflection) parts.push(el('span', { class: 'feedback-line', text: c.reflection }));
+    const support = supportBubble(c.support);
+    if (support) parts.push(support);
+    if (c.follow_up_question) parts.push(el('b', { class: 'follow-up', text: c.follow_up_question }));
     if (c.journey && c.journey.first && c.journey.first !== c.journey.final) {
       parts.push(el('span', { class: 'muted', text: `처음 질문 · ${c.journey.first}` }),
         el('span', { class: 'muted', text: `지금 질문 · ${c.journey.final}` }));
     }
     const pages = c.evidence_refs ? [...new Set(c.evidence_refs.map((r) => r.page).filter(Boolean))] : [];
     if (pages.length) parts.push(el('div', { class: 'row' }, ...pages.slice(0, 4).map((p) => el('span', { class: 'evidence', text: `근거 · 교안 p.${p}` }))));
+    if (c.reframe && c.reframe.asked) {
+      parts.push(el('div', { class: 'row' },
+        el('button', { class: 'btn', type: 'button', text: '처음 질문 다시 쓰기', onclick: () => {
+          $('q-input').value = c.reframe.first || (st.current && st.current.text) || '';
+          updateComposer(); $('q-input').focus();
+        } })));
+    }
     if (c.final_proposal && !batchSupported) {
       parts.push(el('div', { class: 'row' },
         el('button', { class: 'btn primary', type: 'button', text: '교수자에게 보내기', onclick: submitCurrent }),
@@ -822,7 +844,8 @@
     const frames = (Array.isArray(c.question_frames) ? c.question_frames : [])
       .filter((f) => typeof f === 'string' && BLANK.test(f)).slice(0, 2);
     if (frames.length) renderQuestionGuide({ next: '질문을 키워 볼 틀 (처음 질문에서만)', items: frames.map((f, i) => [`틀 ${i + 1}`, f]) }, draft);
-    if (!draft) $('q-input').placeholder = c.final_proposal ? '질문을 더 다듬거나 교수자에게 보내 보세요' : '내 생각을 이어서 적어 보세요';
+    if (!draft) $('q-input').placeholder = c.final_proposal ? '질문을 더 다듬거나 교수자에게 보내 보세요'
+      : c.reframe && c.reframe.asked ? '처음 질문을 지금의 생각으로 다시 써 보세요' : '내 생각을 이어서 적어 보세요';
   }
 
   function renderCoaching(level, c, draft) {
