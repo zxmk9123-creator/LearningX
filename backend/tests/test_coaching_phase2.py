@@ -97,9 +97,11 @@ class FrameTests(unittest.TestCase):
     def test_frames_are_optional(self):
         self.assertNotIn("question_frames", run(gateway()))
 
-    def test_unknown_keys_still_fail_the_schema(self):
+    def test_unknown_keys_are_dropped_and_never_reach_the_student(self):
         result = run(gateway(answer="정답"))
-        self.assertEqual(result["mode"], "DETERMINISTIC_FALLBACK")
+        self.assertEqual(result["mode"], "MODEL_VALIDATED")
+        self.assertIn("extra_keys", result["repairs"])
+        self.assertNotIn("정답", json.dumps({k: v for k, v in result.items() if k != "repairs"}, ensure_ascii=False))
 
 
 class ReasonTests(unittest.TestCase):

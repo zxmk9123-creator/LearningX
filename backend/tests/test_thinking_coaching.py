@@ -288,17 +288,62 @@ class GuardrailTests(unittest.TestCase):
         return run(gateway_of(answer(**extra), answer(**extra)), "부모가 되기 전에 나를 이해해야 하는 이유는 무엇일까?",
                    model=self.model)
 
-    def test_generic_praise_is_rejected(self):
+    def assertReflectionLeftOut(self, result, code):
+        """A reflection that breaks a rule is dropped, never shown, and never costs the student the question."""
+        self.assertEqual(result["mode"], "MODEL_VALIDATED", result.get("model_errors"))
+        self.assertFalse(result["reflection"])
+        self.assertIn(code, " ".join(result["soft_flags"]))
+        self.assertTrue(result["follow_up_question"].endswith("?"))
+
+    def test_generic_praise_is_left_out(self):
         result = self.check(reflection="좋은 질문이에요, 이해에 대해 생각했네요.")
-        self.assertIn("reflection_generic_praise", " ".join(result["model_errors"]))
+        self.assertReflectionLeftOut(result, "reflection_generic_praise")
 
     def test_reflection_must_pick_up_the_students_words(self):
         result = self.check(reflection="흥미로운 주제를 꺼냈군요.")
-        self.assertIn("reflection_ignores_student", " ".join(result["model_errors"]))
+        self.assertReflectionLeftOut(result, "reflection_ignores_student")
 
     def test_reflection_may_not_state_a_lesson_relation(self):
-        result = self.check(reflection="부모의 자기 이해가 양육 태도의 일관성을 만든다는 점이 궁금하군요.")
-        self.assertIn("reflection_tells_lesson", " ".join(result["model_errors"]))
+        text = "부모의 자기 이해가 양육 태도의 일관성을 만든다는 점이 궁금하군요."
+        result = self.check(reflection=text)
+        self.assertReflectionLeftOut(result, "reflection_tells_lesson")
+        self.assertNotIn("일관성을 만든다", json.dumps(result, ensure_ascii=False))
+
+    def test_a_two_sentence_reflection_is_trimmed_to_its_first_sentence(self):
+        result = self.check(reflection="부모의 자기 이해가 왜 필요한지 궁금하군요. 그래서 더 알고 싶어졌어요.")
+        self.assertEqual(result["mode"], "MODEL_VALIDATED")
+        self.assertEqual(result["reflection"], "부모의 자기 이해가 왜 필요한지 궁금하군요.")
+        self.assertIn("reflection_trimmed", result["soft_flags"])
+
+    def test_form_slips_never_cost_the_student_the_turn(self):
+        """An extra key, a wrong schema_version, evidence IDs outside the allowed list and a missing
+        thread or reflection are repaired or dropped; the model's question still goes out."""
+        body = json.loads(answer().text)
+        body.update(schema_version="v2", chatter="extra", evidence_ids=["p9:not-allowed", "p9:not-allowed"])
+        del body["thread"], body["reflection"]
+        raw = SimpleNamespace(text=json.dumps(body, ensure_ascii=False), provider="mock", model="mock")
+        result = run(gateway_of(raw), "부모가 되기 전에 나를 이해해야 하는 이유는 무엇일까?", model=self.model)
+        self.assertEqual(result["mode"], "MODEL_VALIDATED", result.get("model_errors"))
+        self.assertEqual(result["path"], "model")
+        self.assertEqual(result["evidence_refs"], [])  # nothing outside the allowed list is ever cited
+        self.assertEqual(result["thread"]["stage"], "reason")
+        self.assertFalse(result["reflection"])
+        for repair in ("schema_version", "extra_keys", "evidence_ids_trimmed"):
+            self.assertIn(repair, result["repairs"])
+        self.assertTrue(any(f.startswith("thread_defaulted") for f in result["soft_flags"]))
+
+    def test_the_retry_names_the_rule_that_failed(self):
+        bad = answer(follow_up_question="이 문제의 정답은 무엇일까요 정말로요?")
+        g = gateway_of(bad, answer())
+        result = run(g, "부모가 되기 전에 나를 이해해야 하는 이유는 무엇일까?", model=self.model)
+        self.assertEqual(result["path"], "model_retry")
+        self.assertIn("사유 코드: unsafe_followup_format", g.generate.call_args_list[1].args[1])
+
+    def test_an_answer_hint_in_the_question_still_falls_back(self):
+        """The platform's purpose is not relaxed: a question that gives the answer never reaches a student."""
+        bad = answer(follow_up_question="자기 이해가 핵심이라는 결론은 맞다고 보시나요?")
+        result = run(gateway_of(bad, bad), "부모가 되기 전에 나를 이해해야 하는 이유는 무엇일까?", model=self.model)
+        self.assertEqual(result["mode"], "DETERMINISTIC_FALLBACK")
 
     def test_follow_up_may_not_tell_a_relation(self):
         result = self.check(follow_up_question="부모의 자기 이해는 양육 태도의 일관성에 어떤 영향을 줄까요?")
@@ -308,13 +353,16 @@ class GuardrailTests(unittest.TestCase):
         result = self.check(follow_up_question="자기 이해는 중요하죠. 왜 그럴까요?")
         self.assertEqual(result["mode"], "DETERMINISTIC_FALLBACK")
 
-    def test_missing_thread_is_unassessed(self):
+    def test_missing_thread_gets_a_neutral_one(self):
         g = gateway_of(*[SimpleNamespace(text=json.dumps({"schema_version": "nit_coaching_v1", "question_level": "analyze",
                                                           "evidence_ids": [], "follow_up_question": "왜 그렇게 생각했나요?"}),
                                          provider="m", model="m")] * 2)
         result = run(g, "부모가 되기 전에 나를 이해해야 하는 이유는 무엇일까?")
-        self.assertEqual(result["mode"], "DETERMINISTIC_FALLBACK")
-        self.assertEqual(result["follow_up_question"], tk.GENERAL_PROBES[0])
+        # The model's question is kept; only its missing thinking state is replaced by a neutral one.
+        self.assertEqual(result["mode"], "MODEL_VALIDATED")
+        self.assertEqual(result["follow_up_question"], "왜 그렇게 생각했나요?")
+        self.assertEqual(result["thread"]["claims"], [])
+        self.assertFalse(result["thread"]["probe"]["grounded"])
 
     def test_unknown_seed_is_not_grounded(self):
         result = self.check(thread={"stage": "reason", "probe": {"seed_id": "s_0000000000", "grounded": True}})

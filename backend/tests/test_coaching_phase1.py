@@ -86,7 +86,9 @@ class EngineNoEvidenceTests(unittest.TestCase):
 
     def test_the_model_cannot_cite_anything_without_a_match(self):
         result = self.run_engine(self.model(evidence_ids=["p1:b1"]))
-        self.assertEqual((result["mode"], result["reason"]), ("DETERMINISTIC_FALLBACK", "model_validation_or_transport_failed"))
+        # An ID the host did not allow is dropped, not cited; the model's question still goes out.
+        self.assertEqual((result["mode"], result["evidence_refs"]), ("MODEL_VALIDATED", []))
+        self.assertIn("evidence_ids_trimmed", result["repairs"])
 
     def test_without_a_model_the_plain_fixed_sentence_is_used(self):
         result = self.run_engine(None)

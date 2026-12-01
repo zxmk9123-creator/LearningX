@@ -12,7 +12,7 @@
 |---|---|
 | `nit_engine/runtime/lesson_model.py` (신규) | 지식 모델 생성(섹션 호출 + 병합 1회), 검증기(근거·공기·외부사실·질문형·해시 ID), 교수자 리뷰 적용, 버전, 탐구 지점 선택(§7.1), 관계 누설 검사 |
 | `nit_engine/runtime/thinking.py` (신규) | 턴 목록(처음+최근 7), 사고 단계, reflection 검증(학생 말 짚기·칭찬 금지·한 문장), 막힘 판정, 일반 되묻기, 성장 요약 |
-| `nit_engine/runtime/coaching.py` | `PROMPT_VERSION` v7 + `thinking-v3`, `SYSTEM_THINKING`, `run_coaching(..., thinking=True, lesson_model=...)`, thread/reflection 필수 키, 반복 질문·반복 seed 거부, 막힘 2회 이상일 때만 question_frames |
+| `nit_engine/runtime/coaching.py` | `PROMPT_VERSION` v7 + `thinking-v4`, `SYSTEM_THINKING`, `run_coaching(..., thinking=True, lesson_model=...)`, thread/reflection 필수 키, 반복 질문·반복 seed 거부, 막힘 2회 이상일 때만 question_frames |
 | `learningx/lesson_models.py` (신규) | 테이블 4개(lesson_models, lesson_model_reviews, lesson_model_current, lesson_model_counts), 백그라운드 생성, 교수자 API, 집계 환류 |
 | `learningx/classroom.py` | 대화 이력 UNION 1쿼리, 턴 로그를 `latest_coaching_json.turn_log`에 저장(추가 쿼리 0), 학생 화면에서 수준·이유·기본 틀 숨김, `NIT_STUDENT_LEVEL_VISIBLE=1`로 복원 |
 | `learningx/api.py` | 교안 승인 후 지식 모델 자동 생성 예약, 라우터 등록 |
