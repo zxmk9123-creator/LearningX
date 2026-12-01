@@ -45,7 +45,7 @@
 ## 외부 지식 질문 (선택)
 교안만으로는 질문 수준에 맞는 되물음이 얕아지는 문제를 위해, **교안 분석 때 한 번** 교안 밖 분야 지식으로 탐구 지점을 더 만든다. 수업 중에는 검색도 추가 모델 호출도 없어 답이 느려지지 않는다.
 - 만드는 곳: `lesson_models.build` 뒤에 `lesson_model.expand`(최대 `NIT_RESEARCH_MAX_CALLS`=3회). 실패해도 지식 모델 빌드는 성공한다. 다시 만들기를 눌러야 기존 교안에도 생긴다
-- 모드 `NIT_RESEARCH_MODE`: `model`(기본, 모델의 분야 지식, 출처 없음) · `search`(`NIT_SEARCH_URL`·`NIT_SEARCH_API_KEY`의 Tavily식 검색 API로 개념별 메모를 모아 출처 URL과 함께 제안, 45초 예산) · `off`
+- 모드 `NIT_RESEARCH_MODE`: `model`(기본, 모델의 분야 지식, 출처 없음) · `search`(`NIT_SEARCH_URL`·`NIT_SEARCH_API_KEY`의 검색 API, Firecrawl `https://api.firecrawl.dev/v2/search`와 Tavily식을 지원로 개념별 메모를 모아 출처 URL과 함께 제안, 45초 예산) · `off`
 - 외부 탐구 지점은 개념에 걸린 질문 한 문장 + 교수자용 `basis`(120자) + 출처. 처음엔 `inferred`이고 **교수자가 확정한 것만** 쓰인다. 출처 없는 항목은 패널에 경고가 붙는다
 - 수업(코스)별 스위치 `PUT /v1/courses/{id}/research`, 기본 꺼짐. 켜도 학생에게 외부 사실을 알려 주지 않고 질문만 날카로워진다(가드레일 I26)
 

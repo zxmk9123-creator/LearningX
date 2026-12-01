@@ -1016,6 +1016,20 @@ class SearchResearcherTests(unittest.TestCase):
         sent = json.loads(opener.call_args[0][0].data)
         self.assertIn("부모 교육 일관성", sent["query"])
 
+    def test_firecrawl_shape_and_request(self):
+        import runtime.research as research
+        response = Mock()
+        response.read.return_value = json.dumps({"success": True, "data": {"web": [
+            {"title": "개관", "url": "https://example.org/f", "description": "분야의 다른 관점을 정리한 충분히 긴 설명 문장입니다"}]}}).encode()
+        response.__enter__ = lambda s: response
+        response.__exit__ = lambda *a: False
+        opener = Mock(return_value=response)
+        notes = research.SearchResearcher("https://api.firecrawl.dev/v2/search", "k", opener=opener).notes(["일관성"])
+        self.assertEqual([n["url"] for n in notes], ["https://example.org/f"])
+        request = opener.call_args[0][0]
+        self.assertEqual(json.loads(request.data), {"query": "일관성", "limit": 2})
+        self.assertEqual(request.get_header("Authorization"), "Bearer k")
+
     def test_a_failed_search_is_skipped_and_the_budget_stops_the_rest(self):
         import runtime.research as research
         import urllib.error
