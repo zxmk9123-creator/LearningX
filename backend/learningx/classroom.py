@@ -364,9 +364,8 @@ def _student_coaching(coaching: dict) -> dict:
             "growth_summary": coaching.get("growth_summary"),
             "final_proposal": bool(validated and coaching.get("final_proposal")),
             "journey": {"first": journey.get("first"), "final": journey.get("final")} if validated and journey else None,
-            # Frames only for a student who stayed stuck (spec §7.2), never by default.
-            "question_frames": [f for f in coaching.get("question_frames") or [] if isinstance(f, str)][:2]
-                               if coaching.get("stuck_support") else [],
+            # The engine adds frames only to the first question of a conversation.
+            "question_frames": [f for f in coaching.get("question_frames") or [] if isinstance(f, str)][:2],
             "evidence_refs": [{"page": r.get("page")} for r in coaching.get("evidence_refs", []) if isinstance(r, dict)],
         }
     level = _level(coaching)

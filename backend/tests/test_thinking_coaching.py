@@ -331,14 +331,18 @@ class StuckTests(unittest.TestCase):
         self.assertEqual(result["mode"], "MODEL_VALIDATED", result.get("model_errors"))
         self.assertTrue(result["stuck_support"])
         self.assertNotIn("question_frames", result)
-        self.assertEqual(json.loads(g.generate.call_args.args[1])["stuck"], {"streak": 1, "frames_allowed": False})
+        self.assertEqual(json.loads(g.generate.call_args.args[1])["stuck"], {"streak": 1})
 
-    def test_frames_after_repeated_stuck_turns(self):
-        g = gateway_of(answer(follow_up_question="떠오르는 낱말 하나만 적어 볼까요?", question_frames=self.FRAMES,
-                              reflection="아직 모르겠다고 했군요."))
-        result = run(g, "모르겠어요", history={"turns": [{"student": "음", "coach": "어느 부분이 가장 헷갈리나요?"}],
-                                          "stuck_streak": 1})
-        self.assertEqual(result["question_frames"], self.FRAMES)
+    def test_frames_only_with_the_first_question(self):
+        first = run(gateway_of(answer(question_frames=self.FRAMES)), "자기 이해가 왜 필요할까요?")
+        self.assertEqual(first["question_frames"], self.FRAMES)
+        for stuck_streak in (0, 1, 3):
+            g = gateway_of(answer(follow_up_question="떠오르는 낱말 하나만 적어 볼까요?", question_frames=self.FRAMES,
+                                  reflection="아직 모르겠다고 했군요."))
+            history = {"turns": [{"student": "음", "coach": "어느 부분이 가장 헷갈리나요?"}], "stuck_streak": stuck_streak}
+            later = run(g, "모르겠어요", history=history)
+            self.assertNotIn("question_frames", later)
+            self.assertEqual(json.loads(g.generate.call_args.args[1])["question_frames"], {"allowed": False})
 
     def test_no_model_stuck_fallback(self):
         result = run(None, "모르겠어요", history={"turns": [{"student": "음", "coach": tk.STUCK_PROBE}]})

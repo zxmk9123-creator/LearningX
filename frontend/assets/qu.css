@@ -612,3 +612,7 @@ body.tab-ask .stu-head {top:var(--tabs-h);}
 .lm-actions{gap:4px}
 .lm-feedback{display:flex;flex-direction:column;gap:4px}
 .thinking-flow{display:block;margin-top:4px}
+
+/* 교안 열람 · 질문 탭: 채팅 입력창은 스크롤과 무관하게 화면 맨 아래에 고정 */
+body.tab-ask #screen-coach:not([hidden]) .composer-wrap{position:fixed;left:0;right:0;bottom:0;z-index:30;box-shadow:0 -4px 14px rgba(0,0,0,.06)}
+body.tab-ask:has(#screen-coach:not([hidden]):not(.is-chat-locked)){padding-bottom:calc(var(--composer-h, 128px) + env(safe-area-inset-bottom))}
