@@ -38,23 +38,24 @@
   <button class="btn ghost sm" type="button" id="google-cancel" hidden>다른 계정으로 로그인</button>
 </section>
 
+<!-- 화면 선택: 교수자 공유 교안 / 교안 열람 · 질문 -->
+<nav class="stu-tabs" id="stu-tabs" role="tablist" aria-label="화면 선택" hidden>
+  <button class="stu-tab" type="button" role="tab" id="tab-live" data-tab="live" aria-selected="true" aria-controls="student-slide">교수자 공유 교안<span class="stu-tab-dot" id="tab-live-dot" hidden aria-label="새로 공유된 쪽이 있어요"></span></button>
+  <button class="stu-tab" type="button" role="tab" id="tab-ask" data-tab="ask" aria-selected="false" aria-controls="student-browse" tabindex="-1">교안 열람 · 질문</button>
+</nav>
+
 <!-- 질문 코치 -->
-<section class="card live-slide" id="student-slide" hidden>
-  <div class="row between"><strong>교수자 공유 교안</strong><span class="row live-head-actions"><button class="btn sm" type="button" id="browse-open" aria-controls="student-browse" aria-expanded="false" hidden>교안 넘겨보기</button><span data-live-page></span></span></div>
+<section class="card live-slide" id="student-slide" role="tabpanel" aria-labelledby="tab-live" hidden>
+  <div class="row between"><strong>교수자 공유 교안</strong><span class="row live-head-actions"><span data-live-page></span></span></div>
   <button class="live-expand-button" id="student-slide-expand" type="button" aria-label="교안 전체화면" title="교안 전체화면" aria-pressed="false">
     <span class="live-expand-icon" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
   </button>
   <p class="muted" data-live-status role="status"></p>
-  <div class="row live-actions" data-live-actions>
-    <button type="button" class="btn sm" data-live-ask>이 부분으로 질문</button>
-    <span class="muted" data-live-feedback role="status"></span>
-  </div>
   <div class="live-slide-layout"><div data-live-content data-copy-protected></div><div data-live-index aria-label="현재 페이지의 내 질문 색인"></div></div>
 </section>
-<section class="card student-browse" id="student-browse" aria-labelledby="browse-title" hidden>
-  <div class="row between"><div><strong id="browse-title">교안 넘겨보기</strong>
-    <p class="muted small browse-note">교수자가 열어 둔 쪽을 송출 화면과 별개로 볼 수 있어요.</p></div>
-    <button class="btn sm" type="button" id="browse-close">닫기</button></div>
+<section class="card student-browse" id="student-browse" role="tabpanel" aria-labelledby="tab-ask" hidden>
+  <div class="row between"><div><strong id="browse-title">교안 열람</strong>
+    <p class="muted small browse-note">송출 화면과 별개로 쪽을 넘겨 볼 수 있어요. 글자를 끌어 골라 질문에 붙여 보세요.</p></div></div>
   <div class="row browse-nav">
     <button class="btn sm" type="button" id="browse-prev" aria-label="이전 쪽">‹ 이전</button>
     <select class="input sm" id="browse-select" aria-label="볼 쪽 선택"></select>
@@ -62,6 +63,10 @@
     <button class="btn sm ghost" type="button" id="browse-live">송출 중인 쪽으로</button>
   </div>
   <div class="browse-view" id="browse-view" data-copy-protected></div>
+  <div class="row browse-ask">
+    <button class="btn primary sm" type="button" id="browse-ask">이 부분으로 질문</button>
+    <span class="muted small" id="browse-pick" role="status">글자를 고르지 않으면 이 쪽 전체에 관해 질문해요.</span>
+  </div>
   <p class="muted small" id="browse-status" role="status"></p>
 </section>
 <div id="screen-coach" class="stu" data-screen hidden>

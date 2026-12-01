@@ -98,11 +98,57 @@
     }
   };
 
+  // A standalone page a student opens on their own, with a selectable text layer
+  // (so a passage can be picked and attached to a question).
+  window.QU.renderPdfSelectable = async (bytes, width, height) => {
+    const pdf = await loadPdf(bytes);
+    try {
+      const frame = await renderPage(pdf, 1, width, height);
+      await frame.textReady;
+      return frame;
+    } finally {
+      pdf.doc.destroy();
+    }
+  };
+
+  // The passage currently selected inside a page drawn by renderPdfSelectable, as the same
+  // anchor the live view sends ({rects, x, y, quote}, all relative to the page), or null.
+  window.QU.selectionAnchor = frame => {
+    const selection = window.getSelection();
+    const textLayer = frame?.querySelector('.live-pdf-text');
+    if (!selection || selection.isCollapsed || !selection.rangeCount || !textLayer || !textLayer.contains(selection.anchorNode)) return null;
+    const range = selection.getRangeAt(0).cloneRange();
+    if (!textLayer.contains(range.startContainer)) range.setStart(textLayer, 0);
+    if (!textLayer.contains(range.endContainer)) range.setEnd(textLayer, textLayer.childNodes.length);
+    const area = frame.getBoundingClientRect();
+    const hit = range.getBoundingClientRect();
+    if (!area.width || !area.height) return null;
+    const clamp = value => Math.max(0, Math.min(1, value));
+    let rects = [...range.getClientRects()].map(rect => ({
+      left: clamp((rect.left - area.left) / area.width), top: clamp((rect.top - area.top) / area.height),
+      right: clamp((rect.right - area.left) / area.width), bottom: clamp((rect.bottom - area.top) / area.height),
+    })).filter(rect => rect.right > rect.left && rect.bottom > rect.top);
+    if (rects.length > 2048) {
+      const step = Math.ceil(rects.length / 2048);
+      const compact = [];
+      for (let i = 0; i < rects.length; i += step) {
+        const group = rects.slice(i, i + step);
+        compact.push({left: Math.min(...group.map(r => r.left)), top: Math.min(...group.map(r => r.top)),
+          right: Math.max(...group.map(r => r.right)), bottom: Math.max(...group.map(r => r.bottom))});
+      }
+      rects = compact;
+    }
+    const quote = range.toString().trim().slice(0, 240);
+    if (!quote || !rects.length) return null;
+    return {rects, quote, x: clamp((hit.left + hit.width / 2 - area.left) / area.width),
+      y: clamp((hit.top + hit.height / 2 - area.top) / area.height)};
+  };
+
   // Start loading the renderer during entry/review so opening a slide can overlap
   // authentication and network I/O with module loading.
   warmPdf().catch(() => {});
 
-  window.QU.createLiveView = ({api, session, panel, faculty = false, initial, localFile, onState, onQuestion, onAnchor}) => {
+  window.QU.createLiveView = ({api, session, panel, faculty = false, askable = !faculty, initial, localFile, onState, onQuestion, onAnchor}) => {
     const page = panel.querySelector('[data-live-page]');
     const content = panel.querySelector('[data-live-content]');
     const index = panel.querySelector('[data-live-index]');
@@ -280,7 +326,7 @@
     }
 
     const updateSelection = () => pickText();
-    if (!faculty) {
+    if (!faculty && askable) {
       document.addEventListener('selectionchange', updateSelection);
       panel.addEventListener('pointerdown', hideSelectionActions);
       content.addEventListener('click', pickPoint);

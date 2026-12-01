@@ -776,9 +776,13 @@ console.log('OK: API origin confinement protects invite codes and tokens');
  assert.ok(quTeacher.includes("api(`/v1/sessions/${s.id}/browse`, { method: 'PUT', body })"), 'teacher saves the page list');
  assert.ok(student.includes('id="student-browse"') && student.includes('id="browse-view" data-copy-protected'), 'student viewer is copy-protected');
  assert.ok(quStudent.includes('#student-browse [data-copy-protected]'), 'copying from the viewer is blocked');
- assert.ok(quStudent.includes('/browse/${page}`, { raw: true }'), 'pages load one at a time');
+ assert.ok(quStudent.includes('/browse/${page}`') && quStudent.includes('{ raw: true }'), 'pages load one at a time');
+ assert.ok(quStudent.includes('/live/page/${encodeURIComponent(browse.liveVersion)}'), 'the page being shared opens in the viewer even if the teacher has not released it');
+ assert.ok(student.includes('id="stu-tabs"') && student.includes('id="tab-live"') && student.includes('id="tab-ask"') && student.includes('id="browse-ask"'), 'two folder tabs; asking lives in the viewer tab');
+ assert.ok(!student.includes('data-live-actions') && !student.includes('id="browse-open"'), 'the shared-slide tab no longer carries the ask button');
+ assert.ok(quStudent.includes('askable: false') && quStudent.includes('function askAbout('), 'the shared slide is read-only; questions attach from the viewer');
  const quLive = fs.readFileSync(path.join(root,'assets/qu-live.js'),'utf8');
- assert.ok(quLive.includes('window.QU.renderPdfImage'), 'standalone pages render as images without a text layer');
+ assert.ok(quLive.includes('window.QU.renderPdfImage') && quLive.includes('window.QU.renderPdfSelectable') && quLive.includes('window.QU.selectionAnchor'), 'standalone pages render with a selectable text layer');
  // The page-range parser accepts ranges and rejects junk.
  const start = quTeacher.indexOf('function formatPages'), end = quTeacher.indexOf('function paintBrowse');
  const ctx = {}; vm.createContext(ctx); vm.runInContext(quTeacher.slice(start, end) + ';this.formatPages=formatPages;this.parsePages=parsePages;', ctx);

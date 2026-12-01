@@ -89,8 +89,52 @@
   }
   function showScreen(name) {
     for (const s of document.querySelectorAll('[data-screen]')) s.hidden = s.id !== 'screen-' + name;
+    if (name === 'join' || name === 'mine') hideTabs();
     window.scrollTo(0, 0);
   }
+
+  /* ---------- 상단 탭: 교수자 공유 교안 / 교안 열람 · 질문 ---------- */
+  const tabs = { current: 'live' };
+  function showTabs() {
+    $('stu-tabs').hidden = false;
+    setTab(tabs.current, { scroll: false });
+  }
+  function hideTabs() {
+    $('stu-tabs').hidden = true;
+    document.body.classList.remove('tab-live', 'tab-ask');
+    $('student-browse').hidden = true;
+  }
+  function setTab(name, { focus = false, scroll = true } = {}) {
+    if (name !== 'live' && name !== 'ask') return;
+    if (name !== 'live' && expanded()) collapseSlide();
+    tabs.current = name;
+    document.body.classList.toggle('tab-live', name === 'live');
+    document.body.classList.toggle('tab-ask', name === 'ask');
+    for (const tab of document.querySelectorAll('#stu-tabs [data-tab]')) {
+      const on = tab.dataset.tab === name;
+      tab.setAttribute('aria-selected', String(on));
+      tab.tabIndex = on ? 0 : -1;
+      if (on && focus) tab.focus();
+    }
+    $('student-browse').hidden = name !== 'ask';
+    if (name === 'live') {
+      $('tab-live-dot').hidden = true;
+      browse.unseen = false;
+      requestAnimationFrame(() => liveView?.resize());
+    } else {
+      browse.open = true;
+      showBrowsePage(browse.pages.includes(browse.page) || browse.page === browse.live ? browse.page : (browse.live ?? nearestBrowsePage(browse.page)));
+    }
+    if (scroll) window.scrollTo(0, 0);
+  }
+  for (const tab of document.querySelectorAll('#stu-tabs [data-tab]')) {
+    tab.addEventListener('click', () => setTab(tab.dataset.tab));
+  }
+  $('stu-tabs').addEventListener('keydown', e => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'Home' && e.key !== 'End') return;
+    e.preventDefault();
+    setTab(e.key === 'ArrowLeft' || e.key === 'Home' ? 'live' : 'ask', { focus: true });
+  });
   let liveView;
   let questionAnchor;
   const slidePanel = $('student-slide');
@@ -115,7 +159,6 @@
     const label = active ? '교안 전체화면 종료' : '교안 전체화면';
     expandButton.setAttribute('aria-label', label);
     expandButton.title = label;
-    if (!active) slidePanel.querySelector('[data-live-actions]').classList.remove('selection-actions');
     expandButton.setAttribute('aria-pressed', String(active));
     resizeExpandedSlide();
   }
@@ -564,36 +607,22 @@
     applyStatus(st.session.status);
     stopPoll();
     browse.live = initial?.slide?.page || null;
+    browse.liveVersion = initial?.slide?.version || null;
+    browse.page = null;
+    tabs.current = 'live';
+    showTabs();
     applyBrowse(st.session.browse_pages || []);
     liveView = window.QU.createLiveView({
       api, session: st.session.id, panel: $('student-slide'), initial,
-      onAnchor: ({page, anchor}) => {
-        if (!chatOpen()) return '교수자가 질문 채팅을 열면 이 부분으로 질문할 수 있어요.';
-        if (st.current || st.sending) return false;
-        questionAnchor = {page, anchor};
-        const input = $('q-input');
-        input.placeholder = anchor?.quote ? '“' + anchor.quote + '”에 관해 질문하세요' : page + '쪽에 관해 질문하세요';
-        if (expanded()) {
-          const session = st.session;
-          collapseSlide().then(() => {
-            // Wait for the fullscreen layout to clear before measuring the chat's position.
-            requestAnimationFrame(() => requestAnimationFrame(() => {
-              const coach = $('screen-coach');
-              if (st.session !== session || coach.hidden) return;
-              if (matchMedia('(pointer: fine)').matches) input.focus({preventScroll: true});
-              coach.scrollIntoView({
-                behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
-                block: 'start',
-              });
-            }));
-          });
-        } else {
-          input.focus();
-        }
-        return true;
-      },
+      askable: false,
       onState: ({status, chat_open: open, browse_pages: pages, slide}) => {
-        if (slide?.page) browse.live = slide.page;
+        if (slide?.page) {
+          const moved = browse.live != null && (slide.page !== browse.live || slide.version !== browse.liveVersion);
+          browse.live = slide.page;
+          browse.liveVersion = slide.version || browse.liveVersion;
+          syncBrowseControls();
+          if (moved && tabs.current === 'ask') { $('tab-live-dot').hidden = false; browse.unseen = true; }
+        }
         if (Array.isArray(pages)) applyBrowse(pages);
         if (typeof open === 'boolean' && open !== chatOpen()) applyChat(open);
         if (status && status !== st.session.status) applyStatus(status);
@@ -603,6 +632,22 @@
         document.getElementById('my-indexed-' + id)?.scrollIntoView({block: 'center'});
       },
     });
+  }
+
+  // Attach a page (and optionally a selected passage) to the next question, then jump to the chat.
+  function askAbout(page, anchor) {
+    if (!chatOpen()) return '교수자가 질문 채팅을 열면 이 부분으로 질문할 수 있어요.';
+    if (st.current || st.sending) return '지금 작성 중인 질문을 먼저 마무리해 주세요.';
+    questionAnchor = {page, anchor};
+    const input = $('q-input');
+    input.placeholder = anchor?.quote ? '“' + anchor.quote + '”에 관해 질문하세요' : page + '쪽에 관해 질문하세요';
+    requestAnimationFrame(() => {
+      const coach = $('screen-coach');
+      if (coach.hidden) return;
+      if (matchMedia('(pointer: fine)').matches) input.focus({preventScroll: true});
+      coach.scrollIntoView({behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start'});
+    });
+    return true;
   }
 
   function resetThread() {
@@ -871,79 +916,98 @@
   $('mine-back').addEventListener('click', () => { showScreen('coach'); updateComposer(); });
 
   /* ---------- 교안 넘겨보기 (교수자가 연 쪽만) ---------- */
-  const browse = { pages: [], page: null, live: null, open: false, request: 0 };
+  const browse = { pages: [], page: null, live: null, liveVersion: null, open: false, request: 0, unseen: false, frame: null };
+
+  // Pages the student can open: those the teacher released plus the one being shared right now.
+  const browsable = () => {
+    const all = new Set(browse.pages);
+    if (browse.live != null) all.add(browse.live);
+    return [...all].sort((x, y) => x - y);
+  };
 
   function applyBrowse(pages) {
     const same = pages.length === browse.pages.length && pages.every((p, i) => p === browse.pages[i]);
     if (same) return;
     browse.pages = pages.slice();
-    const button = $('browse-open');
-    button.hidden = !pages.length;
-    button.textContent = `교안 넘겨보기 (${pages.length}쪽)`;
+    syncBrowseControls();
+    if (browse.open && !browsable().includes(browse.page)) showBrowsePage(nearestBrowsePage(browse.page));
+  }
+
+  function syncBrowseControls() {
+    const list = browsable();
     const select = $('browse-select');
-    select.replaceChildren(...pages.map(p => el('option', { value: String(p), text: `${p}쪽` })));
-    if (!pages.length) { closeBrowse(); return; }
-    if (browse.open) showBrowsePage(pages.includes(browse.page) ? browse.page : nearestBrowsePage(browse.page));
+    select.replaceChildren(...list.map(p => el('option', { value: String(p), text: p === browse.live ? `${p}쪽 · 지금 공유 중` : `${p}쪽` })));
+    if (browse.page != null) select.value = String(browse.page);
+    const index = list.indexOf(browse.page);
+    $('browse-prev').disabled = index <= 0;
+    $('browse-next').disabled = index < 0 || index >= list.length - 1;
+    $('browse-live').hidden = browse.live == null || browse.live === browse.page;
   }
 
   function nearestBrowsePage(target) {
-    if (!browse.pages.length) return null;
-    if (target == null) return browse.pages[0];
-    return browse.pages.reduce((best, p) => Math.abs(p - target) < Math.abs(best - target) ? p : best, browse.pages[0]);
-  }
-
-  function openBrowse() {
-    if (!browse.pages.length) return;
-    browse.open = true;
-    $('student-browse').hidden = false;
-    $('browse-open').setAttribute('aria-expanded', 'true');
-    showBrowsePage(browse.pages.includes(browse.live) ? browse.live : nearestBrowsePage(browse.page ?? browse.live));
-    $('student-browse').scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
-  }
-
-  function closeBrowse() {
-    browse.open = false;
-    browse.request++;
-    $('student-browse').hidden = true;
-    $('browse-open').setAttribute('aria-expanded', 'false');
-    $('browse-view').replaceChildren();
+    const list = browsable();
+    if (!list.length) return null;
+    if (target == null) return list[0];
+    return list.reduce((best, p) => Math.abs(p - target) < Math.abs(best - target) ? p : best, list[0]);
   }
 
   async function showBrowsePage(page) {
-    if (page == null) return;
+    if (page == null) { $('browse-status').textContent = '아직 열람할 수 있는 쪽이 없어요. 교수자가 교안을 공유하면 여기서 볼 수 있어요.'; return; }
     browse.page = page;
-    const index = browse.pages.indexOf(page);
-    $('browse-select').value = String(page);
-    $('browse-prev').disabled = index <= 0;
-    $('browse-next').disabled = index < 0 || index >= browse.pages.length - 1;
-    $('browse-live').hidden = !browse.live || !browse.pages.includes(browse.live) || browse.live === page;
+    syncBrowseControls();
+    const list = browsable();
     const request = ++browse.request;
     const view = $('browse-view');
+    browse.frame = null;
+    $('browse-ask').disabled = true;
     $('browse-status').textContent = `${page}쪽을 불러오는 중…`;
     try {
-      const bytes = await api(`/v1/sessions/${st.session.id}/browse/${page}`, { raw: true }).then(r => r.arrayBuffer());
+      const released = browse.pages.includes(page);
+      const url = released || browse.liveVersion == null
+        ? `/v1/sessions/${st.session.id}/browse/${page}`
+        : `/v1/sessions/${st.session.id}/live/page/${encodeURIComponent(browse.liveVersion)}?page=${page}`;
+      const bytes = await api(url, { raw: true }).then(r => r.arrayBuffer());
       if (request !== browse.request) return;
       const width = Math.max(240, view.clientWidth - 24);
-      const canvas = await window.QU.renderPdfImage(bytes, width, Math.max(320, innerHeight * 0.8), `${page}쪽 교안`);
+      const frame = await window.QU.renderPdfSelectable(bytes, width, Math.max(320, innerHeight * 0.8), `${page}쪽 교안`);
       if (request !== browse.request) return;
-      canvas.addEventListener('contextmenu', e => e.preventDefault());
-      view.replaceChildren(canvas);
-      $('browse-status').textContent = `${page}쪽 · ${index + 1} / ${browse.pages.length}`;
+      frame.addEventListener('contextmenu', e => e.preventDefault());
+      view.replaceChildren(frame);
+      browse.frame = frame;
+      $('browse-ask').disabled = false;
+      updateBrowsePick();
+      $('browse-status').textContent = `${page}쪽 · ${list.indexOf(page) + 1} / ${list.length}`;
     } catch (err) {
       if (request !== browse.request) return;
       view.replaceChildren();
       $('browse-status').textContent = err.status === 403 ? '교수자가 이 쪽의 열람을 닫았어요.'
-        : err.status === 409 ? '수업이 끝나 교안을 볼 수 없어요.' : '교안을 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.';
+        : err.status === 409 ? '이 쪽은 더 이상 열람할 수 없어요.' : '교안을 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.';
     }
   }
 
   function stepBrowse(delta) {
-    const next = browse.pages[browse.pages.indexOf(browse.page) + delta];
+    const list = browsable();
+    const next = list[list.indexOf(browse.page) + delta];
     if (next != null) showBrowsePage(next);
   }
 
-  $('browse-open').addEventListener('click', () => (browse.open ? closeBrowse() : openBrowse()));
-  $('browse-close').addEventListener('click', closeBrowse);
+  function updateBrowsePick() {
+    const picked = browse.frame ? window.QU.selectionAnchor(browse.frame) : null;
+    const note = $('browse-pick');
+    note.replaceChildren();
+    if (picked) note.append(el('span', { 'data-copy-protected': true, text: '선택: “' + picked.quote.slice(0, 80) + '”' }));
+    else note.textContent = '글자를 고르지 않으면 이 쪽 전체에 관해 질문해요.';
+    return picked;
+  }
+  document.addEventListener('selectionchange', () => { if (tabs.current === 'ask' && browse.frame) updateBrowsePick(); });
+
+  $('browse-ask').addEventListener('click', () => {
+    if (browse.page == null || !browse.frame) return;
+    const picked = window.QU.selectionAnchor(browse.frame);
+    const result = askAbout(browse.page, picked || undefined);
+    if (typeof result === 'string') $('browse-status').textContent = result;
+    else window.getSelection()?.removeAllRanges();
+  });
   $('browse-prev').addEventListener('click', () => stepBrowse(-1));
   $('browse-next').addEventListener('click', () => stepBrowse(1));
   $('browse-live').addEventListener('click', () => showBrowsePage(browse.live));
