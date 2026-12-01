@@ -1240,16 +1240,31 @@ def session_presence(session_id: str, roster: bool = False, response: Response =
     if not roster:
         joined = db.query(func.count(SessionParticipant.id)).filter_by(session_id=s.id).scalar()
         return {"online": len(here), "joined": joined}
-    rows = (db.query(SessionParticipant.user_id).filter_by(session_id=s.id)
-            .order_by(SessionParticipant.joined_at, SessionParticipant.id).all())
-    students = _google_students(db, [SimpleNamespace(student_id=r.user_id) for r in rows])
-    items = []
-    for number, row in enumerate(rows, 1):
-        identity = students.get(row.user_id)
-        items.append({"number": number, "online": row.user_id in here,
-                      "name": identity["name"] if identity else None,
-                      "email": identity["email"] if identity else None})
-    return {"online": len(here), "joined": len(rows), "roster": items}
+    known = _ROSTERS.get(s.id)
+    # Names never change after joining, so reuse the stored roster (a few seconds old at most)
+    # unless somebody online is missing from it; "online" always comes from memory.
+    if known and time.monotonic() - known[0] < _ROSTER_TTL and here <= {i["user_id"] for i in known[1]}:
+        base = known[1]
+    else:
+        rows = (db.query(SessionParticipant.user_id).filter_by(session_id=s.id)
+                .order_by(SessionParticipant.joined_at, SessionParticipant.id).all())
+        students = _google_students(db, [SimpleNamespace(student_id=r.user_id) for r in rows])
+        base = []
+        for number, row in enumerate(rows, 1):
+            identity = students.get(row.user_id)
+            base.append({"user_id": row.user_id, "number": number,
+                         "name": identity["name"] if identity else None,
+                         "email": identity["email"] if identity else None})
+        if len(_ROSTERS) > 200:
+            _ROSTERS.clear()
+        _ROSTERS[s.id] = (time.monotonic(), base)
+    items = [{"number": i["number"], "online": i["user_id"] in here, "name": i["name"], "email": i["email"]}
+             for i in base]
+    return {"online": len(here), "joined": len(items), "roster": items}
+
+
+_ROSTERS: dict = {}
+_ROSTER_TTL = 5.0
 
 
 @router.post("/sessions/{session_id}/presence/leave", status_code=204)
