@@ -17,6 +17,8 @@
 
   function createLessonModelPanel({ api, root }) {
     let materialId = null;
+    let courseId = null;
+    let research = null;  // {enabled, mode, searching}: this course's external-knowledge switch
     let view = null;
     let timer = null;
     let polls = 0;
@@ -56,6 +58,33 @@
       input.focus();
     }
 
+    async function setResearch(enabled) {
+      try {
+        research = await api(`/v1/courses/${courseId}/research`, { method: 'PUT', body: { enabled } });
+        paint();
+      } catch (err) { paint(err.message); }
+    }
+
+    function researchSwitch() {
+      const box = el('input', { type: 'checkbox', 'aria-describedby': 'lm-research-note' });
+      box.checked = research.enabled;
+      box.addEventListener('change', () => setResearch(box.checked));
+      return el('div', { class: 'lm-research' },
+        el('label', { class: 'row' }, box, el('b', { text: ' 이 수업에서 외부 지식 기반 질문 사용' })),
+        el('p', { id: 'lm-research-note', class: 'small muted', text: research.mode === 'off'
+          ? '이 서버에서는 외부 지식 질문 만들기가 꺼져 있어요.'
+          : '교안 밖 분야 지식으로 질문을 더 깊게 만들어요. 아래 ‘외부’ 질문 중 확정한 것만 쓰이고, 학생에게 외부 내용을 알려 주지는 않아요. 수업 중에는 따로 검색하지 않아 답이 느려지지 않아요.' }));
+    }
+
+    function externalNote(s) {
+      if (s.origin !== 'external') return null;
+      const sources = (s.sources || []).map((x) => el('a', { href: x.url, target: '_blank', rel: 'noopener noreferrer', text: x.title || x.url }));
+      return el('div', { class: 'small muted lm-basis' },
+        `근거(교수자 확인용): ${s.basis || ''} `,
+        sources.length ? el('span', {}, ' 출처: ', ...sources.flatMap((a, i) => (i ? [', ', a] : [a])))
+          : el('span', { class: 'chip warn', text: '출처 없음 · AI 지식 기반, 확정 전에 확인해 주세요' }));
+    }
+
     function section(title, count, ...rows) {
       return el('details', { class: 'lm-section' }, el('summary', {}, el('b', { text: title }), ` ${count}개`), ...rows);
     }
@@ -87,9 +116,11 @@
         body.push(section('관계', items.relations.length, ...items.relations.map((r) => el('div', { class: 'lm-row' },
           el('span', { class: 'grow', text: `${r.from_term || r.from} → ${r.to_term || terms[r.to] || r.to} (${RELATION[r.type] || r.type})` }),
           chip(r.status), actions(r)))));
+        if (research) body.push(researchSwitch());
         body.push(section('탐구 지점', items.inquiry_seeds.length, ...items.inquiry_seeds.map((s) => {
           const row = el('div', { class: 'lm-row' });
-          row.append(el('span', { class: 'grow' }, el('span', { class: 'chip', text: SEED[s.type] || s.type }), ` ${s.hint}`),
+          row.append(el('span', { class: 'grow' }, el('span', { class: 'chip', text: SEED[s.type] || s.type }),
+            s.origin === 'external' ? el('span', { class: 'chip', text: '외부' }) : null, ` ${s.hint}`, externalNote(s)),
             chip(s.status), actions(s, el('button', { class: 'btn sm', type: 'button', text: '수정', onclick: () => editHint(s, row) })));
           return row;
         })));
@@ -123,8 +154,12 @@
       } catch (err) { paint(err.message); }
     }
 
-    async function load(id, polling) {
+    async function load(id, polling, course) {
       if (id !== materialId) { materialId = id; polls = 0; }
+      if (course && course !== courseId) { courseId = course; research = null; }
+      if (courseId && !research) {
+        try { research = await api(`/v1/courses/${courseId}/research`); } catch (_) { research = null; }
+      }
       if (!polling) root.replaceChildren(el('div', { class: 'progress indeterminate' }, el('span')));
       try {
         view = await api(`/v1/materials/${materialId}/lesson-model`);

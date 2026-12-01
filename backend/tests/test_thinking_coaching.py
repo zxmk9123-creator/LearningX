@@ -880,5 +880,226 @@ class EndpointTests(unittest.TestCase):
             self.assertEqual(db.get(lesson_models.LessonModelCurrent, self.material_id).record_id, record_id)
 
 
+EXPANSIONS = {"expansions": [
+    {"type": "boundary_condition", "anchor": ["양육 태도의 일관성"],
+     "hint": "일관성이 오히려 자녀의 변화 요구를 막는 경우는 언제일까요?",
+     "basis": "발달 단계에 따라 같은 양육 태도가 다르게 작용한다는 분야 논의에 기댄 질문", "note_ids": ["n1", "n9"]},
+    {"type": "counterexample", "anchor": ["긍정적 관계"],
+     "hint": "가까운 관계인데도 갈등이 커지는 사례는 어떻게 설명할 수 있을까요?",
+     "basis": "관계의 질과 갈등의 양이 반드시 반비례하지 않는다는 관점", "note_ids": []},
+    {"type": "counterexample", "anchor": ["긍정적 관계"],
+     "hint": "친밀함이 오히려 부담이 되는 상황이 있다면 어떤 조건일까요?",
+     "basis": "친밀도가 높아도 자율성 요구와 부딪힐 수 있다는 관점", "note_ids": []},
+    {"type": "missing_factor", "anchor": ["긍정적 관계"],            # a third one for the same concept
+     "hint": "관계에서 빠진 요인이 있다면 무엇부터 점검해 볼 수 있을까요?",
+     "basis": "관계 만족도에는 소통 방식과 같은 다른 요인이 함께 작용한다는 관점", "note_ids": []},
+    {"type": "counterexample", "anchor": ["자녀에 대한 이해"],
+     "hint": "2019년 연구에서 이해가 중요하다고 밝혀졌다는데 맞을까요?",   # states a fact with a year
+     "basis": "특정 연도의 연구 결과를 인용한 질문", "note_ids": []},
+    {"type": "counterexample", "anchor": ["없는 개념"],
+     "hint": "이 개념이 항상 성립할까요 아니면 조건이 있을까요?",
+     "basis": "임의의 개념에 대한 질문입니다", "note_ids": []},
+    {"type": "counterexample", "anchor": ["자녀에 대한 이해"],
+     "hint": "자녀를 이해한다는 것은 어디까지를 말하는 것일까요?", "basis": "", "note_ids": []},
+]}
+
+
+class FakeResearcher:
+    def notes(self, terms, topic=""):
+        return [{"id": "n1", "term": "양육 태도의 일관성", "title": "양육 일관성 개관",
+                 "url": "https://example.org/parenting", "snippet": "일관성의 효과는 발달 단계에 따라 달라질 수 있다는 개관 자료"}]
+
+
+def expanded(researcher=None, payload=EXPANSIONS):
+    reply = SimpleNamespace(text=json.dumps(payload, ensure_ascii=False), provider="mock", model="mock")
+    return lm.expand(lesson(), gateway_of(reply), researcher)
+
+
+class ExternalExpansionTests(unittest.TestCase):
+    def test_external_seeds_are_questions_anchored_to_signed_evidence(self):
+        model, stats = expanded(FakeResearcher())
+        external = [s for s in model["inquiry_seeds"] if s.get("origin") == "external"]
+        self.assertEqual(stats["added"], 3)
+        self.assertEqual(len(external), 3)
+        concepts = {c["id"]: c for c in model["concepts"]}
+        for seed in external:
+            self.assertEqual(seed["status"], "inferred")           # unconfirmed until faculty confirm
+            self.assertTrue(seed["hint"].endswith("?"))
+            self.assertEqual(seed["evidence_ids"], concepts[seed["anchor"][0]]["evidence_ids"])
+            self.assertTrue(seed["id"].startswith("s_"))
+        cited = next(s for s in external if s["hint"].startswith("일관성이"))
+        self.assertEqual(cited["basis_kind"], "web")
+        self.assertEqual(cited["sources"], [{"title": "양육 일관성 개관", "url": "https://example.org/parenting"}])
+        self.assertEqual(next(s for s in external if s["hint"].startswith("가까운"))["basis_kind"], "model")
+
+    def test_bad_proposals_are_dropped_by_rule(self):
+        _, stats = expanded()
+        self.assertEqual(stats["dropped"], {"external_concept_limit": 1, "external_hint_has_fact": 1,
+                                            "external_anchor_unknown": 1, "external_basis_missing": 1})
+        self.assertEqual(stats["notes"], 0)
+
+    def test_a_note_the_search_did_not_return_is_never_cited(self):
+        model, _ = expanded(FakeResearcher())
+        urls = {x["url"] for s in model["inquiry_seeds"] for x in s.get("sources", [])}
+        self.assertEqual(urls, {"https://example.org/parenting"})
+
+    def test_failures_never_break_the_model(self):
+        broken = Mock()
+        broken.generate.side_effect = RuntimeError("provider text must not leak")
+        before = lesson()
+        model, stats = lm.expand(before, broken)
+        self.assertEqual(model["inquiry_seeds"], before["inquiry_seeds"])
+        self.assertEqual((stats["added"], stats["failed_calls"]), (0, 1))
+        self.assertNotIn("leak", json.dumps(stats))
+        self.assertEqual(lm.expand(before, None)[0], before)
+
+    def test_old_seeds_and_ids_stay_the_same(self):
+        before = lesson()
+        model, _ = expanded()
+        self.assertTrue({s["id"] for s in before["inquiry_seeds"]} <= {s["id"] for s in model["inquiry_seeds"]})
+
+    def test_a_course_uses_only_confirmed_external_seeds_and_only_when_it_allows_them(self):
+        model, _ = expanded()
+        external = [s["id"] for s in model["inquiry_seeds"] if s.get("origin") == "external"]
+        confirmed = lm.apply_reviews(model, [{"item_id": external[0], "decision": "confirm"}])
+
+        def used(m, allow):
+            return {s["id"] for s in lm.for_course(m, allow)["inquiry_seeds"]} & set(external)
+
+        self.assertEqual(used(confirmed, False), set())
+        self.assertEqual(used(model, True), set())                 # unconfirmed stays out
+        self.assertEqual(used(confirmed, True), {external[0]})
+        self.assertIs(lm.for_course(lesson(), True) is not None, True)
+
+    def test_selection_hands_the_model_the_basis_only_for_external_seeds(self):
+        model, _ = expanded()
+        external = [s for s in model["inquiry_seeds"] if s.get("origin") == "external"]
+        model = lm.apply_reviews(model, [{"item_id": s["id"], "decision": "confirm"} for s in external])
+        slice_ = lm.select(model, ["양육 태도의 일관성이 중요하다고 생각해요"], stage="hypothesis")
+        by_id = {s["id"]: s for s in slice_["seeds"]}
+        picked = [s for s in by_id.values() if s.get("origin") == "external"]
+        self.assertTrue(picked)
+        self.assertTrue(all(s["basis"] for s in picked))
+        self.assertTrue(all("basis" not in s for s in by_id.values() if s.get("origin") != "external"))
+
+    def test_the_coach_gets_the_basis_but_may_not_copy_it(self):
+        model, _ = expanded()
+        external = [s for s in model["inquiry_seeds"] if s.get("origin") == "external"]
+        model = lm.apply_reviews(model, [{"item_id": s["id"], "decision": "confirm"} for s in external])
+        g = gateway_of(answer())
+        run(g, "양육 태도의 일관성이 왜 중요한지 궁금해요", model=model)
+        sent = json.loads(g.generate.call_args[0][1])
+        self.assertTrue(any(s.get("basis") for s in sent["lesson_model"]["seeds"]))
+        self.assertIn("basis", engine.SYSTEM_THINKING)
+        with self.assertRaises(engine.InvalidModelOutput):
+            engine.validate_model_response(answer(follow_up_question="발달 단계에 따라 같은 양육 태도가 다르게 작용한다는 분야 논의가 있을까요?").text,
+                                           [], ["발달 단계에 따라 같은 양육 태도가 다르게 작용한다는 분야 논의가 있을까요?"], thinking=True)
+
+
+class SearchResearcherTests(unittest.TestCase):
+    def reply(self, results):
+        body = json.dumps({"results": results}).encode()
+        response = Mock()
+        response.read.return_value = body
+        response.__enter__ = lambda s: response
+        response.__exit__ = lambda *a: False
+        return response
+
+    def test_notes_keep_only_https_sources_with_text(self):
+        import runtime.research as research
+        opener = Mock(return_value=self.reply([
+            {"title": "좋은 자료", "url": "https://example.org/a", "content": "분야의 다른 관점을 정리한 충분히 긴 요약 문장입니다"},
+            {"title": "평문", "url": "http://example.org/b", "content": "http 주소는 버립니다 http 주소는 버립니다"},
+            {"title": "짧음", "url": "https://example.org/c", "content": "짧다"}]))
+        notes = research.SearchResearcher("https://search.example/api", "k", opener=opener).notes(["일관성"], "부모 교육")
+        self.assertEqual([n["url"] for n in notes], ["https://example.org/a"])
+        sent = json.loads(opener.call_args[0][0].data)
+        self.assertIn("부모 교육 일관성", sent["query"])
+
+    def test_a_failed_search_is_skipped_and_the_budget_stops_the_rest(self):
+        import runtime.research as research
+        import urllib.error
+        opener = Mock(side_effect=urllib.error.URLError("down"))
+        self.assertEqual(research.SearchResearcher("https://s.example", "k", opener=opener).notes(["a", "b"]), [])
+        ticks = iter([0, 0, 100, 100])
+        slow = Mock(return_value=self.reply([]))
+        research.SearchResearcher("https://s.example", "k", opener=slow, budget=10, clock=lambda: next(ticks)).notes(["a", "b", "c"])
+        self.assertEqual(slow.call_count, 1)
+
+    def test_configuration_and_modes(self):
+        import runtime.research as research
+        with self.assertRaises(ValueError):
+            research.SearchResearcher("http://insecure.example", "k")
+        with patch.dict(os.environ, {"NIT_RESEARCH_MODE": "search", "NIT_SEARCH_URL": "", "NIT_SEARCH_API_KEY": ""}):
+            self.assertIsNone(research.researcher())
+        with patch.dict(os.environ, {"NIT_RESEARCH_MODE": "bogus"}):
+            self.assertEqual(research.mode(), "model")
+
+
+class ExternalEndpointTests(unittest.TestCase):
+    setUpClass = classmethod(EndpointTests.setUpClass.__func__)
+    tearDownClass = classmethod(EndpointTests.tearDownClass.__func__)
+    setUp = EndpointTests.setUp
+    h = staticmethod(EndpointTests.h)
+    engine_coach = EndpointTests.engine_coach
+
+    def store(self, confirmed):
+        model, _ = expanded()
+        for seed in model["inquiry_seeds"]:
+            if seed.get("origin") == "external" and confirmed:
+                seed["status"] = "confirmed"
+        with SessionLocal() as db:
+            record = lesson_models.LessonModelRecord(material_id=self.material_id, status=lesson_models.READY,
+                requested_by=self.faculty_id, evidence_fingerprint=model["evidence_fingerprint"],
+                generation_policy=model["generation_policy"], model_json=json.dumps(model, ensure_ascii=False))
+            db.add(record)
+            db.flush()
+            lesson_models._point(db, self.material_id, record)
+            db.commit()
+        return model
+
+    def seen_by_the_coach(self, model):
+        coach, calls = self.engine_coach([answer()])
+        with patch.object(nit, "coach_question", side_effect=coach), \
+             patch.object(nit, "evidence_fingerprint", return_value=model["evidence_fingerprint"]), \
+             patch.object(nit, "model_gateway", return_value=object()):
+            self.client.post(f"/v1/sessions/{self.sid}/questions",
+                             json={"question": "부모가 되기 전에 나를 이해해야 하는 이유는 무엇일까?"},
+                             headers=self.h(self.student))
+        return [s for s in calls[0]["lesson_model"]["inquiry_seeds"] if s.get("origin") == "external"]
+
+    def test_the_course_switch_is_faculty_only_and_off_by_default(self):
+        url = f"/v1/courses/{self.course_id}/research"
+        self.assertFalse(self.client.get(url, headers=self.h(self.faculty)).json()["enabled"])
+        self.assertEqual(self.client.put(url, json={"enabled": True}, headers=self.h(self.student)).status_code, 403)
+        on = self.client.put(url, json={"enabled": True}, headers=self.h(self.faculty)).json()
+        self.assertTrue(on["enabled"])
+        self.assertTrue(self.client.get(url, headers=self.h(self.faculty)).json()["enabled"])
+
+    def test_external_seeds_reach_coaching_only_when_on_and_confirmed(self):
+        model = self.store(confirmed=True)
+        self.assertEqual(self.seen_by_the_coach(model), [])        # the course has not allowed them
+        self.client.put(f"/v1/courses/{self.course_id}/research", json={"enabled": True}, headers=self.h(self.faculty))
+        with patch("runtime.research.SearchResearcher.notes", side_effect=AssertionError("no search during a turn")):
+            self.assertEqual(len(self.seen_by_the_coach(model)), 3)
+
+    def test_unconfirmed_external_seeds_never_reach_coaching(self):
+        model = self.store(confirmed=False)
+        self.client.put(f"/v1/courses/{self.course_id}/research", json={"enabled": True}, headers=self.h(self.faculty))
+        self.assertEqual(self.seen_by_the_coach(model), [])
+
+    def test_build_adds_external_seeds_once_and_a_failure_keeps_the_model(self):
+        reply = SimpleNamespace(text=json.dumps(EXPANSIONS, ensure_ascii=False), provider="mock", model="mock")
+        base = lesson()
+        stats = lesson_models._expand(base, gateway_of(reply), None)
+        self.assertEqual((stats["mode"], stats["added"]), ("model", 3))
+        before = lesson()
+        failed = lesson_models._expand(before, gateway_of(), None)   # an exhausted mock raises inside expand
+        self.assertEqual(before["inquiry_seeds"], lesson()["inquiry_seeds"])
+        self.assertEqual(failed["added"], 0)
+        with patch.dict(os.environ, {"NIT_RESEARCH_MODE": "off"}):
+            self.assertEqual(lesson_models._expand(lesson(), gateway_of(), None), {"mode": "off"})
+
+
 if __name__ == "__main__":
     unittest.main()

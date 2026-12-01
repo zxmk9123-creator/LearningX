@@ -16,6 +16,9 @@ for(const page of pages){
   assert.ok(fs.existsSync(path.join(root,clean)),`${page} references missing ${clean}`);
  }
 }
+{ const panel=fs.readFileSync(path.join(root,'assets/qu-lesson-model.js'),'utf8');
+  assert.ok(panel.includes('/research')&&panel.includes("origin === 'external'")&&panel.includes('출처 없음'),'review panel shows external seeds with their basis and the course switch');
+  assert.ok(fs.readFileSync(path.join(root,'assets/qu-teacher.js'),'utf8').includes('lessonModel?.load(materialId, false, courseId)'),'the panel knows its course'); }
 const cfg=JSON.parse(fs.readFileSync(path.join(root,'vercel.json'),'utf8'));
 assert.strictEqual(cfg.framework,null,'Static frontend must explicitly select Vercel Other preset');
 assert.ok(cfg.headers[0].headers.some(h=>h.key==='Content-Security-Policy'));
