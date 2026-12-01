@@ -46,9 +46,14 @@ for(const html of [entry,teacher,student]){
  assert.doesNotMatch(html,/\sstyle=/,'CSP forbids inline style attributes');
  assert.doesNotMatch(html,/<script>(?!<\/script>)|<script(?![^>]*\bsrc=)[^>]*>/,'CSP forbids inline scripts');
 }
+const studentSrc=fs.readFileSync(path.join(root,'assets','qu-student.js'),'utf8');
+assert.match(studentSrc,/const SAVED = 'qu\.class\.v1'/,'one storage key for the class token');
+assert.match(studentSrc,/saved\.write\(joinTicket \? null :/,'a school-account (Google) join never stores its token');
 for(const file of ['qu-api.js','qu-entry.js','qu-teacher.js','qu-student.js','qu-plant.js','qu-live.js','qu-live-protocol.js','qu-objective.js','qu-google.js']){
  const src=fs.readFileSync(path.join(root,'assets',file),'utf8');
- assert.doesNotMatch(src,/localStorage|sessionStorage|document\.cookie|indexedDB/,`${file} must keep tokens in memory only`);
+ // Only the student page may keep one thing: the anonymous class token, in this tab's session storage.
+ const stripped=file==='qu-student.js'?src.replaceAll('sessionStorage.getItem(SAVED','').replaceAll('sessionStorage.setItem(SAVED','').replaceAll('sessionStorage.removeItem(SAVED',''):src;
+ assert.doesNotMatch(stripped,/localStorage|sessionStorage|document\.cookie|indexedDB/,`${file} must keep tokens in memory only (student: only the anonymous class token in sessionStorage)`);
  assert.doesNotMatch(src,/innerHTML|insertAdjacentHTML|eval\(|new Function/,`${file} must not inject HTML or code`);
  assert.doesNotMatch(src,/setAttribute\(\s*['"]style/,`${file} must not set style attributes (CSP)`);
 }
