@@ -66,6 +66,7 @@
   function stopTimers() {
     liveView?.stop();
     if (state.live && state.live.timer) clearInterval(state.live.timer);
+    if (state.live && state.live.presenceTimer) clearInterval(state.live.presenceTimer);
     if (state.upload && state.upload.timer) clearTimeout(state.upload.timer);
     if (state.tick) clearInterval(state.tick);
     state.tick = null;
@@ -714,7 +715,53 @@
     setFilter(state.live.level);
     await refreshBoard();
     state.live.timer = setInterval(refreshBoard, 5000);
+    state.live.presenceOpen = false;
+    paintPresence({online: 0, joined: s0Joined(session)});
+    $('presence-roster').hidden = true;
+    $('presence-toggle').setAttribute('aria-expanded', 'false');
+    refreshPresence();
+    state.live.presenceTimer = setInterval(refreshPresence, 2000);
   }
+
+  const s0Joined = session => session.participants || 0;
+
+  function paintPresence(data) {
+    $('live-joined').textContent = `${data.online}명`;
+    $('live-joined-total').textContent = data.joined > data.online ? `/ 입장 ${data.joined}명` : '';
+    const list = $('presence-roster');
+    if (!data.roster || list.hidden) return;
+    list.replaceChildren(...(data.roster.length ? data.roster.map(r => {
+      const li = document.createElement('li');
+      li.className = r.online ? '' : 'away';
+      const dot = document.createElement('span'); dot.className = 'dot';
+      const who = document.createElement('span'); who.className = 'who';
+      who.textContent = r.name ? (r.email ? `${r.name} (${r.email})` : r.name) : `익명 학생 ${r.number}`;
+      const st = document.createElement('span'); st.className = 'state';
+      st.textContent = r.online ? '접속 중' : '나감';
+      li.append(dot, who, st);
+      return li;
+    }) : [Object.assign(document.createElement('li'), {textContent: '아직 입장한 학생이 없어요.'})]));
+  }
+
+  let presenceBusy = false;
+  async function refreshPresence() {
+    const live = state.live;
+    if (!live || presenceBusy || document.hidden || $('screen-live').hidden) return;
+    presenceBusy = true;
+    try {
+      const data = await api(`/v1/sessions/${live.session.id}/presence${live.presenceOpen ? '?roster=true' : ''}`, {timeout: 5000});
+      if (state.live === live) paintPresence(data);
+    } catch { /* the next tick tries again */ } finally { presenceBusy = false; }
+  }
+
+  $('presence-toggle').addEventListener('click', () => {
+    const live = state.live;
+    if (!live) return;
+    live.presenceOpen = !live.presenceOpen;
+    $('presence-toggle').setAttribute('aria-expanded', String(live.presenceOpen));
+    $('presence-roster').hidden = !live.presenceOpen;
+    refreshPresence();
+  });
 
   async function broadcast(page) {
     const live = state.live;
@@ -820,7 +867,6 @@
     paintBrowse(s.browse_pages || []);
     $('chat-hint').textContent = s.chat_open ? '학생이 질문을 쓰고 AI 코칭을 받을 수 있어요. 닫으면 새 질문과 전송이 멈춰요.'
       : '질문 시간이 되면 열어 주세요. 열기 전에는 학생이 교안만 볼 수 있어요.';
-    $('live-joined').textContent = `${s.participants || 0}명`;
   }
 
   function setFilter(level) {

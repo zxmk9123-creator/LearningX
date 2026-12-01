@@ -155,7 +155,13 @@
         <div class="join-qr" id="live-qr" hidden></div>
         <p class="sub">휴대폰 카메라로 QR을 찍으면 바로 입장해요. 또는 <b id="live-url"></b>에서 코드를 입력합니다.</p>
         <button class="btn dark block" type="button" id="code-full">코드를 화면 가득 띄우기</button>
-        <div class="row between"><span class="sub">입장한 학생</span><b id="live-joined">0명</b></div>
+        <div class="presence">
+          <button class="presence-toggle" type="button" id="presence-toggle" aria-expanded="false" aria-controls="presence-roster">
+            <span class="sub">접속 중인 학생</span>
+            <span class="presence-count"><b id="live-joined">0명</b><small id="live-joined-total" class="sub"></small><span class="presence-chevron" aria-hidden="true">⌄</span></span>
+          </button>
+          <ul class="presence-roster" id="presence-roster" aria-label="입장한 학생 명부" hidden></ul>
+        </div>
         <div class="row between"><span class="sub">받은 질문</span><b id="live-total">0개</b></div>
         <hr>
         <div class="chat-gate">

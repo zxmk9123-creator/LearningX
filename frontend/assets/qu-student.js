@@ -37,6 +37,15 @@
     setError($('join-error'), '입장 시간이 만료됐습니다. 코드를 다시 입력해 주세요.');
   });
 
+  // Closing the page tells the teacher right away; if this never arrives the 8-second timeout still applies.
+  addEventListener('pagehide', () => {
+    if (!token || !st.session?.id) return;
+    try {
+      fetch(QU.apiBase() + `/v1/sessions/${st.session.id}/presence/leave`,
+        {method: 'POST', keepalive: true, headers: {Authorization: 'Bearer ' + token}}).catch(() => {});
+    } catch { /* the timeout covers it */ }
+  });
+
   // Class tokens last four hours; an open tab renews before then.
   const fresh = window.QU.keepTokenFresh({ getToken: () => token, setToken: (value) => { token = value; } });
 

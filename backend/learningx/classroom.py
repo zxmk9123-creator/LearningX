@@ -16,6 +16,7 @@ import json
 import os
 import secrets
 import time
+from types import SimpleNamespace
 from typing import Annotated
 from collections import defaultdict, deque
 from datetime import datetime, timezone
@@ -30,7 +31,7 @@ from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, Uni
 from sqlalchemy.orm import Mapped, Session, mapped_column, undefer
 
 from . import engine_adapter as nit
-from . import private_store
+from . import presence, private_store
 from .guest import is_guest
 from .live_slides import LiveSlide, LiveTransition, QuestionSlide, build_snapshot, cached_live_page, notify, page_pdf, prepare_shared_page, revision, require_preview, source_pdf, visible_pages, wait_for_update, warm_live_pages
 from .live_timing import LiveTimingRoute, record_phase
@@ -606,6 +607,7 @@ def set_state(session_id: str, data: SessionState, db: Session = Depends(session
     s.status = data.status
     if data.status == "CLOSED":
         s.closed_at = now()
+        presence.forget_session(s.id)
     _audit(db, user.id, s.course_id, "session_" + data.status.lower(), s.material_id)
     db.commit()
     notify(s.id)
@@ -739,6 +741,8 @@ def _read_live(request, credentials, session_id, version, cursor, queued, *, acc
             db.close()
             user, current, faculty, *page_data = _live_reader(db, credentials, session_id, include_page=inline_page)
         record_phase(request, "auth", started)
+        if not faculty and current.status != "CLOSED":
+            presence.touch(session_id, user.id)  # in memory: costs no query
         started = time.perf_counter()
         if access_only:
             return
@@ -1224,6 +1228,35 @@ def board(session_id: str, level: Literal["all", "shallow", "mid", "deep", "unas
     items = [{**_board_item(db, r, originals),
               **({"student": students[r.student_id]} if r.student_id in students else {})} for r in selected]
     return {"session": _public_session(db, s, faculty=True), "counts": counts, "items": items}
+
+
+@router.get("/sessions/{session_id}/presence")
+def session_presence(session_id: str, roster: bool = False, response: Response = None,
+                     db: Session = Depends(session), user: User = Depends(actor)):
+    """Faculty only: students connected right now, and optionally the roster with who is in or out."""
+    s = _faculty_session(db, session_id, user)
+    response.headers["Cache-Control"] = "no-store"
+    here = presence.online(s.id)
+    if not roster:
+        joined = db.query(func.count(SessionParticipant.id)).filter_by(session_id=s.id).scalar()
+        return {"online": len(here), "joined": joined}
+    rows = (db.query(SessionParticipant.user_id).filter_by(session_id=s.id)
+            .order_by(SessionParticipant.joined_at, SessionParticipant.id).all())
+    students = _google_students(db, [SimpleNamespace(student_id=r.user_id) for r in rows])
+    items = []
+    for number, row in enumerate(rows, 1):
+        identity = students.get(row.user_id)
+        items.append({"number": number, "online": row.user_id in here,
+                      "name": identity["name"] if identity else None,
+                      "email": identity["email"] if identity else None})
+    return {"online": len(here), "joined": len(rows), "roster": items}
+
+
+@router.post("/sessions/{session_id}/presence/leave", status_code=204)
+def presence_leave(session_id: str, db: Session = Depends(session), user: User = Depends(actor)):
+    """A student's page is closing: drop them from the live count without waiting for the timeout."""
+    s = _participant_session(db, session_id, user)
+    presence.leave(s.id, user.id)
 
 
 def _google_students(db, rows) -> dict:
