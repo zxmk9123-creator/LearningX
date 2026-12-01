@@ -4,7 +4,7 @@
 Uses local Tesseract via PyMuPDF, or RapidOCR if installed. Each page is atomic;
 cache keyed by source SHA + page + engine/params. Source integrity is checked.
 """
-import argparse, json, subprocess, shutil, time
+import argparse, json, subprocess
 from pathlib import Path
 from ingest import digest, compact, write_json
 from reindex import reindex
@@ -39,7 +39,7 @@ def run_tesseract_batch(pdf, numbers, language, dpi):
     Pages go in as grayscale PNGs and Tesseract runs single-threaded: on a fractional
     vCPU, threads only add switching cost. Blank pages are answered without OCR.
     """
-    import fitz, os, tempfile
+    import fitz, tempfile
     texts, images = {}, []
     with tempfile.TemporaryDirectory(prefix='nit-ocr-') as td:
         for n in numbers:

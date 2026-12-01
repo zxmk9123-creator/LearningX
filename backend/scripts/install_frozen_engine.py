@@ -5,7 +5,6 @@ verified conversation artifact. Source stays outside the public Git repository.
 """
 import argparse
 import hashlib
-import os
 from pathlib import Path
 import shutil
 import stat

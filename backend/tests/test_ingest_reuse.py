@@ -1,5 +1,4 @@
 """A file already analysed in the same course is copied inside the store, never re-analysed."""
-import json
 import unittest
 from unittest.mock import MagicMock
 

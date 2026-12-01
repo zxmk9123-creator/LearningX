@@ -1,6 +1,5 @@
 """Evidence-graded lecture boundaries: no bare regex matches from body schedules."""
 import re, unicodedata
-from content_roles import get_text
 WEEK=re.compile(r'(?<!\d)(?:제\s*)?([1-9]|1[0-6])\s*차\s*시|(?<!\d)([1-9]|1[0-6])\s*주\s*차|(?<![제\d])([1-9]|1[0-6])\s*강\s*[.:：]?')
 FILE_WEEK=re.compile(r'(?<!\d)(?:제\s*)?0?([1-9]|1[0-6])\s*(?:주\s*차|차\s*시|강)(?!\d)')
 

@@ -40,7 +40,7 @@ from . import suitability as fit
 from . import judgments
 from . import lesson_models
 from .security import ANCHORS, CHAT_HINT, PARTICIPANT, actor, decode_token, issue_token, keep, require_course, scheme, session
-from .storage import Audit, Base, Course, CourseDeletion, Material, Member, Question, Revision, LiveReadSession, PublishSession, SessionLocal, User, publish_engine, uid
+from .storage import Audit, Base, Course, CourseDeletion, Material, Member, Question, Revision, LiveReadSession, PublishSession, User, publish_engine, uid
 
 router = APIRouter(prefix="/v1", route_class=LiveTimingRoute)
 
@@ -334,19 +334,8 @@ def _level(coaching: dict) -> str:
     return LEVEL_MAP.get(str(coaching.get("question_level", "")), UNASSESSED)
 
 
-_STAGE_LABELS = {"reason": "이유 탐색", "hypothesis": "가설 형성", "counterexample": "반례 검토",
-                 "application": "사례 적용", "final": "최종 질문"}
-
-
 def _student_thread(thread):
-    if not isinstance(thread, dict) or thread.get("stage") not in _STAGE_LABELS:
-        return None
-    progress = thread.get("progress") if isinstance(thread.get("progress"), dict) else {}
-    change = progress.get("change")
-    return {"stage": thread["stage"], "stage_label": _STAGE_LABELS[thread["stage"]],
-            "shift": thread.get("shift") or None,
-            # Whether the thinking really moved, shown in the thinking-flow area, not in the chat.
-            "change": change if change in ("first", "improved", "same", "regressed") else None}
+    return nit.thinking_module().student_thread(thread)
 
 
 def _student_support(coaching):

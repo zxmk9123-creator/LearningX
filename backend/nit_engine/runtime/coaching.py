@@ -442,7 +442,6 @@ def run_coaching(out, question, policy, teacher_approved, signing_secret, authen
         if streak:
             payload['stuck']={'streak':streak}
         done=tk.activities_of(history)
-        origin_text=tk.origin_terms(history,lesson_model)
         if student_texts:
             payload['origin']={'first_question':student_texts[0][:240],
                 'concepts':[c['term'] for c in lm.ground(lesson_model,student_texts[0])][:6] if lesson_model else []}

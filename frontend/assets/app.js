@@ -13,67 +13,6 @@
     b.addEventListener('click',function(){toast(b.dataset.toast)});
   });
 
-  if(document.querySelector('[role=tab]')){
-  /* 탭: ARIA 탭 패턴 (좌우 화살표, Home/End) */
-  var tabs=[].slice.call(document.querySelectorAll('[role=tab]'));
-  function selectTab(tab,focus){
-    tabs.forEach(function(t){
-      var on=t===tab;
-      t.setAttribute('aria-selected',on);t.tabIndex=on?0:-1;
-      document.getElementById(t.getAttribute('aria-controls')).hidden=!on;
-    });
-    if(focus)tab.focus();
-  }
-  tabs.forEach(function(t,i){
-    t.addEventListener('click',function(){selectTab(t)});
-    t.addEventListener('keydown',function(e){
-      var n=null;
-      if(e.key==='ArrowRight')n=tabs[(i+1)%tabs.length];
-      if(e.key==='ArrowLeft')n=tabs[(i-1+tabs.length)%tabs.length];
-      if(e.key==='Home')n=tabs[0];
-      if(e.key==='End')n=tabs[tabs.length-1];
-      if(n){e.preventDefault();selectTab(n,true);}
-    });
-  });
-  }
-
-  if(document.getElementById('join')){
-  /* 수업 코드 */
-  var code=document.getElementById('code'),codeErr=document.getElementById('code-err');
-  code.addEventListener('input',function(){
-    code.value=code.value.replace(/[^a-z0-9]/gi,'').toUpperCase().slice(0,6);
-    code.removeAttribute('aria-invalid');codeErr.textContent='';
-  });
-  document.getElementById('join').addEventListener('submit',function(e){
-    e.preventDefault();
-    if(code.value.length!==6){
-      code.setAttribute('aria-invalid','true');
-      codeErr.textContent='수업 코드는 영문·숫자 6자리예요';code.focus();return;
-    }
-    window.location.href='app.html?demo=student';
-  });
-  }
-
-  if(document.getElementById('file')){
-  /* 교안 업로드 (데모) */
-  var file=document.getElementById('file'),drop=document.getElementById('drop');
-  function picked(f){
-    if(!f)return;
-    if(!/\.(pdf|pptx?)$/i.test(f.name)){toast('PDF 또는 PPT 파일만 올릴 수 있어요');return;}
-    document.getElementById('file-name').textContent=f.name;
-    document.getElementById('file-hint').textContent='다른 파일로 바꾸려면 다시 누르세요';
-    document.getElementById('steps').hidden=false;
-    document.getElementById('start').disabled=false;
-  }
-  file.addEventListener('change',function(){picked(file.files[0])});
-  ['dragenter','dragover'].forEach(function(ev){drop.addEventListener(ev,function(e){e.preventDefault();drop.classList.add('over')})});
-  ['dragleave','drop'].forEach(function(ev){drop.addEventListener(ev,function(e){e.preventDefault();drop.classList.remove('over')})});
-  drop.addEventListener('drop',function(e){picked(e.dataTransfer.files[0])});
-  document.getElementById('start').addEventListener('click',function(){
-    window.location.href='app.html?demo=faculty';
-  });
-  }
-
   if(document.getElementById('deck')){
   /* AI 경각심 카드: 앞뒤 뒤집기 없이 모든 정보를 한 면에 */
   var CARDS=[

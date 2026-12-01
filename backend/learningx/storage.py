@@ -3,7 +3,7 @@ import os
 import uuid
 from datetime import datetime, timezone
 from sqlalchemy import create_engine, ForeignKey, String, Text, DateTime, Boolean, Integer, UniqueConstraint
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 def uid():
     return uuid.uuid4().hex

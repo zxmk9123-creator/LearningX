@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Deterministic, network-free PDF/PPTX extraction + selective AI work planning."""
 import argparse, hashlib, json, re, sys, time
-from collections import Counter
 from pathlib import Path
 
 SCHEMA = 'nit_lesson_v1_6_2'
@@ -173,7 +172,6 @@ def complexity(page, min_chars=70):
     elif vectors>=7 and count<550:
         score+=3;reasons.append('vector_diagram_candidate')
     if st.get('tables',0)>0:score+=1;reasons.append('table')
-    from content_roles import BLOCKED_ROLES
     if images and page.get('content_role')=='learning_material' and any(k in texts for k in ('그림','사진','신문','광고','기사','도표','포스터','시위','역사','도식','피라미드')):
         score+=2;reasons.append('educational_visual_case')
     return score,reasons

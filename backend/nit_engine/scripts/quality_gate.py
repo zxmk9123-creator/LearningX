@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Fail-closed character/script quality signals. Heuristics flag candidates, not proof of corruption."""
-import json, re, unicodedata, argparse
+import json, unicodedata, argparse
 from text_normalization import BAD_SCRIPTS, dangerous_characters
 from pathlib import Path
 

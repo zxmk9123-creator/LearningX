@@ -3,7 +3,7 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 const root=path.resolve(import.meta.dirname,'..');
-const pages=['index.html','intro.html','teacher.html','student.html','why.html','cards.html','flow.html','levels.html','principles.html','app.html'];
+const pages=['index.html','intro.html','teacher.html','student.html','why.html','cards.html','flow.html','levels.html','principles.html'];
 for(const page of pages){
  const html=fs.readFileSync(path.join(root,page),'utf8');
  assert.match(html,/<html lang="ko">/);
@@ -16,15 +16,6 @@ for(const page of pages){
   assert.ok(fs.existsSync(path.join(root,clean)),`${page} references missing ${clean}`);
  }
 }
-const app=fs.readFileSync(path.join(root,'app.html'),'utf8');
-for(const id of ['demo-mode','api-mode','connect-form','student-work','faculty-work','ask-form','revise-form','course-form','upload-form','candidate-list','policy-form','enroll-form'])assert.match(app,new RegExp(`id="${id}"`));
-const js=fs.readFileSync(path.join(root,'assets/pilot.js'),'utf8');
-assert.doesNotMatch(js,/localStorage|sessionStorage|document\.cookie/);
-assert.match(js,/credentials:'omit'/);
-assert.match(js,/NIT|LearningX|교수자/);
-assert.match(js,/evidence_refs/);
-assert.match(js,/\/v1\/courses\/mine/);
-assert.match(js,/\/revisions/);
 const cfg=JSON.parse(fs.readFileSync(path.join(root,'vercel.json'),'utf8'));
 assert.strictEqual(cfg.framework,null,'Static frontend must explicitly select Vercel Other preset');
 assert.ok(cfg.headers[0].headers.some(h=>h.key==='Content-Security-Policy'));
@@ -68,7 +59,7 @@ const quTeacher=fs.readFileSync(path.join(root,'assets/qu-teacher.js'),'utf8');
 for(const ep of ['/v1/faculty/guest','/uploads/initiate','/candidates','/approve','/policy','/sessions','/board','/project','/export'])assert.ok(quTeacher.includes(ep),`teacher flow calls ${ep}`);
 const quStudent=fs.readFileSync(path.join(root,'assets/qu-student.js'),'utf8');
 for(const ep of ['/v1/join','/questions','/revisions','/submit','/mine'])assert.ok(quStudent.includes(ep),`student flow calls ${ep}`);
-console.log(`OK: ${pages.length} linked HTML pages, app + Question-up contract hooks, token hygiene, CSP hygiene, Vercel headers`);
+console.log(`OK: ${pages.length} linked HTML pages, Question-up contract hooks, token hygiene, CSP hygiene, Vercel headers`);
 
 // Exercise the actual request client without network: a shared link must never
 // redirect the faculty invite code or bearer token to another API origin.

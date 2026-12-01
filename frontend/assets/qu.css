@@ -55,7 +55,6 @@ button,input,textarea,select{font:inherit;color:inherit}
 .row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 .between{justify-content:space-between}
 .grow{flex:1}
-.grid-2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:20px}
 
 /* cards */
 .card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-3xl);padding:24px}
@@ -66,7 +65,6 @@ button,input,textarea,select{font:inherit;color:inherit}
 .muted{color:var(--text-muted);font-size:13px}
 .sub{color:var(--text-sub)}
 .stack{display:flex;flex-direction:column;gap:12px}
-.stack-sm{display:flex;flex-direction:column;gap:6px}
 
 /* buttons */
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:44px;padding:0 16px;border-radius:var(--radius-lg);border:1px solid var(--border-strong);background:var(--surface);color:var(--ink);font-size:14px;font-weight:700;text-decoration:none;cursor:pointer;white-space:nowrap}
@@ -75,7 +73,6 @@ button,input,textarea,select{font:inherit;color:inherit}
 .btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}
 .btn.primary:hover{background:var(--primary-hover)}
 .btn.dark{background:var(--ink);border-color:var(--ink);color:#fff}
-.btn.outline{color:var(--primary);border-color:var(--primary)}
 .btn.ghost{border-color:transparent;background:transparent;color:var(--text-sub);font-weight:500}
 .btn.lg{height:52px;padding:0 22px;border-radius:var(--radius-xl);font-size:16px;border:0;background:var(--grad-cta);color:#fff;box-shadow:var(--shadow-cta)}
 .btn.lg:hover{filter:brightness(1.04);color:#fff}
@@ -200,7 +197,6 @@ button,input,textarea,select{font:inherit;color:inherit}
 .opt{text-align:left;border:1px solid var(--border-strong);background:var(--surface);border-radius:var(--radius-xl);padding:10px 13px;font-size:14px;cursor:pointer}
 .opt:hover{border-color:var(--primary);background:var(--primary-soft)}
 .opt b{color:var(--primary)}
-.typing{color:var(--text-muted);font-size:13px;margin-left:40px}
 /* AI answering: dots, a sweeping bar and a status line (QU.thinking) */
 .thinking .bubble{flex-direction:row;align-items:center;gap:12px;position:relative;overflow:hidden;padding:12px 16px;min-height:46px}
 .thinking.solo{display:flex}
@@ -294,8 +290,6 @@ button,input,textarea,select{font:inherit;color:inherit}
 html:not(.live-view-expanded):has(#student-slide) {scrollbar-gutter: stable;}
 html.live-selecting {overflow: hidden; overflow-anchor: none;}
 #student-slide {overflow-anchor: none;}
-.live-actions {flex-wrap: wrap; margin-bottom: .5rem;}
-.live-actions [data-live-feedback] {flex: 1 0 100%; min-width: 0; min-height: 1.25rem; line-height: 1.25rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;}
 .live-marks {position: absolute; inset: 0; pointer-events: none; z-index: 2;}
 .live-mark {position: absolute; width: .8rem; height: .8rem; border: 2px solid white; border-radius: 50%; background: #13806a; transform: translate(-50%, -50%);}
 .live-mark.picked {background: #315dba;}
@@ -523,8 +517,6 @@ html.live-view-expanded {overflow:hidden;}
 .question-option label { display: flex; align-items: baseline; gap: 0.5rem; overflow-wrap: anywhere; }
 .question-option p, #question-batch-status { margin: 0.25rem 0; }
 #question-batch-status:empty { display: none; }
-.question-review-target { text-align: start; overflow-wrap: anywhere; }
-.question-review-target[aria-pressed="true"] { font-weight: 700; text-decoration: underline; }
 
 /* Teacher sign-in: guest class and beta faculty (Google via Neon Auth) */
 .login-divider{display:flex;align-items:center;gap:12px;margin:6px 0 0;font-size:12px;font-weight:600;color:var(--text-muted)}
@@ -611,7 +603,6 @@ body.tab-ask .stu-head {top:var(--tabs-h);}
 .lm-row .input{flex:1;min-width:200px}
 .lm-actions{gap:4px}
 .lm-feedback{display:flex;flex-direction:column;gap:4px}
-.thinking-flow{display:block;margin-top:4px}
 
 /* 교안 열람 · 질문 탭: 채팅 입력창은 스크롤과 무관하게 화면 맨 아래에 고정 */
 body.tab-ask #screen-coach:not([hidden]) .composer-wrap{position:fixed;left:0;right:0;bottom:0;z-index:30;box-shadow:0 -4px 14px rgba(0,0,0,.06)}

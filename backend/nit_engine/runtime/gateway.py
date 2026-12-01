@@ -8,7 +8,6 @@ import socket
 import urllib.request
 import urllib.error
 from dataclasses import dataclass
-from typing import Protocol
 
 
 class GatewayFailure(Exception):
@@ -25,10 +24,6 @@ class ModelResult:
     text: str
     provider: str
     model: str = 'unknown'
-
-
-class ModelGateway(Protocol):
-    def generate(self, system: str, user: str) -> ModelResult: ...
 
 
 class OpenAICompatibleGateway:
@@ -95,33 +90,3 @@ class OpenAICompatibleGateway:
             raise GatewayFailure('Provider transport error') from exc
         except (OSError, ValueError, KeyError, IndexError, TypeError) as exc:
             raise GatewayFailure('Provider error: '+type(exc).__name__) from exc
-
-
-class GeminiGateway:
-    """Optional development adapter. Not required by the NIT coaching domain."""
-    def __init__(self, client=None, model=None):
-        self.model = model or os.environ.get('NIT_GEMINI_MODEL')
-        if not self.model:raise GatewayFailure('NIT_GEMINI_MODEL is required')
-        if client is None:
-            try:
-                from google import genai
-                client = genai.Client()
-            except (ImportError, Exception) as exc:
-                raise GatewayFailure('Gemini SDK/config unavailable') from exc
-        self.client = client
-
-    def generate(self, system, user):
-        try:
-            res = self.client.models.generate_content(model=self.model, contents=system+'\n\n'+user)
-            return ModelResult(res.text or '', 'gemini', self.model)
-        except Exception as exc:
-            raise GatewayFailure('Gemini provider failure') from exc
-
-
-class DeterministicDemoGateway:
-    """Offline mock for testing only. NEVER passes as evidence of model quality."""
-    def generate(self, system, user):
-        return ModelResult(json.dumps({'schema_version':'nit_coaching_v1',
-            'question_level':'analyze', 'evidence_ids': [],
-            'follow_up_question':'어떤 비교 기준을 먼저 정할 수 있을까요?'},ensure_ascii=False),
-            'demo_mock', 'deterministic_fixture')

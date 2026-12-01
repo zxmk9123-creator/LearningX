@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Optional Gemini enrichment. Explicit CLI call; does not run on ingest."""
-import argparse, json, os, subprocess, tempfile, time, hashlib
+import argparse, json, os, subprocess, tempfile, time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 

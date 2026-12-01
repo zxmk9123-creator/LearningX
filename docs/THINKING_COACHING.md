@@ -28,7 +28,7 @@
 - `GET /v1/materials/{id}/lesson-model/feedback` — 환류 제안 (헷갈려요 페이지 집계, 정체된 seed)
 
 ### 환경변수
-`NIT_COACHING_MODE`(기본 thinking, `legacy`면 v5 흐름), `NIT_STUDENT_LEVEL_VISIBLE`(기본 0), `NIT_STUCK_FRAMES_AFTER`(기본 2), `NIT_LESSON_MODEL_AUTOGEN`(기본 1), `NIT_LESSON_MODEL_MAX_CALLS`(기본 12), `NIT_LESSON_MODEL_MAX_TOKENS`(2048), `NIT_LESSON_MODEL_TIMEOUT`(90)
+`NIT_COACHING_MODE`(기본 thinking, `legacy`면 v5 흐름), `NIT_STUDENT_LEVEL_VISIBLE`(기본 0), `NIT_LESSON_MODEL_AUTOGEN`(기본 1), `NIT_LESSON_MODEL_MAX_CALLS`(기본 12), `NIT_LESSON_MODEL_MAX_TOKENS`(2048), `NIT_LESSON_MODEL_TIMEOUT`(90)
 
 ## 사고 발전형 흐름에서 알아 둘 점
 - 학생의 중간 발화(가설·답)는 질문이 아니라서 적합성 검사가 보드 제출을 막는다. 교수자에게는 최종 질문만 간다(명세 §3, §7.2와 일치).
@@ -43,7 +43,7 @@
 - 열어 둔 결정: `explain`(직접 설명)은 "정답·해설 금지" 원칙의 예외다. 서명 근거가 있고 막힘/오개념이 반복될 때만 짧게 허용하며, 쓰지 않으려면 `scaffold.allowed`에서 빼면 된다(`thinking.support_allowed`).
 
 ## 다음에 할 만한 것 (명세 §15~16)
-- 시범 수업 후 §13 지표 측정(grounded 비율, 관계 서술 0건, 최종 질문 도달률)과 임계값 조정(`CONFUSION_PROPOSAL`, `STALL_PROPOSAL`, `NIT_STUCK_FRAMES_AFTER`)
+- 시범 수업 후 §13 지표 측정(grounded 비율, 관계 서술 0건, 최종 질문 도달률)과 임계값 조정(`CONFUSION_PROPOSAL`, `STALL_PROPOSAL`)
 - 교수자 보드에 처음→최종 질문과 사고 흐름 표시(MVP 이후, 평가로 오해될 위험 검토)
 - P4 과목 단위 개념 연결
 

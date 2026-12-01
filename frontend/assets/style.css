@@ -64,14 +64,7 @@
 
   /* 입장 카드 */
   .entry{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:var(--s5);box-shadow:0 1px 2px rgba(0,0,0,.04),0 8px 24px rgba(25,31,40,.06)}
-  .tabs{display:grid;grid-template-columns:1fr 1fr;background:var(--bg-soft);border-radius:var(--r-md);padding:4px;margin-bottom:var(--s5)}
-  .tabs [role=tab]{height:40px;border:0;border-radius:var(--r-sm);background:transparent;font-weight:700;font-size:15px;color:var(--sub);cursor:pointer}
-  .tabs [role=tab][aria-selected=true]{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.08)}
   .field-label{display:block;font-size:14px;font-weight:600;color:var(--sub);margin-bottom:var(--s2)}
-  .code{width:100%;height:60px;font-size:24px;font-weight:700;letter-spacing:.35em;text-align:center;border:1px solid var(--line-strong);border-radius:var(--r-md);text-transform:uppercase;background:var(--surface)}
-  .code::placeholder{color:#B0B8C1}
-  .code:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
-  .code[aria-invalid=true]{border-color:var(--err)}
   .err{font-size:13px;font-weight:600;color:var(--err);margin-top:6px;min-height:20px}
   .hint{font-size:13px;color:var(--muted);margin-top:var(--s3);text-align:center}
   [role=tabpanel] .btn{margin-top:var(--s2)}

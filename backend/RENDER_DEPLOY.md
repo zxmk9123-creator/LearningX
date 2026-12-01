@@ -61,8 +61,7 @@ python -m learningx.admin issue-token --email student@example.edu --minutes 60
 ```
 
 출력된 토큰은 승인된 테스트 사용자에게만 전달하고 사용 후 폐기합니다.
-`/app.html`에서 서버 연결 모드를 선택해 Render URL 및 단기 JWT를 입력합니다.
-토큰은 프론트엔드의 메모리에만 유지되며 새로고침하면 지워집니다.
+프론트엔드(`teacher.html`/`student.html`)가 이 API 주소를 호출하도록 연결합니다. 토큰은 프론트엔드의 메모리에만 유지되며 새로고침하면 지워집니다.
 
 ## 5. 실제 교안 분석·질문 코칭 활성화 — **현재 미완료**
 
