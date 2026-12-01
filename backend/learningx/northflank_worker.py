@@ -55,12 +55,12 @@ def quiet_now(now=None):
     return start <= hour < end if start < end else hour >= start or hour < end
 
 
-IDLE_AFTER_EMPTY_POLLS = 30  # ~1 minute with nothing to do, then poll less often
+IDLE_AFTER_EMPTY_POLLS = 30  # ~1 minute with nothing to do, then poll a little less often (a lesson upload should start within seconds)
 
 
 def idle_interval(base, empties):
     """Back off once the queue has stayed empty so an idle class room is not polled every second."""
-    cap = max(base, min(int(os.getenv("NIT_WORKER_IDLE_POLL_SECONDS", "10")), 60))
+    cap = max(base, min(int(os.getenv("NIT_WORKER_IDLE_POLL_SECONDS", "3")), 60))
     return cap if empties >= IDLE_AFTER_EMPTY_POLLS else base
 
 
