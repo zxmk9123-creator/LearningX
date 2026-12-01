@@ -167,12 +167,13 @@ class LiveViewTests(unittest.TestCase):
             nit.ingest(original, root / 'parsed')
             self.assertTrue((root / 'parsed' / nit.LIVE_TEXT).is_file())
             material = SimpleNamespace(id='m-live', course_id='c-live', out_dir=str(root / 'parsed'), filename='lesson.pdf')
-            live_slides._source.cache_clear()
+            live_slides._source_paths.clear()
             whole = live_slides.source_pdf(material)
             page = live_slides._load_page(live_slides._identity(material), 1)
-            for data in (whole, page):
-                with pymupdf.open(stream=data, filetype='pdf') as doc:
-                    self.assertEqual(' '.join(doc[0].get_text().split()), SENTENCE)
+            with pymupdf.open(whole) as doc:
+                self.assertEqual(' '.join(doc[0].get_text().split()), SENTENCE)
+            with pymupdf.open(stream=page, filetype='pdf') as doc:
+                self.assertEqual(' '.join(doc[0].get_text().split()), SENTENCE)
 
     def test_an_ordinary_pdf_keeps_its_original_for_the_live_view(self):
         with tempfile.TemporaryDirectory() as tmp:

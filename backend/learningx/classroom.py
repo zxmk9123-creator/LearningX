@@ -23,6 +23,7 @@ from datetime import datetime, timezone
 from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
+from fastapi.responses import FileResponse
 from fastapi.security import HTTPAuthorizationCredentials
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, StringConstraints, model_validator
@@ -1132,6 +1133,11 @@ def live_page(session_id: str, version: str, request: Request, page: int | None 
 
 
 def _pdf_response(content):
+    """A PDF from memory (one page) or straight from disk (the whole lesson)."""
+    if isinstance(content, (str, os.PathLike)):
+        return FileResponse(content, media_type="application/pdf",
+                            headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+                                     "Content-Disposition": 'attachment; filename="lesson.pdf"'})
     return Response(content, media_type="application/pdf",
                     headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
                              "Content-Disposition": 'attachment; filename="lesson.pdf"'})

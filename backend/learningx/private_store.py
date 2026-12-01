@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
 from pathlib import Path, PurePosixPath
 import re
+import shutil
 import tempfile
 
 import boto3
@@ -71,6 +72,22 @@ def _cache_path(digest):
     return CACHE_DIR / digest[:2] / digest
 
 
+def _cache_evict(keep=None):
+    """Drop the least recently used artifacts beyond the cap (never the one just stored)."""
+    try:
+        entries = sorted((p.stat().st_mtime, p.stat().st_size, p) for p in CACHE_DIR.glob("*/*") if p.is_file())
+        total = sum(size for _, size, _ in entries)
+        for _, size, path in entries:
+            if total <= CACHE_MAX_BYTES:
+                break
+            if keep is not None and path == keep:
+                continue
+            path.unlink(missing_ok=True)
+            total -= size
+    except OSError:
+        pass  # The cache only saves transfer; a full or read-only disk just skips it.
+
+
 def _cache_store(digest, raw):
     """Keep a verified artifact by digest; drop the least recently used beyond the cap."""
     if CACHE_MAX_BYTES <= 0 or len(raw) > CACHE_MAX_BYTES // 4:
@@ -82,15 +99,24 @@ def _cache_store(digest, raw):
         with os.fdopen(fd, "wb") as handle:
             handle.write(raw)
         os.replace(tmp, target)
-        entries = sorted((p.stat().st_mtime, p.stat().st_size, p) for p in CACHE_DIR.glob("*/*") if p.is_file())
-        total = sum(size for _, size, _ in entries)
-        for _, size, path in entries:
-            if total <= CACHE_MAX_BYTES:
-                break
-            path.unlink(missing_ok=True)
-            total -= size
     except OSError:
-        pass  # The cache only saves transfer; a full or read-only disk just skips it.
+        return
+    _cache_evict(keep=target)
+
+
+def _place(source, target, immutable):
+    """Place a cached file in a workspace without reading it into memory.
+
+    Only the original upload (never rewritten by anything) is hard-linked. Every other file is
+    copied in chunks, because an in-place rewrite through a link would corrupt the shared cache.
+    """
+    if immutable:
+        try:
+            os.link(source, target)
+            return
+        except OSError:
+            pass
+    shutil.copyfile(source, target)
 
 
 class PrivateArtifactStore:
@@ -129,22 +155,51 @@ class PrivateArtifactStore:
             raise HTTPException(503, "Private artifact exceeds permitted size")
         return raw
 
-    def _get_verified(self, key, size, digest):
-        """One immutable artifact, from the local cache when its digest is already there."""
+    def _fetch_to_cache(self, key, size, digest):
+        """Path of one verified immutable artifact, streamed to disk and never held in memory.
+
+        A 40-60 MB source PDF read whole into RAM, once per student question, is what let a
+        few simultaneous students push the 256 MB container into an out-of-memory kill.
+        """
         cached = _cache_path(digest)
         try:
             if cached.stat().st_size == size:
-                raw = cached.read_bytes()
-                if len(raw) == size:
-                    os.utime(cached)
-                    return raw
+                os.utime(cached)
+                return cached
         except OSError:
             pass
-        raw = self._get(key, size)
-        if len(raw) != size or _sha(raw) != digest:
-            raise HTTPException(503, "Private artifact integrity check failed")
-        _cache_store(digest, raw)
-        return raw
+        cached.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        body = self.client.get_object(Bucket=self.bucket, Key=key)["Body"]
+        hasher = hashlib.sha256()
+        received = 0
+        fd, tmp = tempfile.mkstemp(dir=cached.parent)
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                for chunk in body.iter_chunks(chunk_size=1024 * 1024):
+                    received += len(chunk)
+                    if received > size:
+                        raise HTTPException(503, "Private artifact exceeds permitted size")
+                    hasher.update(chunk)
+                    handle.write(chunk)
+            if received != size or hasher.hexdigest() != digest:
+                raise HTTPException(503, "Private artifact integrity check failed")
+            os.replace(tmp, cached)
+        except BaseException:
+            Path(tmp).unlink(missing_ok=True)
+            raise
+        finally:
+            body.close()
+        _cache_evict(keep=cached)
+        return cached
+
+    def _get_verified(self, key, size, digest):
+        """One immutable artifact as bytes. Only for small artifacts; large ones use a path."""
+        for _ in range(2):
+            try:
+                return self._fetch_to_cache(key, size, digest).read_bytes()
+            except FileNotFoundError:
+                continue  # evicted by a concurrent request between fetch and read
+        raise HTTPException(503, "Private artifact cache unavailable")
 
     def _manifest(self, prefix):
         try:
@@ -271,10 +326,17 @@ class PrivateArtifactStore:
                 rel = _safe_name(item["path"])
                 if rel in ("parsed/live-preview.pdf", "parsed/live-text.pdf") or rel.startswith("parsed/live-pages/"):
                     continue
-                raw = self._get_verified(item["key"], item["size"], item["sha256"])
                 target = root / rel
                 target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(raw)
+                for _ in range(2):
+                    try:
+                        _place(self._fetch_to_cache(item["key"], item["size"], item["sha256"]), target,
+                               immutable=rel in ("source.pdf", "source.pptx"))
+                        break
+                    except FileNotFoundError:
+                        target.unlink(missing_ok=True)  # evicted concurrently; fetch again
+                else:
+                    raise HTTPException(503, "Private artifact cache unavailable")
             yield root / "parsed"
 
     def publish_signed(self, record, parsed: Path):
@@ -346,6 +408,30 @@ def read_material_artifact(record, name, limit):
                 return raw
     raise HTTPException(404, "Artifact not found")
 
+
+
+def material_artifact_path(record, name, limit):
+    """Path of one verified artifact on disk, for large files that must not be read into memory.
+
+    The file belongs to the shared cache (or the local material folder): read it, never write it.
+    """
+    name = _safe_name(name)
+    if record.out_dir.startswith("s3://"):
+        store = require_store()
+        for item in store._manifest(store.parse_ref(record))["files"]:
+            if item["path"] != name:
+                continue
+            if item["size"] > limit:
+                raise HTTPException(413, "Artifact is too large")
+            return store._fetch_to_cache(item["key"], item["size"], item["sha256"])
+    else:
+        base = Path(record.out_dir)
+        path = base.parent / name if name.startswith("source.") else base / name.removeprefix("parsed/")
+        if path.is_file():
+            if path.stat().st_size > limit:
+                raise HTTPException(413, "Artifact is too large")
+            return path
+    raise HTTPException(404, "Artifact not found")
 
 
 def has_material_artifact(record, name):
