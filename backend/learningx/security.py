@@ -104,6 +104,7 @@ def _restrict_classroom_actor(request, claims, db, user):
         ("GET", "/v1/sessions/{session_id}/mine"),
         ("GET", "/v1/sessions/{session_id}/live"),
         ("GET", "/v1/sessions/{session_id}/live/page/{version}"),
+        ("POST", "/v1/sessions/{session_id}/presence/leave"),
         ("GET", "/v1/sessions/{session_id}/browse/{page}"),
         ("POST", "/v1/auth/refresh"),
         ("POST", "/v1/sessions/{session_id}/questions"),

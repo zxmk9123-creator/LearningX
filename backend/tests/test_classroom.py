@@ -73,6 +73,33 @@ class ClassroomTests(unittest.TestCase):
         headers = {"Authorization": "Bearer " + token} if token else {}
         return self.client.request(method, path, headers=headers, **kw)
 
+    def test_presence_is_counted_in_seconds_and_only_faculty_sees_the_roster(self):
+        from learningx import presence
+        cid = self.course_id
+        self.req("PUT", f"/v1/courses/{cid}/policy", self.tf, json={"policy": "RESTRICTED_HINT_ONLY", "teacher_approved": True})
+        with patch.object(nit, "verified_count", return_value=1):
+            opened = self.req("POST", f"/v1/courses/{cid}/sessions", self.tf, json={"material_id": self.material_id}).json()
+        path = f"/v1/sessions/{opened['id']}"
+        first, second = [self.req("POST", "/v1/join", json={"code": opened["join_code"]}).json()["access_token"] for _ in range(2)]
+        # Joined but not polling yet: counted as joined, not as connected.
+        self.assertEqual(self.req("GET", path + "/presence", self.tf).json(), {"online": 0, "joined": 2})
+        for token in (first, second):
+            self.assertEqual(self.req("GET", path + "/live", token).status_code, 200)
+        self.assertEqual(self.req("GET", path + "/presence", self.tf).json(), {"online": 2, "joined": 2})
+        self.assertEqual(self.req("POST", path + "/presence/leave", first).status_code, 204)
+        board = self.req("GET", path + "/presence?roster=true", self.tf).json()
+        self.assertEqual((board["online"], board["joined"]), (1, 2))
+        self.assertEqual([(r["number"], r["online"], r["name"], r["email"]) for r in board["roster"]],
+                         [(1, False, None, None), (2, True, None, None)])  # anonymous: only a number
+        # A student cannot read the roster; faculty of another course cannot either.
+        self.assertEqual(self.req("GET", path + "/presence?roster=true", first).status_code, 403)
+        self.assertEqual(self.req("GET", path + "/presence", self.to).status_code, 403)
+        # No poll for longer than the timeout: the student drops out of the count.
+        real = presence.time.monotonic
+        with patch.object(presence.time, "monotonic", lambda: real() + presence.TTL + 1):
+            self.assertEqual(self.req("GET", path + "/presence", self.tf).json()["online"], 0)
+        self.assertEqual(self.req("GET", path + "/presence", self.tf).json()["online"], 1)
+
     def test_live_slide_index_scopes(self):
         cid = self.course_id
         self.req("PUT", f"/v1/courses/{cid}/policy", self.tf,
