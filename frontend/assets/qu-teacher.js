@@ -720,7 +720,7 @@
     $('presence-roster').hidden = true;
     $('presence-toggle').setAttribute('aria-expanded', 'false');
     refreshPresence();
-    state.live.presenceTimer = setInterval(refreshPresence, 2000);
+    state.live.presenceTimer = setInterval(() => refreshPresence(), 2000);
   }
 
   const s0Joined = session => session.participants || 0;
@@ -728,8 +728,15 @@
   function paintPresence(data) {
     $('live-joined').textContent = `${data.online}명`;
     $('live-joined-total').textContent = data.joined > data.online ? `/ 입장 ${data.joined}명` : '';
+    if (data.roster && state.live) state.live.roster = data.roster;
+    paintRoster();
+  }
+
+  function paintRoster() {
     const list = $('presence-roster');
-    if (!data.roster || list.hidden) return;
+    const data = {roster: state.live?.roster};
+    if (list.hidden) return;
+    if (!data.roster) { list.replaceChildren(Object.assign(document.createElement('li'), {textContent: '명부를 불러오는 중…'})); return; }
     list.replaceChildren(...(data.roster.length ? data.roster.map(r => {
       const li = document.createElement('li');
       li.className = r.online ? '' : 'away';
@@ -744,12 +751,15 @@
   }
 
   let presenceBusy = false;
-  async function refreshPresence() {
+  let presenceTick = 0;
+  async function refreshPresence(force = false) {
     const live = state.live;
-    if (!live || presenceBusy || document.hidden || $('screen-live').hidden) return;
+    if (!live || (presenceBusy && force !== true) || document.hidden || $('screen-live').hidden) return;
     presenceBusy = true;
+    // The roster is also fetched quietly every ~10 s while folded, so opening it is instant.
+    const withRoster = live.presenceOpen || !live.roster || presenceTick++ % 5 === 0;
     try {
-      const data = await api(`/v1/sessions/${live.session.id}/presence${live.presenceOpen ? '?roster=true' : ''}`, {timeout: 5000});
+      const data = await api(`/v1/sessions/${live.session.id}/presence${withRoster ? '?roster=true' : ''}`, {timeout: 5000});
       if (state.live === live) paintPresence(data);
     } catch { /* the next tick tries again */ } finally { presenceBusy = false; }
   }
@@ -760,7 +770,8 @@
     live.presenceOpen = !live.presenceOpen;
     $('presence-toggle').setAttribute('aria-expanded', String(live.presenceOpen));
     $('presence-roster').hidden = !live.presenceOpen;
-    refreshPresence();
+    if (live.presenceOpen) paintRoster();
+    refreshPresence(true);
   });
 
   async function broadcast(page) {
