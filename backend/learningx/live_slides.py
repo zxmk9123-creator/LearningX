@@ -12,7 +12,7 @@ from fastapi import HTTPException
 from sqlalchemy import ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
-from .private_store import MAX_FILES, MAX_TOTAL_BYTES, PDF_UPLOAD_LIMIT, PPTX_UPLOAD_LIMIT, has_material_artifact, read_material_artifact
+from .private_store import MAX_FILES, MAX_TOTAL_BYTES, PDF_UPLOAD_LIMIT, PPTX_UPLOAD_LIMIT, has_material_artifact, material_artifact_path, read_material_artifact
 from .storage import uid
 from .storage import Base
 
@@ -100,8 +100,18 @@ def require_preview(material):
         raise HTTPException(409, "LIVE_PREVIEW_UNAVAILABLE")
 
 
-@lru_cache(maxsize=2)
+_source_paths = OrderedDict()
+_source_lock = Lock()
+
+
 def _source(identity):
+    """Path of the original (or repaired) PDF on disk. Never the bytes: a 40-60 MB lesson PDF
+    held in memory per material is what pushed the small container out of memory."""
+    with _source_lock:
+        path = _source_paths.get(identity)
+        if path is not None and path.is_file():
+            _source_paths.move_to_end(identity)
+            return path
     material_id, course_id, out_dir, suffix = identity
     record = SimpleNamespace(id=material_id, course_id=course_id, out_dir=out_dir)
     name = "source.pdf" if suffix == ".pdf" else "parsed/live-preview.pdf"
@@ -109,14 +119,20 @@ def _source(identity):
     if suffix == ".pdf" and has_material_artifact(record, "parsed/live-text.pdf"):
         name = "parsed/live-text.pdf"
     try:
-        return read_material_artifact(record, name, PDF_UPLOAD_LIMIT if suffix == ".pdf" else PPTX_UPLOAD_LIMIT)
+        path = material_artifact_path(record, name, PDF_UPLOAD_LIMIT if suffix == ".pdf" else PPTX_UPLOAD_LIMIT)
     except HTTPException as exc:
         if suffix == ".pptx" and exc.status_code == 404:
             raise HTTPException(409, "LIVE_PREVIEW_UNAVAILABLE") from exc
         raise
+    with _source_lock:
+        _source_paths[identity] = path
+        while len(_source_paths) > 8:
+            _source_paths.popitem(last=False)
+    return path
 
 
 def source_pdf(material):
+    """Path of the whole lesson PDF; callers read it from disk, never as one bytes object."""
     return _source(_identity(material))
 
 
@@ -227,7 +243,7 @@ def _load_page(identity, page):
         if exc.status_code != 404:
             raise
     source = _source(identity)
-    with _pdf_lock, pymupdf.open(stream=source, filetype="pdf") as original:
+    with _pdf_lock, pymupdf.open(source) as original:
         if not 1 <= page <= len(original):
             raise HTTPException(404, "PDF page unavailable")
         return _split_pdf(original, page)

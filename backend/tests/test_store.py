@@ -151,6 +151,45 @@ class PrivateStoreTests(unittest.TestCase):
         self.assertEqual(error.exception.status_code, 503)
         self.assertIn("integrity", error.exception.detail)
 
+    def test_artifacts_stream_to_disk_without_loading_the_whole_file(self):
+        """A large lesson PDF must never be read as one bytes object (256 MB container)."""
+        import tracemalloc
+        big = os.urandom(24 * 1024 * 1024)
+        (self.root / "source.pdf").write_bytes(big)
+        record = self._publish()
+        shutil_cache = private_store.CACHE_DIR
+        for p in shutil_cache.glob("*/*"):
+            p.unlink()
+        with patch.object(private_store, "require_store", return_value=self.store):
+            tracemalloc.start()
+            with self.store.workspace(record) as parsed:
+                self.assertEqual((parsed.parent / "source.pdf").stat().st_size, len(big))
+            path = private_store.material_artifact_path(record, "source.pdf", 60 * 1024 * 1024)
+            _, peak = tracemalloc.get_traced_memory()
+            tracemalloc.stop()
+        self.assertEqual(path.stat().st_size, len(big))
+        self.assertLess(peak, 8 * 1024 * 1024, peak)
+
+    def test_the_original_upload_is_linked_but_other_files_are_copies(self):
+        record = self._publish()
+        with self.store.workspace(record) as parsed:
+            source = parsed.parent / "source.pdf"
+            self.assertGreaterEqual(os.stat(source).st_nlink, 2)
+            self.assertEqual(os.stat(parsed / "document.json").st_nlink, 1)
+
+    def test_a_streamed_artifact_with_the_wrong_size_or_digest_is_refused(self):
+        record = self._publish()
+        for p in private_store.CACHE_DIR.glob("*/*"):
+            p.unlink()
+        key = f"materials/{self.course_id}/{self.material_id}/files/source.pdf"
+        self.fake.objects[(self.store.bucket, key)] = b"%PDF-1.7 tampered teacher content"
+        with self.assertRaises(HTTPException) as error:
+            with self.store.workspace(record):
+                pass
+        self.assertEqual(error.exception.status_code, 503)
+        self.assertEqual([p for p in private_store.CACHE_DIR.glob("*/*") if p.is_file()
+                          and p.stat().st_size == len(b"%PDF-1.7 tampered teacher content")], [])
+
     def test_material_ref_cannot_cross_courses(self):
         record = self._publish()
         record.course_id = "c" * 32
