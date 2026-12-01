@@ -2,7 +2,7 @@
 import json, os, shutil, tempfile, unittest
 from pathlib import Path
 from unittest.mock import patch
-from learningx.deep_analysis import enrich
+from learningx.deep_analysis import enrich, finish_ocr
 from learningx import engine_adapter
 
 class DeepAnalysisTests(unittest.TestCase):
@@ -73,6 +73,22 @@ class DeepAnalysisTests(unittest.TestCase):
         ocr=doc['deep_analysis']['ocr']
         self.assertEqual((ocr['status'],ocr['completed_jobs'],ocr['remaining_jobs']),('PARTIAL',8,2))
         self.assertEqual(sum(p.get('ocr_state')=='complete' for p in doc['pages']),8)
+    def test_deferred_ocr_runs_nothing_before_publish_then_reads_pages_after(self):
+        self.ten_scanned_pages()
+        Run,calls=self.fake_ocr()
+        with patch.dict(os.environ,{'NIT_OCR_ENABLED':'1'}), patch('learningx.deep_analysis.shutil.which',return_value='/usr/bin/tesseract'), \
+             patch('learningx.deep_analysis.subprocess.Popen',Run):
+            doc=enrich(self.source,self.out,self.engine,defer_ocr=True)
+            self.assertEqual((doc['deep_analysis']['ocr']['status'],calls),('DEFERRED',[]))
+            late=finish_ocr(self.source,self.out,self.engine)
+        self.assertEqual((late['status'],late['completed_jobs']),('COMPLETE',10))
+    def test_waiting_upload_stops_the_followup_between_rounds(self):
+        self.ten_scanned_pages()
+        Run,calls=self.fake_ocr()
+        with patch.dict(os.environ,{'NIT_OCR_ENABLED':'1'}), patch('learningx.deep_analysis.shutil.which',return_value='/usr/bin/tesseract'), \
+             patch('learningx.deep_analysis.subprocess.Popen',Run):
+            late=finish_ocr(self.source,self.out,self.engine,should_stop=lambda:True)
+        self.assertEqual((late['status'],late['completed_jobs'],len(calls)),('PARTIAL',8,1))
     def test_ocr_can_be_turned_off(self):
         (self.out/'ocr_jobs.jsonl').write_text('{"page":1}\n')
         with patch('learningx.deep_analysis.subprocess.Popen') as run:

@@ -233,6 +233,33 @@ class PrivateArtifactStore:
             raise
         return self.ref(prefix)
 
+    def clone_material(self, course_id, source_id, material_id,
+                       exclude=("parsed/approved_evidence.json",)):
+        """Copy a published lesson to a new material id inside the store (no download).
+
+        Faculty-signed evidence is left out: every new material starts unapproved.
+        """
+        source, target = self.prefix(course_id, source_id), self.prefix(course_id, material_id)
+        entries = [e for e in self._manifest(source)["files"] if e["path"] not in exclude]
+        names = {e["path"] for e in entries}
+        if not names.intersection({"source.pdf", "source.pptx"}) or "parsed/document.json" not in names:
+            raise HTTPException(503, "Missing required canonical artifacts")
+
+        def copy(item):
+            key = target + "/files/" + item["path"]
+            self.client.copy_object(Bucket=self.bucket, Key=key,
+                                    CopySource={"Bucket": self.bucket, "Key": item["key"]})
+            return dict(item, key=key)
+
+        try:
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                copied = list(pool.map(copy, entries))
+            self._save_manifest(target, {"schema": "learningx-artifacts-v1", "files": copied})
+        except Exception:
+            self._garbage_collect_partial([target + "/files/" + name for name in names])
+            raise
+        return self.ref(target)
+
     @contextmanager
     def workspace(self, record):
         """Verify all immutable artifacts before letting NIT read any of them."""
