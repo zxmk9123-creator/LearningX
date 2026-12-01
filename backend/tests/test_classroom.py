@@ -87,7 +87,20 @@ class ClassroomTests(unittest.TestCase):
             self.assertEqual(self.req("GET", path + "/live", token).status_code, 200)
         self.assertEqual(self.req("GET", path + "/presence", self.tf).json(), {"online": 2, "joined": 2})
         self.assertEqual(self.req("POST", path + "/presence/leave", first).status_code, 204)
+        # A refresh polls again within the grace, so nobody flickers out.
+        self.assertEqual(self.req("GET", path + "/presence", self.tf).json()["online"], 2)
+        real = presence.time.monotonic
+        with patch.object(presence.time, "monotonic", lambda: real() + presence.LEAVE_GRACE + 0.5):
+            self.assertEqual(self.req("GET", path + "/presence", self.tf).json()["online"], 1)
+        self.assertEqual(self.req("GET", path + "/live", first).status_code, 200)  # the refreshed page polls again
         board = self.req("GET", path + "/presence?roster=true", self.tf).json()
+        self.assertEqual((board["online"], board["joined"]), (2, 2))
+        # Closing for good: only the second student stays once the first one's grace passes.
+        first_id = __import__("learningx.security", fromlist=["decode_token"]).decode_token(
+            type("C", (), {"credentials": first})())["sub"]
+        presence.leave(opened["id"], first_id)
+        with patch.object(presence.time, "monotonic", lambda: real() + presence.LEAVE_GRACE + 0.5):
+            board = self.req("GET", path + "/presence?roster=true", self.tf).json()
         self.assertEqual((board["online"], board["joined"]), (1, 2))
         self.assertEqual([(r["number"], r["online"], r["name"], r["email"]) for r in board["roster"]],
                          [(1, False, None, None), (2, True, None, None)])  # anonymous: only a number
@@ -95,10 +108,10 @@ class ClassroomTests(unittest.TestCase):
         self.assertEqual(self.req("GET", path + "/presence?roster=true", first).status_code, 403)
         self.assertEqual(self.req("GET", path + "/presence", self.to).status_code, 403)
         # No poll for longer than the timeout: the student drops out of the count.
-        real = presence.time.monotonic
         with patch.object(presence.time, "monotonic", lambda: real() + presence.TTL + 1):
             self.assertEqual(self.req("GET", path + "/presence", self.tf).json()["online"], 0)
-        self.assertEqual(self.req("GET", path + "/presence", self.tf).json()["online"], 1)
+        # On the real clock the first student's short grace has not run out yet.
+        self.assertEqual(self.req("GET", path + "/presence", self.tf).json()["online"], 2)
 
     def test_live_slide_index_scopes(self):
         cid = self.course_id

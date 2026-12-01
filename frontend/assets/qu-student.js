@@ -21,6 +21,13 @@
   }, true);
 
   let token = null;
+  // A refresh keeps an anonymous student in the class: only this tab's session storage holds the
+  // class token (never a school-account token), and it goes away with the tab.
+  const SAVED = 'qu.class.v1';
+  const saved = {
+    read() { try { return JSON.parse(sessionStorage.getItem(SAVED) || 'null'); } catch { return null; } },
+    write(value) { try { if (value) sessionStorage.setItem(SAVED, JSON.stringify(value)); else sessionStorage.removeItem(SAVED); } catch { /* storage blocked: a refresh then asks for the code again */ } },
+  };
   const st = {
     session: null,      // {id, course_title, status}
     current: null,      // {id, level, original}
@@ -30,6 +37,7 @@
   };
   const api = client(() => token, () => {
     token = null;
+    saved.write(null);
     fresh.stop();
     stopPoll();
     clearTimeout(draftPoll);
@@ -47,7 +55,11 @@
   });
 
   // Class tokens last four hours; an open tab renews before then.
-  const fresh = window.QU.keepTokenFresh({ getToken: () => token, setToken: (value) => { token = value; } });
+  const fresh = window.QU.keepTokenFresh({ getToken: () => token, setToken: (value) => {
+    token = value;
+    const kept = saved.read();
+    if (kept && st.session?.id === kept.session) saved.write({ ...kept, token: value });
+  } });
 
   const STAGE_TEXT = { seed: '아직 씨앗', shallow: '얕은 질문', mid: '중간 질문', deep: '깊은 질문' };
   const GROWTH = {
@@ -512,6 +524,7 @@
       token = res.access_token;
       fresh.schedule();
       st.session = res.session;
+      saved.write(joinTicket ? null : { token, session: res.session.id });
       history.replaceState(null, '', location.pathname + (new URLSearchParams(location.search).get('api') ? `?api=${encodeURIComponent(new URLSearchParams(location.search).get('api'))}` : ''));
       startCoach(res.initial_live);
     } catch (err) {
@@ -981,5 +994,27 @@
   /* ---------- 시작 ---------- */
   showScreen('join');
   const preset = (new URLSearchParams(location.search).get('code') || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-  if (preset.length === 6) { $('code').value = preset; join(preset); } else { $('code').focus(); }
+
+  // Same tab, same class, token still valid: go back in as the same student.
+  async function resume() {
+    const kept = saved.read();
+    if (!kept?.token || !kept.session) return false;
+    token = kept.token;
+    try {
+      const data = await api(`/v1/sessions/${encodeURIComponent(kept.session)}/mine`);
+      st.session = data.session;
+      fresh.schedule();
+      if (st.session.status === 'CLOSED') showMine(); else startCoach(undefined);
+      return true;
+    } catch {
+      token = null;
+      saved.write(null);
+      return false;
+    }
+  }
+
+  (async () => {
+    if (preset.length !== 6 && await resume()) return;
+    if (preset.length === 6) { $('code').value = preset; join(preset); } else { $('code').focus(); }
+  })();
 })();
