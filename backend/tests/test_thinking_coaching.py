@@ -361,6 +361,65 @@ class StuckTests(unittest.TestCase):
         self.assertEqual(turns[-1]["student"], "발화 11")
 
 
+class GroundingAndPathTests(unittest.TestCase):
+    """Reviewer objections: grounded only when the seed was offered, level optional but never guessed,
+    path/grounding recorded per turn, selected passage reaches the model, version follows content."""
+
+    def setUp(self):
+        self.model = lesson()
+        self.terms, self.seeds = ids(self.model)
+
+    def test_seed_not_offered_this_turn_is_not_grounded(self):
+        # Nothing in the student's words matches the model, so no seed is offered: nothing is grounded.
+        result = run(gateway_of(answer(reflection="날씨가 왜 좋은지 궁금하군요.",
+                                          thread={"stage": "reason", "probe": {"seed_id": self.seeds["counterexample"]}})),
+                     "오늘 날씨가 좋네요, 왜 그럴까요?", model=self.model)
+        self.assertEqual(result["thread"]["probe"], {"seed_id": None, "grounded": False})
+        self.assertEqual(result["grounding_state"], "unmatched")
+
+    def test_missing_level_keeps_the_dialogue_and_is_not_guessed(self):
+        body = json.loads(answer().text)
+        body.pop("question_level")
+        g = gateway_of(SimpleNamespace(text=json.dumps(body, ensure_ascii=False), provider="m", model="m"))
+        result = run(g, "부모가 되기 전에 나를 이해해야 하는 이유는 무엇일까?", model=self.model)
+        self.assertEqual(result["mode"], "MODEL_VALIDATED", result.get("model_errors"))
+        self.assertIsNone(result["question_level"])
+        self.assertEqual((result["level_source"], result["path"]), ("missing", "model"))
+        odd = json.loads(answer().text)
+        odd["question_level"] = "excellent"
+        result = run(gateway_of(SimpleNamespace(text=json.dumps(odd, ensure_ascii=False), provider="m", model="m")),
+                     "부모가 되기 전에 나를 이해해야 하는 이유는 무엇일까?", model=self.model)
+        self.assertEqual(result["mode"], "MODEL_VALIDATED")
+        self.assertIsNone(result["question_level"])
+
+    def test_path_distinguishes_retry_and_fallback_and_no_model(self):
+        bad = SimpleNamespace(text="not json", provider="m", model="m")
+        retried = run(gateway_of(bad, answer()), "부모가 되기 전에 나를 이해해야 하는 이유는 무엇일까?")
+        self.assertEqual((retried["path"], retried["grounding_state"]), ("model_retry", "none"))
+        failed = run(gateway_of(bad, bad), "부모가 되기 전에 나를 이해해야 하는 이유는 무엇일까?", model=self.model)
+        self.assertEqual((failed["path"], failed["grounding_state"]), ("fallback", "unmatched"))
+        self.assertTrue(failed["fail"])
+
+    def test_selected_passage_reaches_the_model_and_grounds_the_turn(self):
+        g = gateway_of(answer(reflection="왜 그런지 궁금하군요."))
+        result = run(g, "왜 그런가요?", model=self.model)  # nothing to ground without the passage
+        self.assertEqual(result["grounding_state"], "unmatched")
+        g = gateway_of(answer(reflection="왜 그런지 궁금하군요."))
+        with patch.object(engine, "signed_evidence_coach", return_value={"evidence": EVIDENCE[:1]}), \
+             patch.object(engine, "verify_signed_evidence", return_value=EVIDENCE):
+            result = engine.run_coaching(Path(TEMP.name), "왜 그런가요?", "PERMITTED", True, "s" * 40, "student", g,
+                                         lesson_model=self.model, thinking=True,
+                                         anchor={"page": 12, "quote": "양육 태도의 일관성에 영향을 준다"})
+        sent = json.loads(g.generate.call_args.args[1])
+        self.assertEqual(sent["selected_passage"], {"page": 12, "quote": "양육 태도의 일관성에 영향을 준다"})
+        self.assertEqual(result["grounding_state"], "matched")
+
+    def test_model_version_follows_generated_content(self):
+        other = json.loads(json.dumps(self.model))
+        other["concepts"][0]["summary"] = "다르게 다시 생성된 설명"
+        self.assertNotEqual(lm.model_version(self.model, []), lm.model_version(other, []))
+
+
 class EndpointTests(unittest.TestCase):
     """The classroom: server-built turns, hidden levels, lesson model in the decision key, API."""
 
@@ -494,6 +553,19 @@ class EndpointTests(unittest.TestCase):
                           .filter_by(material_id=self.material_id).all())
         self.assertEqual(counts.get("seed_asked:" + seeds["counterexample"]), 1)
         self.assertNotIn("부모", json.dumps(counts, ensure_ascii=False))  # counts only, never student text
+
+    def test_faculty_sees_how_turns_were_answered(self):
+        coach, _ = self.engine_coach([])
+        with patch.object(nit, "coach_question", side_effect=coach), patch.object(nit, "model_gateway", return_value=None):
+            self.client.post(f"/v1/sessions/{self.sid}/questions",
+                             json={"question": "부모가 되기 전에 나를 이해해야 하는 이유는 무엇일까?"},
+                             headers=self.h(self.student))
+        paths = self.client.get(f"/v1/sessions/{self.sid}/coaching-paths", headers=self.h(self.faculty)).json()
+        self.assertEqual(paths["turns"], 1)
+        self.assertEqual(paths["paths"], {"fallback": 1})
+        self.assertTrue(paths["fallback_reasons"])
+        self.assertEqual(self.client.get(f"/v1/sessions/{self.sid}/coaching-paths",
+                                         headers=self.h(self.student)).status_code, 403)
 
     def test_levels_return_with_the_transition_flag(self):
         coach, _ = self.engine_coach([answer()])

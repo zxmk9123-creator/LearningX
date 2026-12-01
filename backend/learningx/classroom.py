@@ -459,7 +459,10 @@ def _with_turn(db, s: ClassSession, coaching: dict, previous: dict | None) -> di
     thread = coaching.get("thread") if validated and isinstance(coaching.get("thread"), dict) else None
     seed = ((thread or {}).get("probe") or {}).get("seed_id")
     entry = {"follow_up": coaching.get("follow_up_question"), "stage": (thread or {}).get("stage"),
-             "seed": seed if isinstance(seed, str) else None, "stuck": bool(coaching.get("stuck_support"))}
+             "seed": seed if isinstance(seed, str) else None, "stuck": bool(coaching.get("stuck_support")),
+             # How this turn's answer came about: model / model_retry / fallback / ledger, and why it fell back.
+             "path": "ledger" if coaching.get("decision_source") == "ledger" else coaching.get("path"),
+             "ground": coaching.get("grounding_state"), "fail": coaching.get("fail")}
     if thread and coaching.get("lesson_model_version"):
         last = log[-1] if log else {}
         lesson_models.record_turn_counts(db, s.material_id, thread, previous_seed=last.get("seed"),
@@ -467,7 +470,19 @@ def _with_turn(db, s: ClassSession, coaching: dict, previous: dict | None) -> di
     return {**coaching, "turn_log": (log + [{k: v for k, v in entry.items() if v}])[-TURN_LOG_LIMIT:]}
 
 
-def _coach(db, s: ClassSession, user: User, text: str, history: dict | None = None) -> dict:
+def _stored_anchor(db, row) -> dict | None:
+    """The passage the student picked when asking, for a revision (already loaded by has_anchor)."""
+    if not fit.has_anchor(db, row.id):  # answered once per request; a missing anchor costs no second query
+        return None
+    found = db.get(QuestionAnchor, row.id)
+    try:
+        quote = json.loads(found.location).get("quote", "").strip() if found else ""
+    except ValueError:
+        quote = ""
+    return {"page": None, "quote": quote} if quote else None
+
+
+def _coach(db, s: ClassSession, user: User, text: str, history: dict | None = None, anchor: dict | None = None) -> dict:
     # One round trip for the material, the course and its owner; kept for the rest of the
     # request so the suitability check reads them from the identity map.
     found = (db.query(Material, Course, User, lesson_models.LessonModelCurrent).select_from(Material)
@@ -496,6 +511,9 @@ def _coach(db, s: ClassSession, user: User, text: str, history: dict | None = No
             lesson, lesson_version = lesson_models.effective(db, m.id, fingerprint, lesson_pointer)
             context["mode"] = "thinking"
             context["lesson_model"] = lesson_version
+        if anchor and anchor.get("quote"):
+            # Same words, different selected passage: a different decision.
+            context["passage"] = hashlib.sha256(f"{anchor.get('page')}|{anchor['quote']}".encode()).hexdigest()[:24]
         if history:
             # The same revision after a different conversation is a different decision.
             context["conversation"] = hashlib.sha256(json.dumps(history, ensure_ascii=False, sort_keys=True)
@@ -509,6 +527,8 @@ def _coach(db, s: ClassSession, user: User, text: str, history: dict | None = No
             if thinking:
                 options["thinking"] = True
                 options["lesson_model"] = lesson
+                if anchor and anchor.get("quote"):
+                    options["anchor"] = anchor
             # Guest classes and deployments without a configured model use the deterministic coaching
             # (recorded as unassessed) instead of failing the student's question with a 503.
             use_model = not (owner and is_guest(owner)) and nit.model_gateway() is not None
@@ -1393,6 +1413,32 @@ _ROSTERS: dict = {}
 _ROSTER_TTL = 5.0
 
 
+@router.get("/sessions/{session_id}/coaching-paths")
+def coaching_paths(session_id: str, response: Response = None,
+                   db: Session = Depends(session), user: User = Depends(actor)):
+    """Faculty only: how this class's coach turns were answered (model, retried model, fallback, replayed
+    decision), whether lesson evidence was available, and why fallbacks happened. Counts only."""
+    s = _faculty_session(db, session_id, user)
+    response.headers["Cache-Control"] = "no-store"
+    paths, ground, fails = {}, {}, {}
+    turns = 0
+    for (raw,) in db.query(SessionQuestion.latest_coaching_json).filter_by(session_id=s.id).limit(2000):
+        try:
+            log = _turn_log(json.loads(raw or "{}"))
+        except ValueError:
+            continue
+        for entry in log:
+            turns += 1
+            path = entry.get("path") or "unknown"
+            paths[path] = paths.get(path, 0) + 1
+            if entry.get("ground"):
+                ground[entry["ground"]] = ground.get(entry["ground"], 0) + 1
+            if path == "fallback" and entry.get("fail"):
+                fails[entry["fail"]] = fails.get(entry["fail"], 0) + 1
+    # "ground": none = no lesson model, unmatched = a model but nothing in the student's words matched it.
+    return {"turns": turns, "paths": paths, "ground": ground, "fallback_reasons": fails}
+
+
 @router.post("/sessions/{session_id}/presence/leave", status_code=204)
 def presence_leave(session_id: str, db: Session = Depends(session), user: User = Depends(actor)):
     """A student's page is closing: drop them from the live count without waiting for the timeout."""
@@ -1624,7 +1670,8 @@ def session_ask(session_id: str, data: SessionAsk, background_tasks: BackgroundT
         raise HTTPException(422, "Invalid question anchor")
     anchored = bool(data.anchor and data.anchor.quote.strip())
     coaching = ({"mode": "suitability_blocked"} if fit.coaching_route(data.question, anchored=anchored) == "block"
-                else _coach(db, s, user, data.question))
+                else _coach(db, s, user, data.question,
+                            anchor={"page": page, "quote": data.anchor.quote.strip()} if anchored else None))
     _lock_open(db, s)
     coaching = _with_turn(db, s, coaching, None)
     q = Question(course_id=s.course_id, material_id=s.material_id, student_id=user.id,
@@ -1683,7 +1730,7 @@ def session_revise(row_id: str, data: SessionRevise, background_tasks: Backgroun
     route = fit.coaching_route(data.text, anchored=fit.has_anchor(db, row.id))
     history = None if route == "block" else _coaching_history(db, row)
     coaching = ({"mode": "suitability_blocked"} if route == "block"
-                else _coach(db, s, user, data.text, history=history))
+                else _coach(db, s, user, data.text, history=history, anchor=_stored_anchor(db, row)))
     _lock_open(db, s)
     db.refresh(row, with_for_update=True)  # same order as submits: session row, then question rows
     if row.submitted:

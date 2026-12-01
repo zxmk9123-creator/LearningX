@@ -198,8 +198,8 @@ def check_thread(value, *, model=None, slice_=None, explored=()):
     if isinstance(seed, str) and seed in set(explored):
         raise ThreadError('guardrail_repeats_seed')
     offered = {s['id'] for s in (slice_ or {}).get('seeds', [])}
-    # A seed that is not in the knowledge model (or not offered for this turn) is not grounded.
-    if not (isinstance(seed, str) and seed in known['inquiry_seeds'] and (not offered or seed in offered)):
+    # Grounded only when the seed was actually offered for this turn (none offered: nothing is grounded).
+    if not (isinstance(seed, str) and seed in known['inquiry_seeds'] and seed in offered):
         seed = None
     return {'stage': stage, 'claims': claims, 'grounding': {'concepts': concepts, 'relations': relations},
             'shift': shift, 'probe': {'seed_id': seed, 'grounded': seed is not None}}

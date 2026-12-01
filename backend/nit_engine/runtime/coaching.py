@@ -21,7 +21,7 @@ SCHEMA = 'nit_coaching_v1'
 RETRY_LIMIT = 1
 PROMPT_VERSION = 'coaching-prompt-v6'
 # Thinking-development dialogue rules (thread, reflection, stuck support, knowledge-model probes).
-THINKING_VERSION = 'thinking-v1'
+THINKING_VERSION = 'thinking-v2'
 # Every root rule a coaching decision depends on. Changing any of them starts a
 # fresh decision ledger, so old decisions are never replayed under new rules.
 ROOT_POLICY_VERSION = '+'.join((SCHEMA, PROMPT_VERSION, RUBRIC_VERSION, GUARDRAIL_VERSION, THINKING_VERSION))
@@ -60,6 +60,7 @@ student_question은 이번 학생 발화입니다. 질문일 수도, 주장이�
 - 단계별 방향: reason이면 배경(있을 때와 없을 때의 차이, 왜 필요한지)을, hypothesis이면 가설의 조건이나 반례 하나를, counterexample이면 수정한 생각을 사례에 적용해 보도록, application에서 요인이 둘 이상이면 요인을 구분할 판단 방법을 물으세요. 생각이 충분히 발전했다면 교수님께 묻고 싶은 질문을 학생이 직접 만들어 보도록 요청하세요. final이면 처음과 지금 질문의 차이를 reflection에 짚고, follow_up_question으로 이 질문을 교수자에게 전달해 볼지 물으세요.
 - stuck이 있으면 학생이 막힌 상태입니다. 부담을 낮춘 짧은 질문(예: 어느 부분이 가장 헷갈리나요?)을 하세요.
 - question_frames: payload.question_frames.allowed가 true인 첫 질문에서만 학생 질문의 단어를 살려 한 단계 위 질문을 학생이 직접 완성하게 하는 질문 틀(빈칸 ___이 있고 ?로 끝나는 질문, 명령형 금지) 1~2개를 주세요. allowed가 false이면 반드시 빈 배열로 두세요.
+- selected_passage가 있으면 학생이 교안에서 고른 구절입니다. 그 구절의 낱말을 살려 학생이 말한 지점을 짚되, 구절을 그대로 인용해 되풀이하거나 설명하지 마세요.
 - lesson_model이 없거나 비어 있으면 일반 탐구 질문(이유·조건·반례)으로 되묻고 probe는 {"seed_id": null, "grounded": false}로 두세요.
 - level_reason은 쓰지 마세요. growth_summary는 선택 키입니다.'''
 
@@ -234,12 +235,16 @@ def validate_model_response(raw, allowed_ids, evidence_texts=(), with_relevance=
     keys={'schema_version','question_level','evidence_ids','follow_up_question'}|({'goal_relevance'} if with_relevance else set())
     if thinking:
         keys|=THINKING_KEYS
+        keys.discard('question_level')  # internal record only: a missing or odd level never fails the dialogue
     # Optional keys may be missing or invalid: they are dropped, never fatal.
-    if not isinstance(obj,dict) or not keys<=set(obj) or set(obj)-keys-(THINKING_OPTIONAL if thinking else OPTIONAL_KEYS):
+    extra=(THINKING_OPTIONAL|{'question_level'}) if thinking else OPTIONAL_KEYS
+    if not isinstance(obj,dict) or not keys<=set(obj) or set(obj)-keys-extra:
         raise InvalidModelOutput('schema_mismatch')
     if with_relevance and obj['goal_relevance'] not in RELEVANCE:
         raise InvalidModelOutput('invalid_goal_relevance')
-    if obj['schema_version']!=SCHEMA or obj['question_level'] not in LEVELS:
+    if thinking and obj.get('question_level') not in LEVELS:
+        obj['question_level']=None  # recorded as unassessed, not replaced by a guess
+    if obj['schema_version']!=SCHEMA or (not thinking and obj['question_level'] not in LEVELS):
         raise InvalidModelOutput('unsupported_level_or_version')
     ids=obj['evidence_ids']
     if not isinstance(ids,list) or len(ids)>3 or any(not isinstance(v,str) for v in ids) or len(set(ids))!=len(ids):
@@ -298,7 +303,7 @@ def _thinking_fallback(reason, history, question, objective=None):
     answer={'mode':'DETERMINISTIC_FALLBACK','question_level':'analyze',
         'follow_up_question':tk.general_probe(history,question),
         'evidence_refs':[], 'feedback':'', 'student_must_write_revision':True,
-        'validation':'fallback', 'reason':reason, 'thinking':True,
+        'validation':'fallback', 'reason':reason, 'thinking':True, 'path':'fallback', 'fail':str(reason)[:48],
         'growth_summary':tk.growth_summary(tk.stages_of(history)),
         'stuck_support':bool(tk.stuck_streak(history,question))}
     if objective:
@@ -315,7 +320,7 @@ def _predicted_stage(stages):
 
 
 def run_coaching(out, question, policy, teacher_approved, signing_secret, authenticated_student_id, gateway, objective=None, history=None,
-                 lesson_model=None, thinking=False):
+                 lesson_model=None, thinking=False, anchor=None):
     """Return sanitized student payload. Evidence is always verified before model call.
 
     Teacher course policy switch is NOT an evidence signature. No evidence => no model call.
@@ -368,6 +373,7 @@ def run_coaching(out, question, policy, teacher_approved, signing_secret, authen
         'evidence_mode':evidence_mode,
         'required_schema':SCHEMA}
     conversation=None
+    ground_state=None
     slice_=None
     explored=[]
     stages=[]
@@ -386,9 +392,13 @@ def run_coaching(out, question, policy, teacher_approved, signing_secret, authen
         if explored:
             payload['explored_seeds']=explored
         # Spec §11: only the matching concepts, 1-hop relations and up to five seeds; IDs, never source text.
-        slice_=lm.select(lesson_model,[*student_texts,question],stage=_predicted_stage(stages),explored=explored)
+        passage=' '.join(str((anchor or {}).get('quote') or '').split())[:240]
+        if passage:
+            payload['selected_passage']={'page':(anchor or {}).get('page'),'quote':passage}
+        slice_=lm.select(lesson_model,[*student_texts,question,passage],stage=_predicted_stage(stages),explored=explored)
         if slice_:
             payload['lesson_model']={k:slice_[k] for k in ('concepts','relations','seeds','recommended_seed','terms')}
+        ground_state='none' if not lesson_model else ('matched' if slice_ else 'unmatched')
         if streak:
             payload['stuck']={'streak':streak}
         # Question frames are offered once, with the student's first question, never later.
@@ -423,9 +433,14 @@ def run_coaching(out, question, policy, teacher_approved, signing_secret, authen
                 raise InvalidModelOutput('guardrail_repeats_follow_up')
             # Do not propagate provider freeform metadata or raw evidence to students.
             # Explicit level cues decide the tier deterministically; the model judges the rest.
-            level,basis=resolve_level(question,obj['question_level'])
+            if obj['question_level'] is None:
+                level,basis,level_source=None,'unassessed','missing'
+            else:
+                level,basis=resolve_level(question,obj['question_level'])
+                level_source='model_or_rule'
             answer={'mode':'MODEL_VALIDATED','question_level':level,
-                'level_basis':basis,'level_rubric':RUBRIC_VERSION,
+                'level_basis':basis,'level_rubric':RUBRIC_VERSION,'level_source':level_source,
+                'path':'model' if attempt==0 else 'model_retry','grounding_state':ground_state,
                 'follow_up_question':obj['follow_up_question'],
                 'feedback':'' if thinking else '질문의 근거와 전제를 구체화해 보세요.',
                 'evidence_refs':[{'id':key,'page':id_map[key]['page']} for key in obj['evidence_ids']],
@@ -462,6 +477,7 @@ def run_coaching(out, question, policy, teacher_approved, signing_secret, authen
             # A timeout does not imply invalid JSON. Avoid another slow call.
             answer=_fallback_for(reason='model_timeout')
             answer['attempts']=attempt+1
+            answer.update({'path':'fallback','fail':'model_timeout','grounding_state':ground_state})
             return answer
         except (GatewayFailure,InvalidModelOutput) as ex:
             # Gateway messages are written to be safe (status code or error class, never the
@@ -470,6 +486,8 @@ def run_coaching(out, question, policy, teacher_approved, signing_secret, authen
             errors.append(type(ex).__name__+': '+str(ex)[:80])
     answer=_fallback_for(reason='model_validation_or_transport_failed')
     answer['attempts']=RETRY_LIMIT+1
+    answer.update({'path':'fallback','grounding_state':ground_state,
+                   'fail':(errors[0].split(': ',1)[-1] if errors else 'unknown')[:48]})
     # Kept with the stored coaching for operators; student and board views whitelist their fields.
     answer['model_errors']=errors[-3:]
     return answer

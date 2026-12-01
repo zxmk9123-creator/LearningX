@@ -467,9 +467,11 @@ def reviews_fingerprint(reviews):
 
 
 def model_version(model, reviews=()):
-    """lesson_model_version = signed-evidence fingerprint + generation policy + faculty decisions."""
+    """lesson_model_version = signed-evidence fingerprint + generation policy + generated content + faculty decisions."""
+    content = json.dumps({k: model.get(k) for k in ('concepts', 'relations', 'inquiry_seeds')},
+                         ensure_ascii=False, sort_keys=True)
     raw = '|'.join((str(model.get('evidence_fingerprint')), str(model.get('generation_policy')),
-                    reviews_fingerprint(list(reviews))))
+                    hashlib.sha256(content.encode()).hexdigest()[:16], reviews_fingerprint(list(reviews))))
     return 'lm-' + hashlib.sha256(raw.encode()).hexdigest()[:16]
 
 
