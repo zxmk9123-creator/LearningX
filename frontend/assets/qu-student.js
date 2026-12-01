@@ -109,6 +109,11 @@
     document.body.classList.remove('tab-live', 'tab-ask');
     $('student-browse').hidden = true;
   }
+  const composerWrap = document.querySelector('#screen-coach .composer-wrap');
+  function measureComposer() {
+    if (composerWrap) document.documentElement.style.setProperty('--composer-h', Math.ceil(composerWrap.getBoundingClientRect().height) + 'px');
+  }
+  if (composerWrap && window.ResizeObserver) new ResizeObserver(measureComposer).observe(composerWrap);
   function setTab(name, { focus = false, scroll = true } = {}) {
     if (name !== 'live' && name !== 'ask') return;
     if (name !== 'live' && expanded()) collapseSlide();
@@ -816,7 +821,7 @@
     coachMsg(...parts);
     const frames = (Array.isArray(c.question_frames) ? c.question_frames : [])
       .filter((f) => typeof f === 'string' && BLANK.test(f)).slice(0, 2);
-    if (frames.length) renderQuestionGuide({ next: '막힐 때 써 볼 질문 틀', items: frames.map((f, i) => [`틀 ${i + 1}`, f]) }, draft);
+    if (frames.length) renderQuestionGuide({ next: '질문을 키워 볼 틀 (처음 질문에서만)', items: frames.map((f, i) => [`틀 ${i + 1}`, f]) }, draft);
     if (!draft) $('q-input').placeholder = c.final_proposal ? '질문을 더 다듬거나 교수자에게 보내 보세요' : '내 생각을 이어서 적어 보세요';
   }
 

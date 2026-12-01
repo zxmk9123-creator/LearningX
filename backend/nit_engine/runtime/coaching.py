@@ -58,7 +58,8 @@ student_question은 이번 학생 발화입니다. 질문일 수도, 주장이�
 - reflection: 학생이 방금 한 말을 학생의 단어로 짚는 해요체 한 문장(물음표 없이, 80자 이내). "좋은 질문이에요" 같은 일반적인 칭찬은 쓰지 마세요. 학생이 말하지 않은 교안 개념이나 관계를 넣지 마세요. 생각이 바뀌었다면 무엇이 바뀌었는지 짚으세요.
 - follow_up_question: 학생 생각의 구체적 지점(주장, 가정, 조건, 빠진 요인) 하나만 겨냥한 질문 한 문장. 반례는 질문 형태로만 던지고 학생 생각이 틀렸다고 단정하지 마세요. lesson_model.recommended_seed가 있으면 그 hint를 재료로 학생의 말에 맞게 다듬되, 관계나 정의를 알려 주는 문장으로 바꾸지 마세요. explored_seeds의 탐구 지점과 conversation의 coach 질문을 되풀이하지 마세요. 학생 대신 완성된 질문을 만들어 주지 마세요.
 - 단계별 방향: reason이면 배경(있을 때와 없을 때의 차이, 왜 필요한지)을, hypothesis이면 가설의 조건이나 반례 하나를, counterexample이면 수정한 생각을 사례에 적용해 보도록, application에서 요인이 둘 이상이면 요인을 구분할 판단 방법을 물으세요. 생각이 충분히 발전했다면 교수님께 묻고 싶은 질문을 학생이 직접 만들어 보도록 요청하세요. final이면 처음과 지금 질문의 차이를 reflection에 짚고, follow_up_question으로 이 질문을 교수자에게 전달해 볼지 물으세요.
-- stuck이 있으면 학생이 막힌 상태입니다. 부담을 낮춘 짧은 질문(예: 어느 부분이 가장 헷갈리나요?)을 하세요. stuck.frames_allowed가 true일 때만 question_frames(빈칸 ___이 있는 질문 틀 1~2개)를 함께 주고, 그 외에는 question_frames를 빈 배열로 두세요.
+- stuck이 있으면 학생이 막힌 상태입니다. 부담을 낮춘 짧은 질문(예: 어느 부분이 가장 헷갈리나요?)을 하세요.
+- question_frames: payload.question_frames.allowed가 true인 첫 질문에서만 학생 질문의 단어를 살려 한 단계 위 질문을 학생이 직접 완성하게 하는 질문 틀(빈칸 ___이 있고 ?로 끝나는 질문, 명령형 금지) 1~2개를 주세요. allowed가 false이면 반드시 빈 배열로 두세요.
 - lesson_model이 없거나 비어 있으면 일반 탐구 질문(이유·조건·반례)으로 되묻고 probe는 {"seed_id": null, "grounded": false}로 두세요.
 - level_reason은 쓰지 마세요. growth_summary는 선택 키입니다.'''
 
@@ -389,7 +390,9 @@ def run_coaching(out, question, policy, teacher_approved, signing_secret, authen
         if slice_:
             payload['lesson_model']={k:slice_[k] for k in ('concepts','relations','seeds','recommended_seed','terms')}
         if streak:
-            payload['stuck']={'streak':streak,'frames_allowed':streak>=tk.stuck_frames_after()}
+            payload['stuck']={'streak':streak}
+        # Question frames are offered once, with the student's first question, never later.
+        payload['question_frames']={'allowed':not turns}
     else:
         conversation=_conversation(history)
         if conversation:
@@ -436,8 +439,8 @@ def run_coaching(out, question, policy, teacher_approved, signing_secret, authen
                 answer.update({'thinking':True,'thread':thread,'reflection':reflection,
                     'growth_summary':tk.growth_summary(stages,thread['stage']),
                     'stuck_support':bool(streak),'final_proposal':thread['stage']=='final'})
-                # Frames only for a student stuck several times in a row (spec §7.2), never by default.
-                frames=obj['question_frames'][:2] if streak>=tk.stuck_frames_after() else []
+                # Frames only with the first question of a conversation; later turns follow the dialogue.
+                frames=obj['question_frames'][:2] if not turns else []
                 if frames:
                     answer['question_frames']=frames
                 if thread['stage']=='final':

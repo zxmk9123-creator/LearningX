@@ -876,7 +876,7 @@ console.log('OK: API origin confinement protects invite codes and tokens');
  // question and the thinking flow instead; frames only when the student stayed stuck.
  assert.ok(quStudent.includes('if (c && c.level_visible === false) return renderThinking(c, draft);'), 'hidden levels use the thinking view');
  assert.ok(quStudent.includes('if (c.reflection)') && quStudent.includes('내 생각의 흐름 · '), 'reflection and flow shown');
- assert.ok(quStudent.includes("'막힐 때 써 볼 질문 틀'"), 'frames only as stuck support');
+ assert.ok(quStudent.includes("'질문을 키워 볼 틀 (처음 질문에서만)'"), 'frames only with the first question');
  assert.ok(quStudent.includes('res.level ? el(') && quStudent.includes('q.level ? el('), 'no level badge when levels are hidden');
  const quPlant = fs.readFileSync(path.join(root,'assets/qu-plant.js'),'utf8');
  assert.ok(quPlant.includes('opt.marks ||'), 'plant marks can show thinking stages');
