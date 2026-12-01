@@ -179,6 +179,11 @@ def lesson_model_module():
     from runtime import lesson_model
     return lesson_model
 
+def research_module():
+    _modules()
+    from runtime import research
+    return research
+
 def thinking_module():
     _modules()
     from runtime import thinking

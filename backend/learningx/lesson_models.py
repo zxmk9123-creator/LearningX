@@ -18,14 +18,14 @@ from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from . import engine_adapter as nit
 from . import private_store
 from .security import actor, require_course, session
-from .storage import Audit, Base, Material, SessionLocal, User, uid
+from .storage import Audit, Base, Course, Material, SessionLocal, User, uid
 
 router = APIRouter(prefix="/v1")
 
@@ -89,6 +89,16 @@ class LessonModelCurrent(Base):
     record_id: Mapped[str] = mapped_column(String(64), nullable=False)
     evidence_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
     reviews_seq: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
+class CourseResearch(Base):
+    """Per-course switch for coaching with external-knowledge seeds. Off by default. A separate
+    table keeps courses unchanged (create_all adds tables, not columns)."""
+    __tablename__ = "course_research"
+    course_id: Mapped[str] = mapped_column(ForeignKey("courses.id"), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    updated_by: Mapped[str] = mapped_column(String(64), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=now)
 
 
 class LessonModelCount(Base):
@@ -215,7 +225,9 @@ def build(record_id: str):
         try:
             with private_store.material_workspace(material) as out:
                 evidence = nit.signed_evidence(out)
-            model = lm.build(evidence, nit.lesson_gateway(), max_calls=max_calls(), material_id=material.id)
+            gateway = nit.lesson_gateway()
+            model = lm.build(evidence, gateway, max_calls=max_calls(), material_id=material.id)
+            model["stats"]["external"] = _expand(model, gateway, db.get(Course, material.course_id))
             raw = json.dumps(model, ensure_ascii=False, sort_keys=True)
             if len(raw.encode("utf-8")) > MAX_MODEL_BYTES:
                 raise lm.LessonModelError("model_too_large")
@@ -236,6 +248,21 @@ def build(record_id: str):
                      material_id=material.id, detail=f"status={record.status} error={record.error or ''}"))
         db.commit()
         _CACHE.pop(material.id, None)
+
+
+def _expand(model, gateway, course):
+    """Build the external-knowledge seeds ahead of class, in place. A failure here never fails the build."""
+    research = nit.research_module()
+    if research.mode() == "off":
+        return {"mode": "off"}
+    try:
+        expanded, stats = nit.lesson_model_module().expand(
+            model, gateway, research.researcher(), max_calls=research.max_calls(),
+            topic=(course.title if course else ""))
+        model["inquiry_seeds"] = expanded["inquiry_seeds"]
+        return {"mode": research.mode(), **stats}
+    except Exception as exc:  # never store provider text
+        return {"mode": research.mode(), "error": type(exc).__name__[:40]}
 
 
 def schedule_build(background_tasks: BackgroundTasks, db, material: Material, user: User):
@@ -403,6 +430,37 @@ def review_lesson_model(material_id: str, data: ReviewBatch, db: Session = Depen
     db.commit()
     _CACHE.pop(material.id, None)
     return _view(db, material)
+
+
+class ResearchSetting(BaseModel):
+    enabled: bool
+
+
+def _research_view(db, course_id):
+    row = db.get(CourseResearch, course_id)
+    research = nit.research_module()
+    return {"course_id": course_id, "enabled": bool(row and row.enabled), "mode": research.mode(),
+            "searching": research.researcher() is not None}
+
+
+@router.get("/courses/{course_id}/research")
+def get_course_research(course_id: str, db: Session = Depends(session), user: User = Depends(actor)):
+    require_course(db, course_id, user, "faculty")
+    return _research_view(db, course_id)
+
+
+@router.put("/courses/{course_id}/research")
+def set_course_research(course_id: str, data: ResearchSetting, db: Session = Depends(session),
+                        user: User = Depends(actor)):
+    require_course(db, course_id, user, "faculty")
+    row = db.get(CourseResearch, course_id)
+    if row is None:
+        db.add(CourseResearch(course_id=course_id, enabled=data.enabled, updated_by=user.id))
+    else:
+        row.enabled, row.updated_by, row.updated_at = data.enabled, user.id, now()
+    db.add(Audit(actor_id=user.id, course_id=course_id, action="course_research_set", detail=f"enabled={data.enabled}"))
+    db.commit()
+    return _research_view(db, course_id)
 
 
 @router.get("/materials/{material_id}/lesson-model/feedback")

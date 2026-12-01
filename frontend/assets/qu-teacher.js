@@ -498,7 +498,7 @@
     setError($('objective-error'), null);
     $('approval-edit').setAttribute('href', `#prepare/${courseId}/${materialId}`);
     resetSkip();
-    lessonModel?.load(materialId);  // optional review; never blocks the objective step
+    lessonModel?.load(materialId, false, courseId);  // optional review; never blocks the objective step
     await objectiveForm.load(materialId);
   }
 
