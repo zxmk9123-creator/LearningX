@@ -21,7 +21,7 @@ SCHEMA = 'nit_coaching_v1'
 RETRY_LIMIT = 1
 PROMPT_VERSION = 'coaching-prompt-v7'
 # Thinking-development dialogue rules (thread, reflection, stuck support, knowledge-model probes).
-THINKING_VERSION = 'thinking-v3'
+THINKING_VERSION = 'thinking-v4'
 # Every root rule a coaching decision depends on. Changing any of them starts a
 # fresh decision ledger, so old decisions are never replayed under new rules.
 ROOT_POLICY_VERSION = '+'.join((SCHEMA, PROMPT_VERSION, RUBRIC_VERSION, GUARDRAIL_VERSION, THINKING_VERSION))
@@ -240,26 +240,46 @@ RULE_REASONS={
 
 
 def validate_model_response(raw, allowed_ids, evidence_texts=(), with_relevance=False, student_question='', thinking=False):
+    """Strict about what reaches the student (the follow-up question), forgiving about form.
+
+    Form slips (an extra key, a missing optional part, an evidence ID outside the allowed list, a bad
+    schema_version) are repaired or dropped and noted in obj['repairs']. They never cost the student the
+    turn. The safety rules on the follow-up question below still reject the whole answer.
+    """
     obj=_clean_json(raw)
-    keys={'schema_version','question_level','evidence_ids','follow_up_question'}|({'goal_relevance'} if with_relevance else set())
-    if thinking:
-        keys|=THINKING_KEYS
-        keys.discard('question_level')  # internal record only: a missing or odd level never fails the dialogue
-    # Optional keys may be missing or invalid: they are dropped, never fatal.
-    extra=(THINKING_OPTIONAL|{'question_level'}) if thinking else OPTIONAL_KEYS
-    if not isinstance(obj,dict) or not keys<=set(obj) or set(obj)-keys-extra:
-        raise InvalidModelOutput('schema_mismatch')
-    if with_relevance and obj['goal_relevance'] not in RELEVANCE:
-        raise InvalidModelOutput('invalid_goal_relevance')
+    if not isinstance(obj,dict):
+        raise InvalidModelOutput('schema_not_object')
+    repairs=[]
+    if not isinstance(obj.get('follow_up_question'),str):
+        raise InvalidModelOutput('schema_missing_follow_up_question')
+    if not thinking and obj.get('question_level') not in LEVELS:
+        raise InvalidModelOutput('unsupported_level_or_version')  # the level is the product in the legacy dialogue
     if thinking and obj.get('question_level') not in LEVELS:
         obj['question_level']=None  # recorded as unassessed, not replaced by a guess
-    if obj['schema_version']!=SCHEMA or (not thinking and obj['question_level'] not in LEVELS):
-        raise InvalidModelOutput('unsupported_level_or_version')
-    ids=obj['evidence_ids']
-    if not isinstance(ids,list) or len(ids)>3 or any(not isinstance(v,str) for v in ids) or len(set(ids))!=len(ids):
-        raise InvalidModelOutput('invalid_evidence_ids')
-    if not set(ids).issubset(set(allowed_ids)):
-        raise InvalidModelOutput('unapproved_evidence_id')
+    if with_relevance and obj.get('goal_relevance') not in RELEVANCE:
+        obj['goal_relevance']=None  # not judged; the model's other work is still usable
+        repairs.append('goal_relevance_unassessed')
+    if obj.get('schema_version')!=SCHEMA:
+        repairs.append('schema_version')
+        obj['schema_version']=SCHEMA
+    known=({'schema_version','question_level','evidence_ids','follow_up_question'}
+           |({'goal_relevance'} if with_relevance else set())
+           |(THINKING_KEYS|THINKING_OPTIONAL if thinking else OPTIONAL_KEYS))
+    extra=set(obj)-known
+    if extra:
+        repairs.append('extra_keys')
+        for key in extra:
+            del obj[key]
+    ids=obj.get('evidence_ids')
+    if not isinstance(ids,list):
+        ids=[]
+        repairs.append('evidence_ids_missing')
+    # Only IDs the host allowed for this turn survive, so nothing unapproved is ever cited.
+    kept=[v for v in dict.fromkeys(i for i in ids if isinstance(i,str)) if v in set(allowed_ids)][:3]
+    if kept!=ids:
+        repairs.append('evidence_ids_trimmed')
+    obj['evidence_ids']=kept
+    obj['repairs']=repairs
     q=obj['follow_up_question']
     if not isinstance(q,str) or not (10<=len(q)<=180) or not q.strip().endswith('?'):
         raise InvalidModelOutput('invalid_followup_question')
@@ -278,6 +298,12 @@ def validate_model_response(raw, allowed_ids, evidence_texts=(), with_relevance=
     obj['question_frames']=_clean_frames(obj.get('question_frames'),student_question)
     obj['level_reason']=None if thinking else _clean_reason(obj.get('level_reason'),student_question)
     return obj
+
+
+def _retry_note(errors):
+    """The retry asks again with the rule that failed (our own code, never model text)."""
+    code=(errors[-1].split(': ',1)[-1] if errors else '')[:48]
+    return '\n이전 응답이 검증에 실패했습니다'+(f' (사유 코드: {code})' if code else '')+'. 사유를 고쳐 정확한 JSON 하나만 반환하세요.'
 
 
 def _ids_for(evidence):
@@ -473,7 +499,7 @@ def run_coaching(out, question, policy, teacher_approved, signing_secret, authen
     errors=[]
     for attempt in range(RETRY_LIMIT+1):
         try:
-            response=gateway.generate(system,model_user if attempt==0 else model_user+'\n이전 응답이 스키마/정책 검증에 실패했습니다. 정확한 JSON 하나만 반환하세요.')
+            response=gateway.generate(system,model_user if attempt==0 else model_user+_retry_note(errors))
             obj=validate_model_response(response.text,allowed,[v['text'] for v in id_map.values()]+basis_texts,
                 with_relevance=bool(objective),student_question=question,thinking=thinking)
             thread=reflection=support=None
@@ -482,10 +508,22 @@ def run_coaching(out, question, policy, teacher_approved, signing_secret, authen
             if thinking:
                 try:
                     tk.check_follow_up(obj['follow_up_question'],question,history,lesson_model)
-                    thread=tk.check_thread(obj['thread'],model=lesson_model,slice_=slice_,explored=explored)
-                    reflection=tk.check_reflection(obj['reflection'],question,lesson_model,student_texts,tk.coach_questions(history))
                 except tk.ThreadError as ex:
                     raise InvalidModelOutput(str(ex)) from None
+                # The follow-up above is the part that must hold. The thinking state and the reflection
+                # sentence are helpful extras: when they are off form they are repaired or left out,
+                # so the student still gets the model's question instead of the fixed fallback.
+                try:
+                    thread=tk.check_thread(obj.get('thread'),model=lesson_model,slice_=slice_,explored=explored)
+                except tk.ThreadError as ex:
+                    if str(ex)=='guardrail_repeats_seed':
+                        raise InvalidModelOutput(str(ex)) from None
+                    thread=tk.default_thread(_predicted_stage(stages))
+                    soft.append('thread_defaulted:'+str(ex))
+                reflection,reflection_flag=tk.settle_reflection(obj.get('reflection'),question,lesson_model,student_texts,
+                    tk.coach_questions(history))
+                if reflection_flag:
+                    soft.append(reflection_flag)
                 # Soft rules: the same question reworded, the same kind of thinking again, leaving the
                 # first question behind, a missed closing reframe. One retry, then accepted and logged.
                 if tk.similar_to_previous(obj['follow_up_question'],history):
@@ -497,8 +535,9 @@ def run_coaching(out, question, policy, teacher_approved, signing_secret, authen
                     soft.append('guardrail_off_origin')
                 if reframe_due and not thread['reframe'] and thread['stage']!='final':
                     soft.append('guardrail_reframe_missing')
-                if soft and attempt<RETRY_LIMIT:
-                    raise InvalidModelOutput(soft[0])
+                retry_for=[f for f in soft if f.startswith('guardrail_')]
+                if retry_for and attempt<RETRY_LIMIT:
+                    raise InvalidModelOutput(retry_for[0])
                 support,support_dropped=tk.check_support(obj.get('support'),allowed=support_types,allowed_ids=allowed,
                     evidence_texts=[v['text'] for v in id_map.values()]+basis_texts,thread=thread,history=history,streak=streak,
                     model=lesson_model,said=[*student_texts,question])
@@ -565,6 +604,8 @@ def run_coaching(out, question, policy, teacher_approved, signing_secret, authen
                     answer['question_frames']=frames
                 if conversation:
                     answer['conversation_turn']=conversation.get('turn')
+            if obj.get('repairs'):
+                answer['repairs']=obj['repairs']  # form slips repaired or dropped; operators only
             if errors:
                 # A rejected first attempt is still worth seeing after an accepted retry.
                 answer['model_errors']=errors[-3:]

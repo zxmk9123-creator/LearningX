@@ -8,7 +8,7 @@ version that keys the decision ledger.
 import re
 import unicodedata
 
-GUARDRAIL_VERSION = 'guardrails-v1'
+GUARDRAIL_VERSION = 'guardrails-v2'
 
 _HANGUL = re.compile(r'[가-힣]')
 _LETTER = re.compile(r'[^\W\d_]')
