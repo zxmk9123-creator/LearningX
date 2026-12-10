@@ -190,6 +190,61 @@ def general_probe(history, text):
     return GENERAL_PROBES[-1]
 
 
+# ---------- a question made from the student's own words (when the model's answer cannot be used) ----------
+
+# Words that are predicates or fillers, not something to ask about.
+_PREDICATE_END = re.compile(r'(?:요|다|까|면|서|고|지|네|죠|데|며|나|게|듯|도록|으면|는데|니까|적인|스러운|하는|있는|없는|같은|되는|되어|해서|하면)$')
+_PARTICLE_END = re.compile(r'(?:으로|에서|에게|하고|은|는|이|가|을|를|의|에|도|과|와|로)$')
+
+# Each ends in one question mark, tells nothing of the lesson and names no relation. After a quoted word
+# only particles that do not depend on the last sound (에, 라는) are used.
+FOCUS_PROBES = (
+    '\u2018{w}\u2019에 대해 지금 어떻게 생각하는지, 그 생각의 이유와 함께 말해 줄래요?',
+    '\u2018{w}\u2019 중에서 어느 부분이 가장 궁금하거나 헷갈리나요?',
+    '\u2018{w}\u2019와 관련해 직접 겪었거나 떠올릴 수 있는 장면이 있나요?',
+    '\u2018{w}\u2019라는 말을 쓸 때, 항상 그렇다고 할 수 있을까요, 아니면 달라지는 경우도 있을까요?',
+)
+
+
+def _focus_word(text, model):
+    """The one thing in the student's words to ask about: a lesson concept they named, else their
+    longest noun-like word. None when they wrote nothing to build on."""
+    if model:
+        found = lm.ground(model, text)
+        if found:
+            return min((c['term'] for c in found), key=lambda t: (len(t) > 14, -len(t)))[:20]
+    best = ''
+    for word in _TOKEN.findall(str(text or '')):
+        if word in _STOP or word[:2] in _FUNCTION_ROOTS or _PREDICATE_END.search(word):
+            continue
+        stem = _PARTICLE_END.sub('', word) if len(word) >= 3 else word
+        if stem in _STOP or stem[:2] in _FUNCTION_ROOTS or word.rstrip('로') in _STOP:
+            continue
+        if len(stem) >= 2 and len(stem) > len(best):
+            best = stem
+    return best[:14] or None
+
+
+def contextual_probe(history, text, model=None, evidence_texts=()):
+    """A follow-up built from what the student just wrote, for when no model answer can be used.
+
+    It passes the same safety rules as a model's question (copying, echo, relation told) and is never one
+    already asked. None when the student gave nothing to build on; the caller then uses a general probe."""
+    word = _focus_word(text, model)
+    if not word:
+        return None
+    asked = {_squash(q) for q in coach_questions(history)}
+    said = [*all_student_texts(history), str(text or '')]
+    for template in FOCUS_PROBES:
+        question = template.format(w=word)
+        if _squash(question) in asked or similar_to_previous(question, history):
+            continue
+        if followup_violation(question, text) or copied_span(question, evidence_texts) or lm.reveal(question, model, said):
+            continue
+        return question
+    return None
+
+
 # ---------- checks on the model's answer ----------
 
 _PRAISE = re.compile(r'좋은\s*(?:질문|생각|시도|출발)|훌륭|멋진|멋져|대단|잘\s*했|잘했|완벽|정말\s*좋')

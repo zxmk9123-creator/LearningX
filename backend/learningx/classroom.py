@@ -488,9 +488,17 @@ def _with_turn(db, s: ClassSession, coaching: dict, previous: dict | None) -> di
              "seed": seed if isinstance(seed, str) else None, "stuck": bool(coaching.get("stuck_support")),
              # How this turn's answer came about: model / model_retry / fallback / ledger, and why it fell back.
              "path": "ledger" if coaching.get("decision_source") == "ledger" else coaching.get("path"),
-             "ground": coaching.get("grounding_state"), "fail": coaching.get("fail")}
+             "ground": coaching.get("grounding_state"), "fail": coaching.get("fail"),
+             "ctx": bool(coaching.get("contextual"))}
     # Every rule that turned an attempt away this turn, also when the retry passed (a replayed decision
     # carries the original turn's codes, so it is not counted again).
+    # Form slips that were repaired, and the names of keys the model left out or added (never values).
+    if isinstance(coaching.get("repairs"), list):
+        entry["rp"] = [r for r in coaching["repairs"] if isinstance(r, str)][:8]
+    keys = coaching.get("schema_keys")
+    if isinstance(keys, dict):
+        entry["sk"] = [f"{kind}:{name}" for kind in ("missing", "extra") for name in (keys.get(kind) or [])
+                       if isinstance(name, str)][:8]
     rejected = coaching.get("rejected")
     if entry["path"] != "ledger" and isinstance(rejected, list):
         entry["rej"] = [r for r in rejected if isinstance(r, str)][:4]
@@ -1475,8 +1483,8 @@ def coaching_paths(session_id: str, response: Response = None,
     response.headers["Cache-Control"] = "no-store"
     paths, ground, fails = {}, {}, {}
     signals = {}
-    rule_hits = {}
-    turns = model_turns = recovered = 0
+    rule_hits, repairs, schema_keys = {}, {}, {}
+    turns = model_turns = recovered = contextual = 0
     for (raw,) in db.query(SessionQuestion.latest_coaching_json).filter_by(session_id=s.id).limit(2000):
         try:
             log = _turn_log(json.loads(raw or "{}"))
@@ -1497,6 +1505,12 @@ def coaching_paths(session_id: str, response: Response = None,
                     rule_hits[rule] = rule_hits.get(rule, 0) + 1
                 if rules and path != "fallback":
                     recovered += 1
+                if entry.get("ctx"):
+                    contextual += 1
+                for name in entry.get("rp") or []:
+                    repairs[name] = repairs.get(name, 0) + 1
+                for name in entry.get("sk") or []:
+                    schema_keys[name] = schema_keys.get(name, 0) + 1
             # How the dialogue itself went: returns to the first question, misconceptions, support, closing.
             for key in ("drift", "reframe"):
                 if entry.get(key):
@@ -1517,7 +1531,10 @@ def coaching_paths(session_id: str, response: Response = None,
              for rule, count in sorted(rule_hits.items(), key=lambda kv: (-kv[1], kv[0]))}
     return {"turns": turns, "paths": paths, "ground": ground, "fallback_reasons": fails, "signals": signals,
             "model_turns": model_turns, "fallback_rate": round(fallbacks / model_turns, 3) if model_turns else None,
-            "retry_recovered": recovered, "rules": rules}
+            "retry_recovered": recovered, "contextual_fallbacks": contextual, "rules": rules,
+            # What the model got wrong in form but the turn still went through: the repairs made and the
+            # names of the keys it left out or added.
+            "repairs": repairs, "schema_keys": schema_keys}
 
 
 @router.post("/sessions/{session_id}/presence/leave", status_code=204)
