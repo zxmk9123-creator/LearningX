@@ -620,3 +620,17 @@ body.tab-ask:has(#screen-coach:not([hidden]):not(.is-chat-locked)){padding-botto
 .support-kind{font-size:12px;font-weight:700;color:var(--primary)}
 .lm-research{margin:8px 0;padding:8px 0}
 .lm-basis{display:block;margin-top:2px}
+/* Plant guide tips: hover or focus a step name to see what it means and how to word a question. */
+.plant-panel .tip-hint{font-size:12px;color:var(--text-muted)}
+.plant-mark{cursor:help;outline:none}
+.plant-mark:hover text,.plant-mark:focus-visible text{fill:var(--primary-hover);text-decoration:underline dotted}
+.plant-mark:focus-visible .hit{stroke:var(--primary);stroke-width:1.5}
+.plant-tip{position:fixed;z-index:50;width:min(300px,calc(100vw - 16px));box-sizing:border-box;background:var(--surface);border:1px solid var(--border-strong);border-radius:var(--radius-xl);box-shadow:var(--shadow-md);padding:12px 14px;font-size:13px;line-height:1.5;color:var(--ink);pointer-events:none}
+.plant-tip[hidden]{display:none}
+.plant-tip strong{display:block;font-size:13px;color:var(--primary-strong);margin-bottom:6px}
+.plant-tip{word-break:keep-all}
+.plant-tip p{margin:0}
+.plant-tip .k{font-size:11px;color:var(--text-muted);margin:6px 0 2px}
+.plant-tip ul{margin:0;padding-left:18px}
+.plant-tip .form{background:var(--primary-soft);border-radius:var(--radius-md);padding:6px 10px}
+.plant-tip .note{font-size:12px;color:var(--text-sub);margin-top:8px}

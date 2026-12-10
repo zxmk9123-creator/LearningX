@@ -85,7 +85,36 @@
   const THINK_TEXT = { reason: '이유 탐색', hypothesis: '가설 형성', counterexample: '반례 검토',
     application: '사례 적용', final: '최종 질문' };
   const THINK_PLANT = { reason: 'shallow', hypothesis: 'mid', counterexample: 'mid', application: 'deep', final: 'deep' };
-  const THINK_MARKS = [[300, '이유'], [200, '가설·반례'], [95, '적용·질문']];
+  // Guidance on how to think and word a question at each step. Written once here, never from the model and
+  // never about the lesson's content: it explains the step and the shape of a question, not an answer.
+  const THINK_TIPS = {
+    '이유': { title: '이유 · 왜 궁금한지 말해 보기',
+      look: ['내가 정말 알고 싶은 것이 무엇인지', '어떤 장면이나 내용에서 궁금해졌는지'],
+      form: ['___는 왜 ___일까요?', '___는 어떤 배경에서 나왔을까요?'],
+      note: '순서대로 가지 않아도 괜찮아요.' },
+    '가설·반례': { title: '가설·반례 · 내 생각을 세우고 시험해 보기',
+      look: ['“~이면 ~이다”처럼 내 생각을 한 문장으로 말했는지', '그 생각이 맞지 않는 경우나 필요한 조건을 찾아봤는지'],
+      form: ['나는 ___라고 생각해요. ___인 경우에도 그럴까요?', '___가 성립하려면 어떤 조건이 필요할까요?'],
+      note: '순서대로 가지 않아도 괜찮아요.' },
+    '적용·질문': { title: '적용·질문 · 사례에 대어 보고 내 질문 완성하기',
+      look: ['구체적인 사례에 대어 봤는지', '교수님께 정말 묻고 싶은 것을 한 문장으로 썼는지'],
+      form: ['___ 사례에서 ___와 ___ 중 무엇이 더 큰 영향을 줄까요?', '어떤 기준으로 ___를 판단할 수 있을까요?'],
+      note: '순서대로 가지 않아도 괜찮아요.' },
+  };
+  const LEVEL_TIPS = {
+    '얕은': { title: '얕은 질문 · 뜻과 사실 확인하기',
+      look: ['용어의 뜻이나 사실을 확인하는 질문이에요', '시작하기 좋아요. 한 걸음 더 나아갈 수도 있어요'],
+      form: ['___이란 무엇인가요?', '___는 언제, 어디서 일어났나요?'] },
+    '중간': { title: '중간 질문 · 이유·비교·관계 묻기',
+      look: ['왜, 어떻게, 무엇이 다른지를 묻는 질문이에요', '두 개념의 관계나 원인을 직접 묻고 있는지'],
+      form: ['___는 왜 ___에 영향을 줄까요?', '___와 ___는 어떤 점이 다를까요?'] },
+    '깊은': { title: '깊은 질문 · 판단하고 설계하기',
+      look: ['기준을 세워 판단하거나 선택지를 견주는 질문이에요', '새로운 대안이나 설계를 묻고 있는지'],
+      form: ['어떤 기준으로 ___를 평가할 수 있을까요?', '___를 개선하려면 무엇을 바꿔야 할까요?'] },
+  };
+  const THINK_MARKS = [[300, '이유', THINK_TIPS['이유']], [200, '가설·반례', THINK_TIPS['가설·반례']],
+    [95, '적용·질문', THINK_TIPS['적용·질문']]];
+  const LEVEL_MARKS = [[300, '얕은', LEVEL_TIPS['얕은']], [200, '중간', LEVEL_TIPS['중간']], [95, '깊은', LEVEL_TIPS['깊은']]];
 
   /* ---------- helpers ---------- */
   function setError(node, msg) {
@@ -218,7 +247,7 @@
     $('badge-plant').replaceChildren(plant(stage));
     $('badge-level').textContent = STAGE_TEXT[stage];
     $('panel-plant').replaceChildren(plant(stage, { panel: true, label: `내 질문의 키: ${STAGE_TEXT[stage]}`,
-      marks: st.levelsVisible ? undefined : THINK_MARKS }));
+      marks: st.levelsVisible ? LEVEL_MARKS : THINK_MARKS }));
     $('panel-cap').textContent = stage === 'deep' ? '구름 위까지 자랐어요! 교수자에게 보내 보세요.'
       : stage === 'seed' ? '질문을 쓰면 콩나무가 자라요. 구름 위까지 키워 보세요.'
         : `지금은 ${STAGE_TEXT[stage]}이에요. 한 마디 더 키워 볼까요?`;

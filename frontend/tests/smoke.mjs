@@ -879,6 +879,14 @@ console.log('OK: API origin confinement protects invite codes and tokens');
  assert.ok(quStudent.includes('res.level ? el(') && quStudent.includes('q.level ? el('), 'no level badge when levels are hidden');
  const quPlant = fs.readFileSync(path.join(root,'assets/qu-plant.js'),'utf8');
  assert.ok(quPlant.includes('opt.marks ||'), 'plant marks can show thinking stages');
+{ const stu = fs.readFileSync(path.join(root,'assets/qu-student.js'),'utf8');
+  assert.ok(quPlant.includes("role: 'tooltip'")||quPlant.includes("setAttribute('role', 'tooltip')"), 'guide tip is a tooltip');
+  assert.ok(quPlant.includes("'focus'")&&quPlant.includes("'pointerenter'")&&quPlant.includes("'Escape'"), 'guide tips open on hover and focus and close on Escape');
+  assert.ok(!quPlant.includes('innerHTML'), 'guide tip text is never parsed as markup');
+  for (const m of ['이유','가설·반례','적용·질문','얕은','중간','깊은']) assert.ok(stu.includes(`'${m}': {`), `${m} has a guide tip`);
+  assert.ok(stu.includes('LEVEL_MARKS')&&stu.includes('THINK_MARKS'), 'both mark sets carry tips');
+  assert.ok(student.includes('id="panel-tiphint"'), 'the panel says the marks can be hovered');
+  console.log('OK: plant marks show a guide tip on hover or focus, in thinking and level modes'); }
  const lessonPanel = fs.readFileSync(path.join(root,'assets/qu-lesson-model.js'),'utf8');
  const teacherHtml = fs.readFileSync(path.join(root,'teacher.html'),'utf8');
  assert.ok(teacherHtml.includes('id="lesson-model-panel"') && teacherHtml.includes('assets/qu-lesson-model.js'), 'review panel on the objective step');
