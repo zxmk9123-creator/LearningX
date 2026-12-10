@@ -1211,3 +1211,28 @@ class ExternalEndpointTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HybridDefineTests(unittest.TestCase):
+    def _check(self, text, question='공포 소구가 뭐예요?', ids=()):
+        import runtime.thinking as tk
+        return tk.check_support({'type': 'define', 'text': text, 'evidence_ids': list(ids)},
+                                allowed=['hint', 'compare', 'example', 'define'], allowed_ids=['p1:b1'],
+                                evidence_texts=[], thread={}, history={}, streak=0, model=None, said=[question])
+
+    def test_short_definition_of_the_students_term_passes(self):
+        support, dropped = self._check('공포 소구는 위험이나 불안을 보여 주어 행동을 이끄는 광고 방식을 말해요.')
+        self.assertIsNone(dropped)
+        self.assertEqual(support['type'], 'define')
+
+    def test_reasons_and_effects_are_not_definitions(self):
+        for text in ('공포 소구는 불안을 자극하기 때문에 효과가 커요.',
+                     '공포 소구는 구매 의도에 영향을 주는 방식이에요.'):
+            self.assertEqual(self._check(text)[1], 'support_define_reasoning')
+
+    def test_definition_must_be_about_what_the_student_said(self):
+        self.assertEqual(self._check('유머 소구는 웃음을 이용해 호감을 얻는 방식이에요.')[1], 'support_define_off_term')
+
+    def test_shape_limits(self):
+        self.assertEqual(self._check('공포 소구는 불안을 보여 주는 방식이에요. 광고에서 자주 써요.')[1], 'support_define_shape')
+        self.assertEqual(self._check('공포 소구는 ' + '아주 ' * 40 + '방식이에요.')[1], 'support_define_shape')

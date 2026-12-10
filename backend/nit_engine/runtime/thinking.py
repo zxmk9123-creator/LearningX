@@ -28,7 +28,8 @@ PROGRESS_KEYS = ('accuracy', 'relevance', 'logic', 'depth')   # Paul-Elder crite
 PROGRESS_VALUES = ('ok', 'partial', 'weak')
 CHANGES = ('first', 'improved', 'same', 'regressed')
 CONCERNS = ('misconception', 'drift')
-SUPPORT_TYPES = ('hint', 'compare', 'example', 'explain')
+SUPPORT_TYPES = ('hint', 'compare', 'example', 'explain', 'define')
+DEFINE_TEXT = 100      # a short definition of a term the student used, before the next question
 SUPPORT_TEXT = 140
 REFRAME_AFTER = 3      # coach questions already asked before the student is asked to rewrite the first question
 SIMILAR_AT = 0.8       # bigram overlap above which a follow-up is the same question reworded (soft signal)
@@ -443,7 +444,18 @@ def check_support(value, *, allowed, allowed_ids, evidence_texts, thread, histor
         return None, 'support_unapproved_evidence'
     if copied_span(text, evidence_texts):
         return None, 'support_copies_source'
-    if kind == 'explain':
+    if kind == 'define':
+        # Hybrid reply: the meaning of a term the student used, in one sentence, then the question.
+        # Never a reason, a conclusion or how two concepts relate.
+        if len(text) > DEFINE_TEXT or _BREAK.search(text):
+            return None, 'support_define_shape'
+        if _LEAK.search(text) or _REASONING.search(text):
+            return None, 'support_define_reasoning'
+        if not student_term_in(text, said[-1] if said else ''):
+            return None, 'support_define_off_term'
+        if model and lm.reveal(text, model, said):
+            return None, 'support_tells_lesson'
+    elif kind == 'explain':
         repeated = (thread or {}).get('concern') == 'misconception' and concern_streak(history) >= 1
         if not ids or not (repeated or streak >= 2):
             return None, 'support_explain_not_earned'
@@ -462,6 +474,28 @@ def check_support(value, *, allowed, allowed_ids, evidence_texts, thread, histor
         if model and lm.reveal(text, model, said):
             return None, 'support_tells_lesson'
     return {'type': kind, 'text': text, 'evidence_ids': ids[:3]}, None
+
+
+_REASONING = re.compile(r'때문|이므로|그래서|따라서|그러므로|결과적으로|원인은|이유는|영향을\s*(?:주|미치|받)')
+
+
+_DEFINED = re.compile(r'^(.{2,20}?)(?:이란|란|이라는\s*것은|라는\s*것은|은|는)\s')
+
+
+def student_term_in(text, student_text):
+    """Whether the text defines a term from what the student just wrote. When the sentence has a topic
+    ("X는 ..."), X itself must appear in the student's words; otherwise any of their words must appear."""
+    said = re.sub(r'\s+', '', str(student_text or ''))
+    subject = _DEFINED.match(' '.join(str(text or '').split()))
+    if subject:
+        term = re.sub(r'[\s\u2018\u2019\'"]+', '', subject.group(1))
+        return len(term) >= 2 and term in said
+    squashed = re.sub(r'\s+', '', str(text or ''))
+    for word in _TOKEN.findall(str(student_text or '')):
+        stem = _PARTICLE_END.sub('', word) if len(word) >= 3 else word
+        if len(stem) >= 2 and stem not in _STOP and stem in squashed:
+            return True
+    return False
 
 
 def student_thread(thread):
