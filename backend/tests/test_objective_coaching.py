@@ -90,16 +90,19 @@ class EngineObjectiveTests(unittest.TestCase):
         system, user = gateway.generate.call_args.args
         self.assertEqual(system, engine.SYSTEM)
         self.assertNotIn("learning_objective", json.loads(user))
-        self.assertEqual(coach(model(answer(goal_relevance="direct")))["mode"], "DETERMINISTIC_FALLBACK",
-                         "an extra key is still a schema violation without an objective")
+        extra = coach(model(answer(goal_relevance="direct")))
+        self.assertEqual(extra["mode"], "MODEL_VALIDATED")
+        self.assertNotIn("goal_relevance", extra, "an extra key is dropped, never passed on")
+        self.assertIn("extra_keys", extra["repairs"])
 
-    def test_missing_or_invalid_relevance_falls_back(self):
+    def test_missing_or_invalid_relevance_is_left_unassessed(self):
         for payload in (answer(), answer(goal_relevance="related")):
             with self.subTest(payload=payload):
                 result = coach(model(payload), OBJECTIVE)
-                self.assertEqual(result["mode"], "DETERMINISTIC_FALLBACK")
+                # The model's question is still good; only the relevance label is not judged.
+                self.assertEqual(result["mode"], "MODEL_VALIDATED")
                 self.assertIsNone(result["goal_relevance"], "relevance is not judged without a valid answer")
-                self.assertEqual(result["follow_up_question"], engine.OBJECTIVE_STEMS["directional"]["analyze"])
+                self.assertIn("goal_relevance_unassessed", result["repairs"])
 
     def test_fallback_question_follows_process_and_support(self):
         for support in ("minimal", "directional", "stepwise"):

@@ -257,6 +257,38 @@ def check_reflection(value, student_text, model=None, student_texts=(), coach_te
     return text
 
 
+def default_thread(stage):
+    """A neutral thinking state for when the model's own was unusable. It claims nothing about the student."""
+    return {'stage': stage if stage in STAGES else 'reason', 'claims': [],
+            'grounding': {'concepts': [], 'relations': []}, 'shift': '',
+            'probe': {'seed_id': None, 'grounded': False}, 'activities': [], 'concern': None,
+            'progress': None, 'reframe': False}
+
+
+def _first_sentence(text):
+    text = ' '.join(str(text or '').split())
+    parts = re.split(r'(?<=[.!。])\s+', text, maxsplit=1)
+    return parts[0].replace('?', '').strip()
+
+
+def settle_reflection(value, student_text, model=None, student_texts=(), coach_texts=()):
+    """(reflection or None, flag). A reflection off form is trimmed to its first sentence once; if it
+    still breaks a rule it is left out. The question is never lost for it, and nothing that failed a
+    rule (an answer hint, a lesson relation, praise, another language) ever reaches the student."""
+    try:
+        return check_reflection(value, student_text, model, student_texts, coach_texts), None
+    except ThreadError as first:
+        code = str(first)
+    if code in ('reflection_not_one_sentence', 'reflection_not_polite'):
+        trimmed = _first_sentence(value)
+        if trimmed and trimmed != ' '.join(str(value or '').split()):
+            try:
+                return check_reflection(trimmed, student_text, model, student_texts, coach_texts), 'reflection_trimmed'
+            except ThreadError as second:
+                code = str(second)
+    return None, 'reflection_dropped:' + code
+
+
 def check_follow_up(question, student_text, history, model=None):
     """Thinking-mode extras on top of the existing follow-up validation."""
     if _BREAK.search(question):
