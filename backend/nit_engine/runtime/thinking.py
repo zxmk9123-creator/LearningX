@@ -7,7 +7,7 @@ state is recomputed from the stored turns every time; nothing about a student is
 """
 import re
 
-from .guardrails import _squash, followup_violation
+from .guardrails import _squash, copied_span, followup_violation, grounded_in
 from . import lesson_model as lm
 
 STAGES = ('reason', 'hypothesis', 'counterexample', 'application', 'final')
@@ -239,7 +239,9 @@ def check_reflection(value, student_text, model=None, student_texts=(), coach_te
         raise ThreadError('reflection_ignores_student')
     # Naming a lesson concept for the student's own paraphrase is fine (spec Appendix A, turn 1);
     # stating how two concepts relate is telling the lesson.
-    # Words already on the table (the student's, and the coach's earlier questions) are not new.
+    # Words already on the table (the student's, and the coach's earlier questions) are not new: a student
+    # often paraphrases the very concept the coach named, and the reflection only echoes what the student
+    # said. The follow-up question and support messages do not get this allowance (see check_follow_up).
     if model and lm.reveal(text, model, [*student_texts, *coach_texts, student_text]):
         raise ThreadError('reflection_tells_lesson')
     return text
@@ -251,7 +253,7 @@ def check_follow_up(question, student_text, history, model=None):
         raise ThreadError('guardrail_multiple_sentences')
     if _squash(question) in {_squash(q) for q in coach_questions(history)}:
         raise ThreadError('guardrail_repeats_follow_up')
-    code = lm.reveal(question, model, [*all_student_texts(history), *coach_questions(history), student_text])
+    code = lm.reveal(question, model, [*all_student_texts(history), student_text])
     if code:
         raise ThreadError(code)
     return question
@@ -303,7 +305,7 @@ def clean_progress(value):
 _NORMAL = re.compile(r'\s+')
 
 
-def check_support(value, *, allowed, allowed_ids, evidence_texts, thread, history, streak, model, said):
+def check_support(value, *, allowed, allowed_ids, evidence_texts, thread, history, streak, model, said, evidence_by_id=None):
     """One short, validated support message, or (None, reason). A bad support never fails the turn.
 
     hint / compare / example give a direction, a thing to compare or a concrete case and must not tell the
@@ -328,15 +330,21 @@ def check_support(value, *, allowed, allowed_ids, evidence_texts, thread, histor
     ids = [i for i in dict.fromkeys(ids) if isinstance(i, str)]
     if not set(ids) <= set(allowed_ids):
         return None, 'support_unapproved_evidence'
-    normalized = _NORMAL.sub('', text).lower()
-    for source in evidence_texts:
-        st = _NORMAL.sub('', str(source)).lower()
-        if len(normalized) >= 28 and normalized in st:
-            return None, 'support_copies_source'
+    if copied_span(text, evidence_texts):
+        return None, 'support_copies_source'
     if kind == 'explain':
         repeated = (thread or {}).get('concern') == 'misconception' and concern_streak(history) >= 1
         if not ids or not (repeated or streak >= 2):
             return None, 'support_explain_not_earned'
+        if evidence_by_id is not None:
+            # Citing an ID is not enough: the sentence must be made of the cited blocks' wording, and any
+            # relation it states must be one those blocks (or the teacher) actually give.
+            cited = [evidence_by_id[i] for i in ids if i in evidence_by_id]
+            if not grounded_in(text, cited):
+                return None, 'support_explain_ungrounded'
+            for relation in lm.revealed_relations(text, model, said):
+                if relation.get('status') == 'inferred' or not set(relation.get('evidence_ids') or ()) & set(ids):
+                    return None, 'support_explain_unsupported_relation'
     else:
         if _LEAK.search(text):
             return None, 'support_answer_leak'

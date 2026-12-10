@@ -8,7 +8,7 @@ version that keys the decision ledger.
 import re
 import unicodedata
 
-GUARDRAIL_VERSION = 'guardrails-v1'
+GUARDRAIL_VERSION = 'guardrails-v2'
 
 _HANGUL = re.compile(r'[가-힣]')
 _LETTER = re.compile(r'[^\W\d_]')
@@ -19,6 +19,41 @@ _COMMAND = re.compile(r'(?:하세요|하십시오|해라|하라)\s*\?$')
 
 def _squash(text):
     return re.sub(r'[\W_]+', '', unicodedata.normalize('NFKC', str(text or ''))).lower()
+
+
+COPY_SPAN = 28  # a run of this many characters taken word for word from a lesson block counts as copying
+
+
+def copied_span(text, sources, span=COPY_SPAN):
+    """True when any `span`-character run of `text` appears word for word in one of the lesson `sources`.
+
+    Spacing, punctuation and case are ignored. This catches a copied piece even when the coach wraps it in
+    its own words, which a whole-sentence comparison does not.
+    """
+    t = _squash(text)
+    if len(t) < span:
+        return False
+    windows = {t[i:i + span] for i in range(len(t) - span + 1)}
+    for source in sources:
+        s = _squash(source)
+        if len(s) >= span and any(w in s for w in windows):
+            return True
+    return False
+
+
+def grounded_in(text, sources, gram=2, floor=0.2):
+    """True when enough of `text` is made of wording found in the cited lesson `sources`.
+
+    Compares 2-character pieces, so a paraphrase that keeps the lesson's terms passes and a sentence made
+    of outside content does not. A lexical floor, not a judge of meaning: a wrong claim that reuses the
+    lesson's terms still passes this check (relation claims are checked separately).
+    """
+    t = _squash(text)
+    grams = {t[i:i + gram] for i in range(len(t) - gram + 1)}
+    if not grams:
+        return False
+    cited = ''.join(_squash(s) for s in sources)
+    return sum(1 for g in grams if g in cited) / len(grams) >= floor
 
 
 def followup_violation(follow_up, student_question):
