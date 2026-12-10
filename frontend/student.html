@@ -44,6 +44,12 @@
   <button class="stu-tab" type="button" role="tab" id="tab-ask" data-tab="ask" aria-selected="false" aria-controls="student-browse" tabindex="-1">교안 열람 · 질문</button>
 </nav>
 
+<!-- 오늘의 학습목표: 상단 탭 바로 아래, 교안 위. 교수자가 정한 목표가 있을 때만 보여요 -->
+<aside class="objective-box" id="objective-box" aria-labelledby="objective-box-label" hidden>
+  <span class="objective-box-label" id="objective-box-label">오늘의 학습목표</span>
+  <p class="objective-box-text" id="objective-box-text"></p>
+</aside>
+
 <!-- 질문 코치 -->
 <section class="card live-slide" id="student-slide" role="tabpanel" aria-labelledby="tab-live" hidden>
   <div class="row between"><strong>교수자 공유 교안</strong><span class="row live-head-actions"><span data-live-page></span></span></div>
