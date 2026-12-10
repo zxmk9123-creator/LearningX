@@ -12,13 +12,14 @@ from dataclasses import dataclass
 
 
 class GatewayFailure(Exception):
-    pass
+    status = None   # the provider's HTTP status when there was one
 
 
 class GatewayTimeout(GatewayFailure):
-    """One call ran out of time. The gateway itself makes one more call within its time budget (the router
-    in front of it has by then put the slow provider on cooldown); a timeout that reaches the caller means
-    the whole budget is spent, and the caller must not call again."""
+    """One call ran out of time. An ordinary gateway makes one more call within its time budget; a patient one
+    (student coaching) calls again until an answer comes. The router in front has by then put the slow provider
+    on cooldown, so the next call goes to another one. A timeout that reaches the caller means the whole wait
+    is spent, and the caller must not call again."""
     pass
 
 
@@ -37,13 +38,29 @@ def _seconds(name, default):
         return default
 
 
+# A patient caller (a student waiting for a coaching answer) keeps calling until an answer comes: a timeout
+# or a transient failure waits a little (1 s, doubling to 8 s) and calls again, and the router in front sends
+# the call to another provider. Only a failure that can never succeed by waiting ends it: the request itself is
+# wrong or the key is not accepted. NIT_LLM_COACH_CEILING bounds the whole wait in seconds (default 300; 0 = none)
+# so that a router that is down for good cannot hold a server thread forever.
+PERMANENT_STATUS = frozenset((400, 401, 403, 404, 405, 413, 422))
+BACKOFF_FIRST_S = 1
+BACKOFF_CAP_S = 8
+COACH_CEILING_S = 300
+
+
+def permanent(exc):
+    return not isinstance(exc, GatewayTimeout) and exc.status in PERMANENT_STATUS
+
+
 @dataclass(frozen=True)
 class ModelResult:
     text: str
     provider: str
     model: str = 'unknown'
-    elapsed_ms: int = 0           # time this generate() took, both calls when it timed out once
-    timeout_retried: bool = False
+    elapsed_ms: int = 0           # time this generate() took, every call included
+    timeout_retried: bool = False  # True when it needed more than one call
+    attempts: int = 1             # model calls this generate() made
 
 
 class OpenAICompatibleGateway:
@@ -52,7 +69,7 @@ class OpenAICompatibleGateway:
     URL/model/key are explicit server configuration, not defaults inferred from a brand.
     """
     def __init__(self, base_url=None, api_key=None, model=None, timeout=None, opener=None,
-                 max_tokens=650, json_mode=True, seed=None, budget=None):
+                 max_tokens=650, json_mode=True, seed=None, budget=None, patient=False):
         self.base_url = base_url or os.environ.get('NIT_LLM_BASE_URL')
         self.api_key = api_key or os.environ.get('NIT_LLM_API_KEY')
         self.model = model or os.environ.get('NIT_LLM_MODEL')
@@ -60,6 +77,8 @@ class OpenAICompatibleGateway:
         # call after a timeout included (0 = never call again after a timeout). Env: NIT_LLM_TIMEOUT, NIT_LLM_BUDGET.
         self.timeout = _seconds('NIT_LLM_TIMEOUT', FIRST_TIMEOUT_S) if timeout is None else timeout
         self.budget = _seconds('NIT_LLM_BUDGET', TURN_BUDGET_S) if budget is None else budget
+        self.patient = bool(patient)
+        self.ceiling = _seconds('NIT_LLM_COACH_CEILING', COACH_CEILING_S)
         self.opener = opener or urllib.request.urlopen
         self.max_tokens = int(max_tokens)
         self.json_mode = bool(json_mode)
@@ -75,6 +94,8 @@ class OpenAICompatibleGateway:
 
     def generate(self, system, user):
         started = time.monotonic()
+        if self.patient:
+            return self._generate_until_answered(system, user, started)
         try:
             result = self._generate_once(system, user, self.timeout)
             retried = False
@@ -86,7 +107,24 @@ class OpenAICompatibleGateway:
             result = self._generate_once(system, user, min(left, RETRY_CAP_S))
             retried = True
         return ModelResult(result.text, result.provider, result.model,
-                           int((time.monotonic() - started) * 1000), retried)
+                           int((time.monotonic() - started) * 1000), retried, 2 if retried else 1)
+
+    def _generate_until_answered(self, system, user, started):
+        attempts, wait = 0, BACKOFF_FIRST_S
+        while True:
+            attempts += 1
+            left = None if self.ceiling == 0 else self.ceiling - (time.monotonic() - started)
+            try:
+                result = self._generate_once(system, user,
+                                             self.timeout if left is None else max(1, min(self.timeout, left)))
+                return ModelResult(result.text, result.provider, result.model,
+                                   int((time.monotonic() - started) * 1000), attempts > 1, attempts)
+            except GatewayFailure as exc:
+                left = None if self.ceiling == 0 else self.ceiling - (time.monotonic() - started)
+                if permanent(exc) or (left is not None and left <= wait + RETRY_FLOOR_S):
+                    raise
+            time.sleep(wait)
+            wait = min(wait * 2, BACKOFF_CAP_S)
 
     def _generate_once(self, system, user, timeout):
         # Judgments must be reproducible: greedy decoding and a fixed seed where supported.
@@ -101,7 +139,7 @@ class OpenAICompatibleGateway:
             return self._post(payload, timeout)
         except GatewayFailure as exc:
             # A provider that rejects the optional seed field gets one call without it.
-            if 'seed' in payload and str(exc) in ('Provider HTTP status: 400', 'Provider HTTP status: 422'):
+            if 'seed' in payload and exc.status in (400, 422):
                 payload.pop('seed')
                 return self._post(payload, timeout)
             raise
@@ -121,7 +159,9 @@ class OpenAICompatibleGateway:
             raise GatewayTimeout('Provider deadline exceeded') from exc
         except urllib.error.HTTPError as exc:
             # Never include response body, URL query, or Authorization header in errors.
-            raise GatewayFailure('Provider HTTP status: '+str(exc.code)) from exc
+            failure = GatewayFailure('Provider HTTP status: '+str(exc.code))
+            failure.status = exc.code
+            raise failure from exc
         except urllib.error.URLError as exc:
             if isinstance(exc.reason, (TimeoutError, socket.timeout)):
                 raise GatewayTimeout('Provider deadline exceeded') from exc

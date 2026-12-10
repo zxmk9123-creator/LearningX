@@ -138,7 +138,8 @@ def coach_question(out:Path, student:str, question:str, policy:str, teacher_appr
     signing=os.getenv("NIT_REVIEW_SIGNING_KEY","")
     if len(signing)<32:raise HTTPException(503,"Approval verification key not configured")
     try:
-        gateway=Gateway() if use_model else None
+        # A student is waiting: keep calling until an answer comes (bounded only by the safety ceiling).
+        gateway=Gateway(patient=True) if use_model else None
         options={}
         if objective is not None:options["objective"]=objective
         if history:options["history"]=history
