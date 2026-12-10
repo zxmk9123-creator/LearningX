@@ -563,10 +563,10 @@ class EndpointTests(unittest.TestCase):
         self.assertIn("missing:thread", paths["schema_keys"])
         self.assertEqual(paths["contextual_fallbacks"], 0)
 
-    def test_model_waiting_time_and_timeout_retries_are_counted_for_operators_only(self):
+    def test_model_waiting_time_and_retries_are_counted_for_operators_only(self):
         waited = SimpleNamespace(text=json.dumps({"follow_up_question": "자기 이해가 있을 때와 없을 때 자녀를 대하는 태도는 어떻게 다를까요?"},
                                                  ensure_ascii=False),
-                                 provider="mock", model="router-model-x", elapsed_ms=52_000, timeout_retried=True)
+                                 provider="mock", model="router-model-x", elapsed_ms=52_000, timeout_retried=True, attempts=3)
         g = gateway_of(waited)
 
         def coach(out, student, text, policy, approved, *, use_model=True, objective=None, history=None,
@@ -577,11 +577,11 @@ class EndpointTests(unittest.TestCase):
                                     json={"question": "부모가 되기 전에 나를 이해해야 하는 이유는 무엇일까?"},
                                     headers=self.h(self.student)).json()
         self.assertEqual(body["coaching"]["mode"], "MODEL_VALIDATED")
-        for hidden in ("model_observability", "elapsed_ms", "timeout_retry"):
+        for hidden in ("model_observability", "elapsed_ms", "calls"):
             self.assertNotIn(hidden, body["coaching"])
         paths = self.client.get(f"/v1/sessions/{self.sid}/coaching-paths", headers=self.h(self.faculty)).json()
         self.assertEqual(paths["latency_ms"], {"n": 1, "p50": 52_000, "p90": 52_000, "max": 52_000})
-        self.assertEqual(paths["timeout_retries"], 1)
+        self.assertEqual((paths["model_retries"], paths["extra_model_calls"]), (1, 2))
         self.assertEqual(paths["timeouts_lost"], 0)
         self.assertEqual(paths["served_models"], {"router-model-x": 1})
 

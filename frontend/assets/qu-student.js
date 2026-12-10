@@ -127,6 +127,10 @@
     window.scrollTo(0, 0);
   }
 
+  // How long a student waits for the coach. The server keeps calling the model until an answer comes (at most
+  // NIT_LLM_COACH_CEILING, 300 s by default); the page waits a little longer than that.
+  const ASK_WAIT_MS = 330000;
+
   /* ---------- 상단 탭: 교수자 공유 교안 / 교안 열람 · 질문 ---------- */
   const tabs = { current: 'live' };
   function showTabs() {
@@ -274,7 +278,7 @@
     $('thread').append(thinkingNode);
     scrollThread();
     // Never leave it spinning: a check that never resolves on screen ends the wait after 90 s.
-    thinkingGuard = setTimeout(() => hideThinking(), 90000);
+    thinkingGuard = setTimeout(() => hideThinking(), ASK_WAIT_MS);
   }
   function hideThinking(draftId) {
     if (!thinkingNode) return;
@@ -763,9 +767,9 @@
         pendingAsk = {content: JSON.stringify(body), requestId: crypto.randomUUID()};
       }
       const res = st.current
-        ? await api(`/v1/session-questions/${st.current.id}/revisions`, { method: 'POST', body: { text }, timeout: 90000 })
+        ? await api(`/v1/session-questions/${st.current.id}/revisions`, { method: 'POST', body: { text }, timeout: ASK_WAIT_MS })
         : await api(`/v1/sessions/${st.session.id}/questions`, { method: 'POST',
-          body: {...body, request_id: pendingAsk.requestId}, timeout: 90000 });
+          body: {...body, request_id: pendingAsk.requestId}, timeout: ASK_WAIT_MS });
       if (token !== access) { hideThinking(); return; }
       pendingAsk = null;
       if (!st.current) st.current = { id: res.id, original: text };

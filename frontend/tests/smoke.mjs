@@ -695,7 +695,7 @@ console.log('OK: API origin confinement protects invite codes and tokens');
   $, drafts, token: 'test', st: {session: {id: 'class'}}, questionAnchor: null,
   liveView: null, pendingAsk: null, draftRead: 0, batchSupported: true, selected: new Map(),
   crypto: {randomUUID: () => String(requests.length)}, updateComposer(){}, paintDrafts(){},
-  meMsg(){}, scrollThread(){}, renderCoaching(){}, scheduleDraftPoll(){}, coachMsg(){}, hideThinking(){}, showThinking(){}, thinkingNode: null,
+  ASK_WAIT_MS: 330000, meMsg(){}, scrollThread(){}, renderCoaching(){}, scheduleDraftPoll(){}, coachMsg(){}, hideThinking(){}, showThinking(){}, thinkingNode: null,
   showDraftOutcome(draft){ outcomes.push(draft); },
   el: () => ({remove(){}}),
   api: async (url, options) => {
@@ -822,7 +822,8 @@ console.log('OK: API origin confinement protects invite codes and tokens');
  assert.ok(quApi.includes('function thinking(') && quApi.includes("role: 'status', 'aria-live': 'polite'"), 'shared indicator with a polite status');
  assert.ok(quStudent.includes('showThinking();') && !quStudent.includes("class: 'typing'"), 'student chat uses the indicator');
  assert.ok(quStudent.includes('if (thinkingNode) thinkingNode.draftId = draft.id;') && quStudent.includes('hideThinking(draft.id);'), 'kept until the pending check shows its coaching');
- assert.ok(quStudent.includes('setTimeout(() => hideThinking(), 90000)'), 'never spins forever');
+ assert.ok(quStudent.includes('setTimeout(() => hideThinking(), ASK_WAIT_MS)') && quStudent.includes('const ASK_WAIT_MS = 330000;'), 'never spins forever, but waits as long as the server keeps trying');
+ assert.ok(!quStudent.includes('timeout: 90000') && quStudent.includes('timeout: ASK_WAIT_MS'), 'asking waits for the coach as long as the server does');
  assert.ok(quCss.includes('@keyframes qu-dot') && quCss.includes('.thinking-dots i{opacity:.7}.thinking-bar{display:none}'), 'animation with a reduced-motion fallback');
  console.log('OK: the chatbot shows an animated status while the AI answers');
 }
