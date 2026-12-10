@@ -29,6 +29,7 @@ CHANGES = ('first', 'improved', 'same', 'regressed')
 CONCERNS = ('misconception', 'drift')
 SUPPORT_TYPES = ('hint', 'compare', 'example', 'explain', 'define')
 DEFINE_TEXT = 100      # a short definition of a term the student used, before the next question
+DEFINE_SIMPLE_TEXT = 200   # a plain "what is X?" question: the meaning and the core idea, two sentences at most
 SUPPORT_TEXT = 140
 REFRAME_AFTER = 3      # coach questions already asked before the student is asked to rewrite the first question
 SIMILAR_AT = 0.8       # bigram overlap above which a follow-up is the same question reworded (soft signal)
@@ -378,12 +379,15 @@ def clean_progress(value):
 _NORMAL = re.compile(r'\s+')
 
 
-def check_support(value, *, allowed, allowed_ids, evidence_texts, thread, history, streak, said, evidence_by_id=None):
+def check_support(value, *, allowed, allowed_ids, evidence_texts, thread, history, streak, said, evidence_by_id=None,
+                  simple=False):
     """One short, validated support message, or (None, reason). A bad support never fails the turn.
 
     hint / compare / example give a direction, a thing to compare or a concrete case and must not tell the
     lesson. explain tells the lesson, only from cited signed evidence, only when the server allowed it and
-    the problem really repeats.
+    the problem really repeats. define gives the meaning of a term the student used; for a plain "what is X?"
+    question (simple=True) it may take a second sentence with the core idea (what kind of thing it is, what
+    marks it), still no reason, conclusion, relation or effect.
     """
     if value is None:
         return None, None
@@ -393,7 +397,8 @@ def check_support(value, *, allowed, allowed_ids, evidence_texts, thread, histor
     if kind not in SUPPORT_TYPES or kind not in allowed:
         return None, 'support_type_not_allowed'
     text = ' '.join(str(value.get('text') or '').split())
-    if not (10 <= len(text) <= SUPPORT_TEXT) or '?' in text or '\n' in text or '```' in text or 'http' in text:
+    limit = DEFINE_SIMPLE_TEXT if (simple and kind == 'define') else SUPPORT_TEXT
+    if not (10 <= len(text) <= limit) or '?' in text or '\n' in text or '```' in text or 'http' in text:
         return None, 'support_shape'
     if not _POLITE_END.search(text):
         return None, 'support_not_polite'
@@ -406,9 +411,10 @@ def check_support(value, *, allowed, allowed_ids, evidence_texts, thread, histor
     if copied_span(text, evidence_texts):
         return None, 'support_copies_source'
     if kind == 'define':
-        # Hybrid reply: the meaning of a term the student used, in one sentence, then the question.
+        # Hybrid reply: the meaning of a term the student used, in one sentence (two for a plain "what is X?"
+        # question: the meaning, then the core idea), then the question.
         # Never a reason, a conclusion or how two concepts relate.
-        if len(text) > DEFINE_TEXT or _BREAK.search(text):
+        if len(text) > (DEFINE_SIMPLE_TEXT if simple else DEFINE_TEXT) or len(_BREAK.findall(text)) > (1 if simple else 0):
             return None, 'support_define_shape'
         if _LEAK.search(text) or _REASONING.search(text):
             return None, 'support_define_reasoning'
@@ -428,6 +434,23 @@ def check_support(value, *, allowed, allowed_ids, evidence_texts, thread, histor
         if _LEAK.search(text):
             return None, 'support_answer_leak'
     return {'type': kind, 'text': text, 'evidence_ids': ids[:3]}, None
+
+
+# A plain "what is X?" question: short, asks only for the meaning, and does not ask why / how / which differs.
+_ASKS_MEANING = re.compile(r'(?:뭐(?:예요|에요|야|지|죠|임|냐|가요)?|뭔가요|뭘까요?|무엇|무슨\s*뜻|뜻이|뜻은|뜻을|의미(?:가|는|를)?|정의(?:가|는|를)?|개념(?:이|은|을)?\s*(?:뭐|무엇|알려))')
+_NOT_SIMPLE = re.compile(r'왜|어떻게|이유|원인|차이|비교|장단점|때문|언제|어디서|누가|어떤\s*경우|어느|관계|영향|효과|적용|예시|사례')
+
+
+def simple_definition_question(text):
+    """Whether the student only asks what a term means ("공포 소구가 뭐예요?"). Such a question gets the
+    meaning and the core idea before the follow-up question. Anything that also asks why, how, which
+    differs or for a case is a thinking question and is coached as usual."""
+    text = ' '.join(str(text or '').split())
+    if not 3 <= len(text) <= 40 or text.count('?') > 1 or _NOT_SIMPLE.search(text):
+        return False
+    # Without a term of the student's own there is nothing to define.
+    rest = re.sub(r'[\s?!.]+', '', _ASKS_MEANING.sub('', text))
+    return bool(_ASKS_MEANING.search(text)) and len(rest) >= 2
 
 
 _REASONING = re.compile(r'때문|이므로|그래서|따라서|그러므로|결과적으로|원인은|이유는|영향을\s*(?:주|미치|받)')

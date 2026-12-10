@@ -629,3 +629,53 @@ class HybridDefineTests(unittest.TestCase):
     def test_shape_limits(self):
         self.assertEqual(self._check('공포 소구는 불안을 보여 주는 방식이에요. 광고에서 자주 써요.')[1], 'support_define_shape')
         self.assertEqual(self._check('공포 소구는 ' + '아주 ' * 40 + '방식이에요.')[1], 'support_define_shape')
+
+
+class SimpleDefinitionTests(unittest.TestCase):
+    """A plain "what is X?" question gets the meaning and the core idea (two sentences), then the question."""
+    ASK = "자기 이해가 뭐예요?"
+    TWO = "자기 이해는 자신의 생각과 감정을 스스로 알아차리는 일을 말해요. 자신을 돌아보는 힘의 하나로 볼 수 있어요."
+
+    def _check(self, text, simple=True, question=ASK):
+        return tk.check_support({"type": "define", "text": text, "evidence_ids": []},
+                                allowed=["hint", "define"], allowed_ids=[], evidence_texts=[], thread={},
+                                history={}, streak=0, said=[question], simple=simple)
+
+    def test_detects_only_plain_meaning_questions(self):
+        for yes in ("공포 소구가 뭐예요?", "소구는 무엇인가요?", "공포 소구의 뜻이 뭐야?", "자기 이해의 의미가 뭘까요?"):
+            self.assertTrue(tk.simple_definition_question(yes), yes)
+        for no in ("공포 소구는 왜 효과가 있어요?", "공포 소구와 유머 소구의 차이가 뭐예요?", "뭐예요?",
+                   "부모가 되기 전에 나를 이해해야 하는 이유는 무엇일까?", "공포 소구는 어떻게 쓰나요?", "", None):
+            self.assertFalse(tk.simple_definition_question(no), no)
+
+    def test_two_sentences_pass_only_for_simple_questions(self):
+        support, dropped = self._check(self.TWO)
+        self.assertEqual((support["type"], dropped), ("define", None))
+        self.assertEqual(self._check(self.TWO, simple=False)[1], "support_define_shape")
+
+    def test_still_no_reasons_relations_or_a_third_sentence(self):
+        self.assertEqual(self._check("자기 이해는 나를 아는 일이에요. 그래서 양육 태도가 일관돼요.")[1], "support_define_reasoning")
+        self.assertEqual(self._check("자기 이해는 나를 아는 일이에요. 자신을 돌아보는 힘이에요. 누구나 길러 갈 수 있어요.")[1],
+                         "support_define_shape")
+        self.assertEqual(self._check("자기 이해는 나를 아는 일이에요. 결론은 정답이에요.")[1], "support_define_reasoning")
+        self.assertEqual(self._check("유머 소구는 웃음을 이용하는 방식이에요. 호감을 얻는 데 써요.")[1], "support_define_off_term")
+
+    def test_length_limit_is_200(self):
+        self.assertEqual(self._check("자기 이해는 " + "아주 " * 70 + "일이에요.")[1], "support_shape")      # over 200
+        self.assertIsNone(self._check("자기 이해는 " + "아주 " * 40 + "일이에요. 자신을 돌아보는 힘이에요.")[1])  # about 150
+
+    def test_the_model_is_told_and_asked_again_when_the_definition_is_missing(self):
+        good = answer(support={"type": "define", "text": self.TWO, "evidence_ids": []})
+        g = gateway_of(answer(), good)
+        result = run(g, self.ASK)
+        sent = json.loads(g.generate.call_args_list[0].args[1])
+        self.assertEqual(sent["define"], {"allowed": True, "simple": True, "max_chars": 200, "sentences": 2})
+        self.assertEqual(g.generate.call_count, 2)
+        self.assertEqual(result["support"]["type"], "define")
+        self.assertEqual(result["support"]["text"], self.TWO)
+
+    def test_a_thinking_question_is_not_treated_as_simple(self):
+        g = gateway_of(answer())
+        run(g, "자기 이해가 왜 양육 태도에 영향을 주는지 궁금해요")
+        self.assertEqual(json.loads(g.generate.call_args.args[1])["define"], {"allowed": True})
+        self.assertEqual(g.generate.call_count, 1)
