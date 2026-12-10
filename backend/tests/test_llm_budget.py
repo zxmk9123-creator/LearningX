@@ -13,6 +13,7 @@ from unittest.mock import Mock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "nit_engine"))
 from runtime.gateway import (FIRST_TIMEOUT_S, TURN_BUDGET_S, GatewayTimeout, GatewayFailure,  # noqa: E402
                              OpenAICompatibleGateway)
+import runtime.gateway as gw  # noqa: E402
 
 
 def ok(model="m"):
@@ -27,8 +28,12 @@ def slow():
     return socket.timeout("timed out")
 
 
+def http_error(code):
+    return urllib.error.HTTPError("https://example.test", code, "x", {}, None)
+
+
 def server_error():
-    return urllib.error.HTTPError("https://example.test", 503, "down", {}, None)
+    return http_error(503)
 
 
 def gateway(opener, **kw):
@@ -109,6 +114,87 @@ class TimeBudgetTests(unittest.TestCase):
         result = gateway(opener, seed=11).generate("s", "u")
         self.assertFalse(result.timeout_retried)
         self.assertNotIn("seed", json.loads(opener.call_args_list[1].args[0].data))
+
+
+class PatientTests(unittest.TestCase):
+    """Student coaching keeps calling until an answer comes."""
+
+    def setUp(self):
+        self.sleep = patch.object(gw.time, "sleep")
+        self.slept = self.sleep.start()
+        self.addCleanup(self.sleep.stop)
+
+    def test_it_calls_again_after_each_timeout_until_an_answer_comes(self):
+        opener = Mock(side_effect=[slow(), slow(), slow(), slow(), ok("finally")])
+        result = gateway(opener, patient=True).generate("s", "u")
+        self.assertEqual((result.model, result.attempts, result.timeout_retried), ("finally", 5, True))
+        self.assertEqual(opener.call_count, 5)
+
+    def test_transient_provider_errors_are_called_again_too(self):
+        opener = Mock(side_effect=[http_error(429), server_error(), urllib.error.URLError("reset"), ok()])
+        result = gateway(opener, patient=True).generate("s", "u")
+        self.assertEqual(result.attempts, 4)
+
+    def test_it_waits_a_little_between_calls_and_the_wait_is_capped(self):
+        opener = Mock(side_effect=[server_error()] * 6 + [ok()])
+        gateway(opener, patient=True).generate("s", "u")
+        self.assertEqual([c.args[0] for c in self.slept.call_args_list], [1, 2, 4, 8, 8, 8])
+
+    def test_an_answer_on_the_first_call_does_not_wait_or_repeat(self):
+        opener = Mock(return_value=ok())
+        result = gateway(opener, patient=True).generate("s", "u")
+        self.assertEqual((result.attempts, result.timeout_retried), (1, False))
+        self.slept.assert_not_called()
+
+    def test_a_request_that_can_never_succeed_ends_at_once(self):
+        for code in (400, 401, 403, 404, 422):
+            opener = Mock(side_effect=[http_error(code), ok()])
+            with self.subTest(code=code), self.assertRaises(GatewayFailure):
+                gateway(opener, patient=True, seed="off").generate("s", "u")
+            self.assertEqual(opener.call_count, 1)
+
+    def test_a_rejected_seed_is_still_retried_without_it(self):
+        opener = Mock(side_effect=[http_error(400), ok()])
+        result = gateway(opener, patient=True, seed=11).generate("s", "u")
+        self.assertNotIn("seed", json.loads(opener.call_args_list[1].args[0].data))
+        self.assertEqual(result.attempts, 1)      # the seed retry is inside one attempt
+
+    def test_the_ceiling_ends_the_wait_with_the_last_failure(self):
+        clock = [0.0]
+        with patch.object(gw.time, "monotonic", side_effect=lambda: clock[0]):
+            def slow_then_advance(*a, **k):
+                clock[0] += 45
+                raise slow()
+            opener = Mock(side_effect=slow_then_advance)
+            with patch.dict(os.environ, {"NIT_LLM_COACH_CEILING": "120"}):
+                g = gateway(opener, patient=True)
+            with self.assertRaises(GatewayTimeout):
+                g.generate("s", "u")
+        self.assertGreaterEqual(opener.call_count, 2)
+        self.assertLessEqual(clock[0], 120 + 45)  # never starts a call it cannot finish before the ceiling
+
+    def test_a_ceiling_of_zero_means_no_ceiling(self):
+        opener = Mock(side_effect=[slow()] * 40 + [ok()])
+        with patch.dict(os.environ, {"NIT_LLM_COACH_CEILING": "0"}):
+            g = gateway(opener, patient=True)
+        self.assertEqual(g.generate("s", "u").attempts, 41)
+
+    def test_the_default_ceiling_is_five_minutes(self):
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("NIT_LLM_COACH_CEILING", None)
+            self.assertEqual(gateway(Mock(), patient=True).ceiling, 300)
+
+    def test_other_callers_stay_impatient_but_coaching_asks_for_a_patient_gateway(self):
+        self.assertFalse(gateway(Mock()).patient)     # e.g. the 60 s suitability lease must not be outlived
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        os.environ.setdefault("DATABASE_URL", "sqlite://")
+        from learningx import engine_adapter as nit
+        made = Mock()
+        modules = (None, None, None, None, Mock(return_value={"ok": True}), made)
+        with patch.object(nit, "_modules", return_value=modules), \
+             patch.dict(os.environ, {"NIT_REVIEW_SIGNING_KEY": "k" * 40}):
+            nit.coach_question(Path("."), "s1", "질문", "PERMITTED", True, use_model=True)
+        made.assert_called_once_with(patient=True)
 
 
 if __name__ == "__main__":

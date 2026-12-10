@@ -503,8 +503,8 @@ def _with_turn(db, s: ClassSession, coaching: dict, previous: dict | None) -> di
     if entry["path"] != "ledger" and isinstance(seen, dict):
         if isinstance(seen.get("ms"), int) and seen["ms"] > 0:
             entry["ms"] = min(seen["ms"], 600_000)
-        if seen.get("timeout_retry") is True:
-            entry["tr"] = True
+        if isinstance(seen.get("calls"), int) and seen["calls"] > 1:
+            entry["calls"] = min(seen["calls"], 999)   # the model was called again after a timeout or a transient error
         if isinstance(seen.get("model"), str) and seen["model"] not in ("", "unknown"):
             entry["mdl"] = seen["model"][:40]
     if validated and thread:
@@ -1488,7 +1488,7 @@ def coaching_paths(session_id: str, response: Response = None,
     signals = {}
     rule_hits, repairs, schema_keys, served = {}, {}, {}, {}
     latencies = []
-    turns = model_turns = recovered = contextual = timeout_retries = timeouts_lost = 0
+    turns = model_turns = recovered = contextual = model_retries = extra_calls = timeouts_lost = 0
     for (raw,) in db.query(SessionQuestion.latest_coaching_json).filter_by(session_id=s.id).limit(2000):
         try:
             log = _turn_log(json.loads(raw or "{}"))
@@ -1513,8 +1513,9 @@ def coaching_paths(session_id: str, response: Response = None,
                     contextual += 1
                 if isinstance(entry.get("ms"), int):
                     latencies.append(entry["ms"])
-                if entry.get("tr"):
-                    timeout_retries += 1
+                if isinstance(entry.get("calls"), int):
+                    model_retries += 1
+                    extra_calls += entry["calls"] - 1
                 if isinstance(entry.get("mdl"), str):
                     served[entry["mdl"]] = served.get(entry["mdl"], 0) + 1
                 if path == "fallback" and entry.get("fail") == "model_timeout":
@@ -1547,9 +1548,10 @@ def coaching_paths(session_id: str, response: Response = None,
             # What the model got wrong in form but the turn still went through: the repairs made and the
             # names of the keys it left out or added.
             "repairs": repairs, "schema_keys": schema_keys,
-            # Model waiting time of the turns that reached it (ms), the turns that needed a second call after
-            # a timeout, the turns that still ended in the default question for lack of time, and who answered.
-            "latency_ms": _percentiles(latencies), "timeout_retries": timeout_retries,
+            # Model waiting time of the turns that reached it (ms), the turns that needed another call after a
+            # timeout or a transient error and how many extra calls that was, the turns that still ended in the
+            # default question because the wait ran out, and who answered.
+            "latency_ms": _percentiles(latencies), "model_retries": model_retries, "extra_model_calls": extra_calls,
             "timeouts_lost": timeouts_lost, "served_models": dict(sorted(served.items(), key=lambda kv: -kv[1])[:8])}
 
 
