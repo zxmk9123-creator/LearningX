@@ -12,7 +12,7 @@
 |---|---|
 | `nit_engine/runtime/lesson_model.py` (신규) | 지식 모델 생성(섹션 호출 + 병합 1회), 검증기(근거·공기·외부사실·질문형·해시 ID), 교수자 리뷰 적용, 버전, 탐구 지점 선택(§7.1), 관계 누설 검사 |
 | `nit_engine/runtime/thinking.py` (신규) | 턴 목록(처음+최근 7), 사고 단계, reflection 검증(학생 말 짚기·칭찬 금지·한 문장), 막힘 판정, 일반 되묻기, 성장 요약 |
-| `nit_engine/runtime/coaching.py` | `PROMPT_VERSION` v7 + `thinking-v7`, `SYSTEM_THINKING`, `run_coaching(..., thinking=True, lesson_model=...)`, thread/reflection 필수 키, 반복 질문·반복 seed 거부, 막힘 2회 이상일 때만 question_frames |
+| `nit_engine/runtime/coaching.py` | `PROMPT_VERSION` v7 + `thinking-v8`, `SYSTEM_THINKING`, `run_coaching(..., thinking=True, lesson_model=...)`, thread/reflection 필수 키, 반복 질문·반복 seed 거부, 막힘 2회 이상일 때만 question_frames |
 | `learningx/lesson_models.py` (신규) | 테이블 4개(lesson_models, lesson_model_reviews, lesson_model_current, lesson_model_counts), 백그라운드 생성, 교수자 API, 집계 환류 |
 | `learningx/classroom.py` | 대화 이력 UNION 1쿼리, 턴 로그를 `latest_coaching_json.turn_log`에 저장(추가 쿼리 0), 학생 화면에서 수준·이유·기본 틀 숨김, `NIT_STUDENT_LEVEL_VISIBLE=1`로 복원 |
 | `learningx/api.py` | 교안 승인 후 지식 모델 자동 생성 예약, 라우터 등록 |
@@ -41,6 +41,7 @@
 - 화면: 채팅에는 구체적 피드백(`reflection`) + 질문 + 필요할 때 지원 말풍선만 두고, 사고 단계와 변화(`improved/same/regressed`)는 콩나무 패널의 사고 흐름 영역으로 옮겼다. 역질문이 이어진 뒤에는 "처음 질문 다시 쓰기" 버튼이 나온다.
 - 막힌 한 단어 답: 사고 대화의 고쳐 쓰기에서 "모르겠어요" 같은 짧은 답은 더 이상 적합성 검사에서 차단되지 않고 코치에게 가서 지원을 받는다(`coaching_route(..., dialogue=True)`). 첫 질문은 그대로 내용이 있어야 한다.
 - 열어 둔 결정: `explain`(직접 설명)은 "정답·해설 금지" 원칙의 예외다. 서명 근거가 있고 막힘/오개념이 반복될 때만 짧게 허용하며, 쓰지 않으려면 `scaffold.allowed`에서 빼면 된다(`thinking.support_allowed`).
+- 하이브리드 응답(thinking-v8): 학생이 쓴 낱말의 뜻을 묻거나 모르는 것으로 보이면 `support.type=define`(개념 짚기)으로 그 낱말의 뜻만 한 문장(100자 이내)으로 짚고 역질문으로 이어 간다. 이유·결론·개념 관계·영향 서술, 학생이 쓰지 않은 낱말에 대한 정의, 교안 28자 베끼기는 버린다(`thinking.check_support`).
 
 ## 외부 지식 질문 (선택)
 교안만으로는 질문 수준에 맞는 되물음이 얕아지는 문제를 위해, **교안 분석 때 한 번** 교안 밖 분야 지식으로 탐구 지점을 더 만든다. 수업 중에는 검색도 추가 모델 호출도 없어 답이 느려지지 않는다.
