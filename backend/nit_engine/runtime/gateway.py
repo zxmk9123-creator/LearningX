@@ -5,6 +5,7 @@ Never put secrets in logs or return provider text without schema/policy checks.
 import json
 import os
 import socket
+import time
 import urllib.request
 import urllib.error
 from dataclasses import dataclass
@@ -15,8 +16,25 @@ class GatewayFailure(Exception):
 
 
 class GatewayTimeout(GatewayFailure):
-    """A timeout is not eligible for an automatic retry during student coaching."""
+    """One call ran out of time. The gateway itself makes one more call within its time budget (the router
+    in front of it has by then put the slow provider on cooldown); a timeout that reaches the caller means
+    the whole budget is spent, and the caller must not call again."""
     pass
+
+
+# A coaching turn waits for the model for at most this long in total: a first call, and after a timeout
+# one more within what is left. The student's page gives a question 90 s, so the whole turn fits in it.
+FIRST_TIMEOUT_S = 45
+TURN_BUDGET_S = 75
+RETRY_FLOOR_S = 8     # less than this is left: a second call cannot finish, so give up
+RETRY_CAP_S = 30
+
+
+def _seconds(name, default):
+    try:
+        return max(0, int(os.environ.get(name, default)))
+    except ValueError:
+        return default
 
 
 @dataclass(frozen=True)
@@ -24,6 +42,8 @@ class ModelResult:
     text: str
     provider: str
     model: str = 'unknown'
+    elapsed_ms: int = 0           # time this generate() took, both calls when it timed out once
+    timeout_retried: bool = False
 
 
 class OpenAICompatibleGateway:
@@ -31,12 +51,15 @@ class OpenAICompatibleGateway:
 
     URL/model/key are explicit server configuration, not defaults inferred from a brand.
     """
-    def __init__(self, base_url=None, api_key=None, model=None, timeout=25, opener=None,
-                 max_tokens=650, json_mode=True, seed=None):
+    def __init__(self, base_url=None, api_key=None, model=None, timeout=None, opener=None,
+                 max_tokens=650, json_mode=True, seed=None, budget=None):
         self.base_url = base_url or os.environ.get('NIT_LLM_BASE_URL')
         self.api_key = api_key or os.environ.get('NIT_LLM_API_KEY')
         self.model = model or os.environ.get('NIT_LLM_MODEL')
-        self.timeout = timeout
+        # timeout: how long the first call may take. budget: how long generate() may take in all, a second
+        # call after a timeout included (0 = never call again after a timeout). Env: NIT_LLM_TIMEOUT, NIT_LLM_BUDGET.
+        self.timeout = _seconds('NIT_LLM_TIMEOUT', FIRST_TIMEOUT_S) if timeout is None else timeout
+        self.budget = _seconds('NIT_LLM_BUDGET', TURN_BUDGET_S) if budget is None else budget
         self.opener = opener or urllib.request.urlopen
         self.max_tokens = int(max_tokens)
         self.json_mode = bool(json_mode)
@@ -51,6 +74,21 @@ class OpenAICompatibleGateway:
         self.url = self.base_url.rstrip('/') + '/chat/completions'
 
     def generate(self, system, user):
+        started = time.monotonic()
+        try:
+            result = self._generate_once(system, user, self.timeout)
+            retried = False
+        except GatewayTimeout:
+            left = self.budget - (time.monotonic() - started)
+            if left < RETRY_FLOOR_S:
+                raise
+            # The router has put the provider that timed out on cooldown, so this call goes to another one.
+            result = self._generate_once(system, user, min(left, RETRY_CAP_S))
+            retried = True
+        return ModelResult(result.text, result.provider, result.model,
+                           int((time.monotonic() - started) * 1000), retried)
+
+    def _generate_once(self, system, user, timeout):
         # Judgments must be reproducible: greedy decoding and a fixed seed where supported.
         payload = {'model': self.model, 'messages': [
             {'role':'system','content':system}, {'role':'user','content':user}],
@@ -60,20 +98,20 @@ class OpenAICompatibleGateway:
         if self.json_mode:
             payload['response_format'] = {'type': 'json_object'}
         try:
-            return self._post(payload)
+            return self._post(payload, timeout)
         except GatewayFailure as exc:
             # A provider that rejects the optional seed field gets one call without it.
             if 'seed' in payload and str(exc) in ('Provider HTTP status: 400', 'Provider HTTP status: 422'):
                 payload.pop('seed')
-                return self._post(payload)
+                return self._post(payload, timeout)
             raise
 
-    def _post(self, payload):
+    def _post(self, payload, timeout):
         data = json.dumps(payload, ensure_ascii=False).encode()
         req = urllib.request.Request(self.url, data=data, headers={
             'Authorization':'Bearer '+self.api_key, 'Content-Type':'application/json'}, method='POST')
         try:
-            with self.opener(req, timeout=self.timeout) as response:
+            with self.opener(req, timeout=timeout) as response:
                 body = json.loads(response.read(256 * 1024).decode('utf-8'))
             choice = body['choices'][0]['message']['content']
             if not isinstance(choice, str):

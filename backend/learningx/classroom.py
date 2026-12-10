@@ -501,6 +501,15 @@ def _with_turn(db, s: ClassSession, coaching: dict, previous: dict | None) -> di
     rejected = coaching.get("rejected")
     if entry["path"] != "ledger" and isinstance(rejected, list):
         entry["rej"] = [r for r in rejected if isinstance(r, str)][:4]
+    # How long the model took, whether a timeout was retried, and which model answered (operators only).
+    seen = coaching.get("model_observability")
+    if entry["path"] != "ledger" and isinstance(seen, dict):
+        if isinstance(seen.get("ms"), int) and seen["ms"] > 0:
+            entry["ms"] = min(seen["ms"], 600_000)
+        if seen.get("timeout_retry") is True:
+            entry["tr"] = True
+        if isinstance(seen.get("model"), str) and seen["model"] not in ("", "unknown"):
+            entry["mdl"] = seen["model"][:40]
     if validated and thread:
         progress = thread.get("progress") if isinstance(thread.get("progress"), dict) else {}
         support = coaching.get("support") if isinstance(coaching.get("support"), dict) else {}
@@ -1456,6 +1465,15 @@ _ROSTERS: dict = {}
 _ROSTER_TTL = 5.0
 
 
+def _percentiles(values):
+    """Median, 90th percentile and maximum of the model waiting times (ms); None when there are none."""
+    if not values:
+        return None
+    ordered = sorted(values)
+    pick = lambda q: ordered[min(len(ordered) - 1, int(q * len(ordered)))]
+    return {"n": len(ordered), "p50": pick(0.5), "p90": pick(0.9), "max": ordered[-1]}
+
+
 @router.get("/sessions/{session_id}/coaching-paths")
 def coaching_paths(session_id: str, response: Response = None,
                    db: Session = Depends(session), user: User = Depends(actor)):
@@ -1465,8 +1483,9 @@ def coaching_paths(session_id: str, response: Response = None,
     response.headers["Cache-Control"] = "no-store"
     paths, ground, fails = {}, {}, {}
     signals = {}
-    rule_hits, repairs, schema_keys = {}, {}, {}
-    turns = model_turns = recovered = contextual = 0
+    rule_hits, repairs, schema_keys, served = {}, {}, {}, {}
+    latencies = []
+    turns = model_turns = recovered = contextual = timeout_retries = timeouts_lost = 0
     for (raw,) in db.query(SessionQuestion.latest_coaching_json).filter_by(session_id=s.id).limit(2000):
         try:
             log = _turn_log(json.loads(raw or "{}"))
@@ -1489,6 +1508,14 @@ def coaching_paths(session_id: str, response: Response = None,
                     recovered += 1
                 if entry.get("ctx"):
                     contextual += 1
+                if isinstance(entry.get("ms"), int):
+                    latencies.append(entry["ms"])
+                if entry.get("tr"):
+                    timeout_retries += 1
+                if isinstance(entry.get("mdl"), str):
+                    served[entry["mdl"]] = served.get(entry["mdl"], 0) + 1
+                if path == "fallback" and entry.get("fail") == "model_timeout":
+                    timeouts_lost += 1
                 for name in entry.get("rp") or []:
                     repairs[name] = repairs.get(name, 0) + 1
                 for name in entry.get("sk") or []:
@@ -1516,7 +1543,11 @@ def coaching_paths(session_id: str, response: Response = None,
             "retry_recovered": recovered, "contextual_fallbacks": contextual, "rules": rules,
             # What the model got wrong in form but the turn still went through: the repairs made and the
             # names of the keys it left out or added.
-            "repairs": repairs, "schema_keys": schema_keys}
+            "repairs": repairs, "schema_keys": schema_keys,
+            # Model waiting time of the turns that reached it (ms), the turns that needed a second call after
+            # a timeout, the turns that still ended in the default question for lack of time, and who answered.
+            "latency_ms": _percentiles(latencies), "timeout_retries": timeout_retries,
+            "timeouts_lost": timeouts_lost, "served_models": dict(sorted(served.items(), key=lambda kv: -kv[1])[:8])}
 
 
 @router.post("/sessions/{session_id}/presence/leave", status_code=204)

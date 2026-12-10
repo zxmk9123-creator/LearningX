@@ -159,8 +159,9 @@ def lesson_gateway():
     """Gateway for building a lesson model: longer answers and deadline than a coaching turn."""
     try:
         *_,Gateway=_modules()
+        # A long build call is not repeated after a timeout (budget 0): the build is retried as a whole.
         return Gateway(max_tokens=int(os.getenv("NIT_LESSON_MODEL_MAX_TOKENS","2048")),
-                       timeout=int(os.getenv("NIT_LESSON_MODEL_TIMEOUT","90")))
+                       timeout=int(os.getenv("NIT_LESSON_MODEL_TIMEOUT","90")), budget=0)
     except Exception as exc:
         if exc.__class__.__name__=="GatewayFailure" or isinstance(exc,HTTPException):
             return None
