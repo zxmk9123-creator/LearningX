@@ -651,7 +651,6 @@ def evaluate(db, row, session, check, text) -> bool:
         topics = [course.title if course else "", material.filename if material else ""]
         if profile:
             topics.append(profile.objective)
-            topics.extend(item["text"] for item in json.loads(profile.other_items) if item["kind"] == "goal")
         context = "\n".join(_visible_text(item) for item in topics)
         if any(not topic.search(context) for topic in request_topics):
             reasons.append("off_topic")
@@ -712,9 +711,7 @@ def _context(db, row_id):
     if anchor:
         context["lesson"]["student_selected_quote"] = json.loads(anchor.location).get("quote", "")[:240]
     if profile:
-        items = json.loads(profile.other_items)
-        context["objective"] = {"objective": profile.objective,
-                                "goals": [i["text"] for i in items if i["kind"] == "goal"]}
+        context["objective"] = {"objective": profile.objective}
     return row.latest_text, context
 
 
