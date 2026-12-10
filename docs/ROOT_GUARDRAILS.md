@@ -25,7 +25,7 @@
 - **정규화:** NFKC, 연속 공백을 하나로, 끝의 물음표·마침표 제거.
 - **코칭 맥락 지문:** 교안 ID와 sha256, 서명 근거 집합 지문, 코스 정책, 교수자 승인 여부, 학습목표 프로필 버전, 고쳐 쓰기일 때는 이전 턴 대화 지문(턴 목록·단계·탐구 지점 포함), 사고 발전형 모드와 수업 지식 모델 버전(`lesson_model_version`).
 - **적합성 맥락 지문:** 교안 ID, 코스명, 쪽, 학생이 선택한 인용, 학습목표.
-- **코칭 루트 정책 버전** = `nit_coaching_v1 + coaching-prompt-v7 + level-rubric-v1 + guardrails-v2 + thinking-v4`
+- **코칭 루트 정책 버전** = `nit_coaching_v1 + coaching-prompt-v7 + level-rubric-v1 + guardrails-v3 + thinking-v5`
 - **적합성 루트 정책 버전** = `suitability-v1 + suitability-prompt-v1`
 - **규칙을 하나라도 바꾸면 해당 버전을 올린다.** 그러면 원장이 새로 시작되어, 옛 결정이 새 규칙 아래에서 재생되지 않는다.
 
@@ -60,6 +60,7 @@
 | I25 | (마무리) 역질문이 3번 이어진 뒤(`REFRAME_AFTER`) 학생에게 처음 질문을 다시 써 보게 한다. 모델이 따르지 않으면 한 번 다시 묻고, 그래도 안 되면 고정 질문(`REFRAME_PROBE`)으로 대신한다. 학생이 이미 최종 질문을 썼거나 이미 한 번 물었으면 다시 묻지 않는다. 모델이 없어도 같다 | `thinking.reframe_due`, `coaching.run_coaching`, `_thinking_fallback` | `test_closing_reframe_after_a_few_follow_ups` |
 | I26 | (외부 지식) 교안 밖 분야 지식은 **질문을 더 깊게 만드는 데만** 쓴다. 교안 분석 때 미리 만든 외부 탐구 지점(`origin=external`)은 교안 개념에 걸려 있어 서명 근거 ID를 그대로 갖고, 질문 한 문장이며 외부 사실·수치·연도를 서술하지 않는다. 교수자가 확정한 것만, 그 수업이 외부 지식을 켠 경우에만 코칭에 들어가고(기본 꺼짐), 수업 중에는 검색하지 않는다. 학생 화면에는 외부 내용이 가지 않으며 `basis`는 모델에게만 가고 옮겨 쓰면 검증에서 막힌다 | `lesson_model.expand/for_course`, `lesson_models.CourseResearch`, `classroom._coach` | `ExternalExpansionTests`, `ExternalEndpointTests` |
 | I28 | (답 누설 방지) ① 코치의 말(역질문·도움말)에 교안 블록의 28자 이상이 그대로(띄어쓰기·문장부호·대소문자 무시) 들어 있으면, 앞뒤에 다른 말을 붙였어도 거절한다. ② 두 개념의 관계를 말했는지 볼 때 "이미 말한 것"은 **학생이 쓴 말**만 센다. 코치가 앞서 던진 질문 속 개념은 세지 않는다(학생 말을 짚는 `reflection`만 예외: 학생이 코치가 쓴 용어로 바꿔 말하는 경우가 있어서). ③ 직접 설명(`explain`) 도움말은 근거 ID를 달았다는 것만으로 통과하지 않는다. 인용한 블록의 낱말로 이루어져 있어야 하고(2글자 조각 20% 이상), 문장이 말하는 개념 관계는 인용한 블록이 직접 담은 관계여야 한다(추론 관계·다른 블록의 관계는 버린다) | `guardrails.copied_span/grounded_in`, `lesson_model.revealed_relations`, `thinking.check_follow_up/check_support` | `test_leak_guards` |
+| I29 | (품질·운영) ① 역질문이 학생 질문과 80% 이상(글자 2개 조각 기준) 겹치면 되돌려주기로 보고 거절한다(학생 질문이 8자 미만이면 겹침은 보지 않는다). ② `reflection`은 학생이 쓴 주제 낱말(앞 두 글자 기준, 그런·어떻·우리 같은 기능어 제외)을 하나 이상 써야 한다. 학생이 주제 낱말을 쓰지 않았으면(예: "왜 그런가요?") 따지지 않는다. ③ 재작성 요청에는 걸린 규칙 코드와 바꿀 점을 알린다(`RETRY_HINTS`, 고정 문구만이며 모델이 쓴 말은 싣지 않는다). ④ 거절된 시도의 규칙 코드는 모두 턴 기록(`rej`)에 남고, 교수자 전용 `coaching-paths`가 규칙별 걸린 턴 수·비율, 기본 질문 대체율(`fallback_rate`), 재시도로 살아난 턴(`retry_recovered`)을 보여 준다. 학생 화면에는 나가지 않는다 | `guardrails.followup_violation`, `thinking.echoes_student`, `coaching.retry_note`, `classroom.coaching_paths` | `test_p2_quality`, `EndpointTests.test_faculty_sees_which_rules_turned_attempts_away_and_the_retry_names_the_rule` |
 
 ## 운영 관측 (저장 코칭 JSON)
 

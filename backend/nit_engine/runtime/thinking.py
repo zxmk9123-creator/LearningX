@@ -7,7 +7,7 @@ state is recomputed from the stored turns every time; nothing about a student is
 """
 import re
 
-from .guardrails import _squash, copied_span, followup_violation, grounded_in
+from .guardrails import _squash, copied_span, followup_violation, grounded_in, similarity
 from . import lesson_model as lm
 
 STAGES = ('reason', 'hypothesis', 'counterexample', 'application', 'final')
@@ -138,17 +138,6 @@ def support_allowed(history, streak, *, matched):
     return allowed
 
 
-def _bigrams(text):
-    squashed = _squash(text)
-    return {squashed[i:i + 2] for i in range(len(squashed) - 1)}
-
-
-def similarity(a, b):
-    """Dice overlap of character bigrams: 1.0 for the same sentence, near 0 for unrelated ones."""
-    x, y = _bigrams(a), _bigrams(b)
-    return 2 * len(x & y) / (len(x) + len(y)) if x and y else 0.0
-
-
 def similar_to_previous(question, history):
     return any(similarity(question, q) >= SIMILAR_AT for q in coach_questions(history)[-4:])
 
@@ -216,6 +205,27 @@ def _roots(text):
     return {t[:2] for t in _TOKEN.findall(str(text or '').lower()) if t not in _STOP}
 
 
+# Opening letters of words that carry no topic (그런가요, 어떻게, 우리는, ...). Sharing one of them says
+# nothing about whether the reflection heard the student.
+_FUNCTION_ROOTS = frozenset(('그런', '이런', '저런', '어떤', '어떻', '어떠', '무슨', '어느', '이게', '그게', '이거', '그거',
+                             '이것', '그것', '저것', '여기', '거기', '우리', '저는', '제가', '나는', '내가', '이렇',
+                             '그렇', '어쩌', '때문', '경우', '정도', '대한', '통해', '위해'))
+
+
+def echoes_student(reflection, student_text):
+    """True when the reflection takes up a topic word the student wrote.
+
+    Compares the opening two letters of words, as before, but words that carry no topic (그런, 어떻, 우리,
+    ...) do not count. When the student wrote no topic word at all (왜 그런가요?) there is nothing to
+    echo and the check passes.
+    """
+    wanted = {t[:2] for t in _TOKEN.findall(str(student_text or '').lower()) if t not in _STOP} - _FUNCTION_ROOTS
+    if not wanted:
+        return True
+    heard = {t[:2] for t in _TOKEN.findall(str(reflection or '').lower()) if t not in _STOP}
+    return bool(wanted & heard)
+
+
 class ThreadError(ValueError):
     """Carries only our own rule code, never model text."""
 
@@ -235,7 +245,7 @@ def check_reflection(value, student_text, model=None, student_texts=(), coach_te
         raise ThreadError('reflection_answer_leak')
     if followup_violation(text + '?', student_text) in ('guardrail_not_korean', 'guardrail_model_meta'):
         raise ThreadError('reflection_not_korean')
-    if not (_roots(text) & _roots(student_text)):
+    if not echoes_student(text, student_text):
         raise ThreadError('reflection_ignores_student')
     # Naming a lesson concept for the student's own paraphrase is fine (spec Appendix A, turn 1);
     # stating how two concepts relate is telling the lesson.

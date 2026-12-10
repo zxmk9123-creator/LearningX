@@ -489,6 +489,11 @@ def _with_turn(db, s: ClassSession, coaching: dict, previous: dict | None) -> di
              # How this turn's answer came about: model / model_retry / fallback / ledger, and why it fell back.
              "path": "ledger" if coaching.get("decision_source") == "ledger" else coaching.get("path"),
              "ground": coaching.get("grounding_state"), "fail": coaching.get("fail")}
+    # Every rule that turned an attempt away this turn, also when the retry passed (a replayed decision
+    # carries the original turn's codes, so it is not counted again).
+    rejected = coaching.get("rejected")
+    if entry["path"] != "ledger" and isinstance(rejected, list):
+        entry["rej"] = [r for r in rejected if isinstance(r, str)][:4]
     if validated and thread:
         progress = thread.get("progress") if isinstance(thread.get("progress"), dict) else {}
         support = coaching.get("support") if isinstance(coaching.get("support"), dict) else {}
@@ -1470,7 +1475,8 @@ def coaching_paths(session_id: str, response: Response = None,
     response.headers["Cache-Control"] = "no-store"
     paths, ground, fails = {}, {}, {}
     signals = {}
-    turns = 0
+    rule_hits = {}
+    turns = model_turns = recovered = 0
     for (raw,) in db.query(SessionQuestion.latest_coaching_json).filter_by(session_id=s.id).limit(2000):
         try:
             log = _turn_log(json.loads(raw or "{}"))
@@ -1484,6 +1490,13 @@ def coaching_paths(session_id: str, response: Response = None,
                 ground[entry["ground"]] = ground.get(entry["ground"], 0) + 1
             if path == "fallback" and entry.get("fail"):
                 fails[entry["fail"]] = fails.get(entry["fail"], 0) + 1
+            if path != "ledger":
+                model_turns += 1
+                rules = {r for r in entry.get("rej") or [] if isinstance(r, str)}
+                for rule in rules:
+                    rule_hits[rule] = rule_hits.get(rule, 0) + 1
+                if rules and path != "fallback":
+                    recovered += 1
             # How the dialogue itself went: returns to the first question, misconceptions, support, closing.
             for key in ("drift", "reframe"):
                 if entry.get(key):
@@ -1496,7 +1509,15 @@ def coaching_paths(session_id: str, response: Response = None,
                 if isinstance(flag, str):
                     signals[f"soft:{flag}"] = signals.get(f"soft:{flag}", 0) + 1
     # "ground": none = no lesson model, unmatched = a model but nothing in the student's words matched it.
-    return {"turns": turns, "paths": paths, "ground": ground, "fallback_reasons": fails, "signals": signals}
+    # Per rule: in how many model turns it turned an attempt away (once per turn, however often it fired),
+    # and that as a share of those turns. The fallback rate and how many rejected turns a retry rescued
+    # show whether a rule is costing students their answer or only a second try.
+    fallbacks = paths.get("fallback", 0)
+    rules = {rule: {"turns": count, "rate": round(count / model_turns, 3)}
+             for rule, count in sorted(rule_hits.items(), key=lambda kv: (-kv[1], kv[0]))}
+    return {"turns": turns, "paths": paths, "ground": ground, "fallback_reasons": fails, "signals": signals,
+            "model_turns": model_turns, "fallback_rate": round(fallbacks / model_turns, 3) if model_turns else None,
+            "retry_recovered": recovered, "rules": rules}
 
 
 @router.post("/sessions/{session_id}/presence/leave", status_code=204)
