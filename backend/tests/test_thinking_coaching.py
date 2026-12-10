@@ -570,8 +570,8 @@ class EndpointTests(unittest.TestCase):
         g = gateway_of(waited)
 
         def coach(out, student, text, policy, approved, *, use_model=True, objective=None, history=None,
-                  lesson_model=None, thinking=False):
-            return run(g, text, history=history, model=lesson_model)
+                  thinking=False):
+            return run(g, text, history=history)
         with patch.object(nit, "coach_question", side_effect=coach), patch.object(nit, "model_gateway", return_value=object()):
             body = self.client.post(f"/v1/sessions/{self.sid}/questions",
                                     json={"question": "부모가 되기 전에 나를 이해해야 하는 이유는 무엇일까?"},
