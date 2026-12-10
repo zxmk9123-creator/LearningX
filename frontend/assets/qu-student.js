@@ -815,7 +815,7 @@
   // never inside it: the chat carries concrete feedback and the next question only.
   const CHANGE_TEXT = { first: '', improved: '지난 말보다 생각이 나아졌어요', same: '지난 말과 비슷해요. 새 점을 하나 더해 볼까요?',
     regressed: '조금 흐려졌어요. 처음 질문을 다시 떠올려 볼까요?' };
-  const SUPPORT_LABEL = { hint: '살펴볼 방향', compare: '견줘 보기', example: '사례', explain: '짧은 설명' };
+  const SUPPORT_LABEL = { hint: '살펴볼 방향', compare: '견줘 보기', example: '사례', explain: '짧은 설명', define: '개념 짚기' };
   function setThinkingStage(stage, c) {
     const grown = THINK_PLANT[stage] || 'seed';
     st.stage = grown;

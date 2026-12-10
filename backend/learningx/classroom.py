@@ -39,7 +39,6 @@ from .live_timing import LiveTimingRoute, record_phase
 from .objectives import coaching_payload, link_latest_profile, session_profile
 from . import suitability as fit
 from . import judgments
-from . import lesson_models
 from .security import ANCHORS, CHAT_HINT, PARTICIPANT, actor, decode_token, issue_token, keep, require_course, scheme, session
 from .storage import Audit, Base, Course, CourseDeletion, Material, Member, Question, Revision, LiveReadSession, PublishSession, User, publish_engine, uid
 
@@ -511,10 +510,6 @@ def _with_turn(db, s: ClassSession, coaching: dict, previous: dict | None) -> di
                       "drift": bool(coaching.get("drift")), "soft": coaching.get("soft_flags")})
     elif coaching.get("reframe") or coaching.get("drift"):  # a fallback still closes / returns to the first question
         entry.update({"reframe": bool(coaching.get("reframe")), "drift": bool(coaching.get("drift"))})
-    if thread and coaching.get("lesson_model_version"):
-        last = log[-1] if log else {}
-        lesson_models.record_turn_counts(db, s.material_id, thread, previous_seed=last.get("seed"),
-                                         previous_stage=last.get("stage"))
     return {**coaching, "turn_log": (log + [{k: v for k, v in entry.items() if v}])[-TURN_LOG_LIMIT:]}
 
 
@@ -533,21 +528,18 @@ def _stored_anchor(db, row) -> dict | None:
 def _coach(db, s: ClassSession, user: User, text: str, history: dict | None = None, anchor: dict | None = None) -> dict:
     # One round trip for the material, the course and its owner; kept for the rest of the
     # request so the suitability check reads them from the identity map.
-    found = (db.query(Material, Course, User, lesson_models.LessonModelCurrent, lesson_models.CourseResearch)
+    found = (db.query(Material, Course, User)
              .select_from(Material)
              .join(Course, Course.id == s.course_id)
              .outerjoin(User, User.id == Course.created_by)
-             .outerjoin(lesson_models.LessonModelCurrent, lesson_models.LessonModelCurrent.material_id == Material.id)
-             .outerjoin(lesson_models.CourseResearch, lesson_models.CourseResearch.course_id == Course.id)
              .filter(Material.id == s.material_id).first())
     if not found:
         raise HTTPException(404, "Session material not found")
-    m, c, owner, lesson_pointer, research = found
+    m, c, owner = found
     keep(db, m, c, owner)
     profile = session_profile(db, s.id)
     objective = coaching_payload(profile) if profile else None
     thinking = thinking_enabled()
-    lesson, lesson_version = None, None
     with private_store.material_workspace(m) as out:
         # Root decision ledger first: an identical question in the same context gets the
         # decision already made, without a model call (docs/ROOT_GUARDRAILS.md).
@@ -557,16 +549,9 @@ def _coach(db, s: ClassSession, user: User, text: str, history: dict | None = No
                    "course_policy": c.policy, "teacher_approved": bool(c.teacher_approved),
                    "profile": f"{profile.id}:{profile.version}" if profile else None}
         if thinking:
-            # Spec §5.6, §11: the knowledge-model version is part of every decision key.
-            lesson, lesson_version = lesson_models.effective(db, m.id, fingerprint, lesson_pointer)
+            # The lesson knowledge model is retired: coaching works from the student's words and the
+            # signed lesson evidence only.
             context["mode"] = "thinking"
-            context["lesson_model"] = lesson_version
-            # External-knowledge seeds reach coaching only when the course allows them and faculty
-            # confirmed them; the key changes only when that makes a difference.
-            allowed = nit.lesson_model_module().for_course(lesson, bool(research and research.enabled))
-            if allowed is not lesson and any(x.get("origin") == "external" for x in allowed.get("inquiry_seeds", [])):
-                context["external_research"] = True
-            lesson = allowed
         if anchor and anchor.get("quote"):
             # Same words, different selected passage: a different decision.
             context["passage"] = hashlib.sha256(f"{anchor.get('page')}|{anchor['quote']}".encode()).hexdigest()[:24]
@@ -582,7 +567,6 @@ def _coach(db, s: ClassSession, user: User, text: str, history: dict | None = No
                 options["history"] = history
             if thinking:
                 options["thinking"] = True
-                options["lesson_model"] = lesson
                 if anchor and anchor.get("quote"):
                     options["anchor"] = anchor
             # Guest classes and deployments without a configured model use the deterministic coaching
@@ -599,8 +583,6 @@ def _coach(db, s: ClassSession, user: User, text: str, history: dict | None = No
         else:
             coaching = {**decided, "decision_source": "ledger"}
     coaching = {**coaching, "root_policy": policy}
-    if thinking:
-        coaching = {**coaching, "lesson_model_version": lesson_version}
     if profile:
         # Coaching logs record the profile version so results can be reviewed with the same settings.
         coaching = {**coaching, "objective_profile": {"id": profile.id, "version": profile.version}}

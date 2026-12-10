@@ -804,7 +804,7 @@ class EndpointTests(unittest.TestCase):
                                        json={"text": "부모가 자신을 알면 일관적인 태도를 보일 수 있을 것 같아요."},
                                        headers=self.h(self.student)).json()
         self.assertTrue(all(c["thinking"] for c in calls))
-        self.assertIsNotNone(calls[0]["lesson_model"])
+        self.assertIsNone(calls[0].get("lesson_model"))  # the knowledge model is retired
         history = calls[1]["history"]
         self.assertEqual(history["turns"][0], {"student": "부모가 되기 전에 나를 이해해야 하는 이유는 무엇일까?",
                                                "coach": answer and json.loads(answer().text)["follow_up_question"]})
@@ -842,8 +842,7 @@ class EndpointTests(unittest.TestCase):
         with SessionLocal() as db:
             counts = dict(db.query(lesson_models.LessonModelCount.key, lesson_models.LessonModelCount.count)
                           .filter_by(material_id=self.material_id).all())
-        self.assertEqual(counts.get("seed_asked:" + seeds["counterexample"]), 1)
-        self.assertNotIn("부모", json.dumps(counts, ensure_ascii=False))  # counts only, never student text
+        self.assertEqual(counts, {})  # the knowledge model is retired: no seed counts are recorded
 
     def test_faculty_sees_how_turns_were_answered(self):
         coach, _ = self.engine_coach([])
@@ -921,30 +920,6 @@ class EndpointTests(unittest.TestCase):
         question = response.json()["coaching"]["follow_up_question"]
         self.assertNotIn(question, tk.GENERAL_PROBES)   # not a stock sentence: it is built from the student's words
         self.assertTrue(question.endswith("?") and "\u2018" in question, question)
-
-    def test_lesson_model_review_api(self):
-        self.store_model()
-        with patch.object(nit, "evidence_fingerprint", return_value=lm.evidence_fingerprint_of(EVIDENCE)):
-            view = self.client.get(f"/v1/materials/{self.material_id}/lesson-model", headers=self.h(self.faculty)).json()
-            self.assertFalse(view["stale"])
-            self.assertEqual(len(view["items"]["concepts"]), 4)
-            concept = view["items"]["concepts"][0]["id"]
-            ok = self.client.post(f"/v1/materials/{self.material_id}/lesson-model/reviews",
-                                  json={"expected_version": view["version"],
-                                        "items": [{"item_id": concept, "decision": "confirm"}]},
-                                  headers=self.h(self.faculty))
-            self.assertEqual(ok.status_code, 200, ok.text)
-            self.assertNotEqual(ok.json()["version"], view["version"])
-            stale = self.client.post(f"/v1/materials/{self.material_id}/lesson-model/reviews",
-                                     json={"expected_version": view["version"],
-                                           "items": [{"item_id": concept, "decision": "reject"}]},
-                                     headers=self.h(self.faculty))
-            self.assertEqual(stale.status_code, 409)
-            self.assertEqual(self.client.get(f"/v1/materials/{self.material_id}/lesson-model",
-                                             headers=self.h(self.student)).status_code, 403)
-        with patch.object(nit, "evidence_fingerprint", return_value="other"):
-            view = self.client.get(f"/v1/materials/{self.material_id}/lesson-model", headers=self.h(self.faculty)).json()
-            self.assertTrue(view["stale"], "a re-approval makes the stored model stale")
 
     def test_build_without_a_model_provider_fails_cleanly(self):
         with SessionLocal() as db:
@@ -1144,70 +1119,26 @@ class SearchResearcherTests(unittest.TestCase):
             self.assertEqual(research.mode(), "model")
 
 
-class ExternalEndpointTests(unittest.TestCase):
-    setUpClass = classmethod(EndpointTests.setUpClass.__func__)
-    tearDownClass = classmethod(EndpointTests.tearDownClass.__func__)
-    setUp = EndpointTests.setUp
-    h = staticmethod(EndpointTests.h)
-    engine_coach = EndpointTests.engine_coach
+class HybridDefineTests(unittest.TestCase):
+    def _check(self, text, question='공포 소구가 뭐예요?', ids=()):
+        import runtime.thinking as tk
+        return tk.check_support({'type': 'define', 'text': text, 'evidence_ids': list(ids)},
+                                allowed=['hint', 'compare', 'example', 'define'], allowed_ids=['p1:b1'],
+                                evidence_texts=[], thread={}, history={}, streak=0, model=None, said=[question])
 
-    def store(self, confirmed):
-        model, _ = expanded()
-        for seed in model["inquiry_seeds"]:
-            if seed.get("origin") == "external" and confirmed:
-                seed["status"] = "confirmed"
-        with SessionLocal() as db:
-            record = lesson_models.LessonModelRecord(material_id=self.material_id, status=lesson_models.READY,
-                requested_by=self.faculty_id, evidence_fingerprint=model["evidence_fingerprint"],
-                generation_policy=model["generation_policy"], model_json=json.dumps(model, ensure_ascii=False))
-            db.add(record)
-            db.flush()
-            lesson_models._point(db, self.material_id, record)
-            db.commit()
-        return model
+    def test_short_definition_of_the_students_term_passes(self):
+        support, dropped = self._check('공포 소구는 위험이나 불안을 보여 주어 행동을 이끄는 광고 방식을 말해요.')
+        self.assertIsNone(dropped)
+        self.assertEqual(support['type'], 'define')
 
-    def seen_by_the_coach(self, model):
-        coach, calls = self.engine_coach([answer()])
-        with patch.object(nit, "coach_question", side_effect=coach), \
-             patch.object(nit, "evidence_fingerprint", return_value=model["evidence_fingerprint"]), \
-             patch.object(nit, "model_gateway", return_value=object()):
-            self.client.post(f"/v1/sessions/{self.sid}/questions",
-                             json={"question": "부모가 되기 전에 나를 이해해야 하는 이유는 무엇일까?"},
-                             headers=self.h(self.student))
-        return [s for s in calls[0]["lesson_model"]["inquiry_seeds"] if s.get("origin") == "external"]
+    def test_reasons_and_effects_are_not_definitions(self):
+        for text in ('공포 소구는 불안을 자극하기 때문에 효과가 커요.',
+                     '공포 소구는 구매 의도에 영향을 주는 방식이에요.'):
+            self.assertEqual(self._check(text)[1], 'support_define_reasoning')
 
-    def test_the_course_switch_is_faculty_only_and_off_by_default(self):
-        url = f"/v1/courses/{self.course_id}/research"
-        self.assertFalse(self.client.get(url, headers=self.h(self.faculty)).json()["enabled"])
-        self.assertEqual(self.client.put(url, json={"enabled": True}, headers=self.h(self.student)).status_code, 403)
-        on = self.client.put(url, json={"enabled": True}, headers=self.h(self.faculty)).json()
-        self.assertTrue(on["enabled"])
-        self.assertTrue(self.client.get(url, headers=self.h(self.faculty)).json()["enabled"])
+    def test_definition_must_be_about_what_the_student_said(self):
+        self.assertEqual(self._check('유머 소구는 웃음을 이용해 호감을 얻는 방식이에요.')[1], 'support_define_off_term')
 
-    def test_external_seeds_reach_coaching_only_when_on_and_confirmed(self):
-        model = self.store(confirmed=True)
-        self.assertEqual(self.seen_by_the_coach(model), [])        # the course has not allowed them
-        self.client.put(f"/v1/courses/{self.course_id}/research", json={"enabled": True}, headers=self.h(self.faculty))
-        with patch("runtime.research.SearchResearcher.notes", side_effect=AssertionError("no search during a turn")):
-            self.assertEqual(len(self.seen_by_the_coach(model)), 3)
-
-    def test_unconfirmed_external_seeds_never_reach_coaching(self):
-        model = self.store(confirmed=False)
-        self.client.put(f"/v1/courses/{self.course_id}/research", json={"enabled": True}, headers=self.h(self.faculty))
-        self.assertEqual(self.seen_by_the_coach(model), [])
-
-    def test_build_adds_external_seeds_once_and_a_failure_keeps_the_model(self):
-        reply = SimpleNamespace(text=json.dumps(EXPANSIONS, ensure_ascii=False), provider="mock", model="mock")
-        base = lesson()
-        stats = lesson_models._expand(base, gateway_of(reply), None)
-        self.assertEqual((stats["mode"], stats["added"]), ("model", 3))
-        before = lesson()
-        failed = lesson_models._expand(before, gateway_of(), None)   # an exhausted mock raises inside expand
-        self.assertEqual(before["inquiry_seeds"], lesson()["inquiry_seeds"])
-        self.assertEqual(failed["added"], 0)
-        with patch.dict(os.environ, {"NIT_RESEARCH_MODE": "off"}):
-            self.assertEqual(lesson_models._expand(lesson(), gateway_of(), None), {"mode": "off"})
-
-
-if __name__ == "__main__":
-    unittest.main()
+    def test_shape_limits(self):
+        self.assertEqual(self._check('공포 소구는 불안을 보여 주는 방식이에요. 광고에서 자주 써요.')[1], 'support_define_shape')
+        self.assertEqual(self._check('공포 소구는 ' + '아주 ' * 40 + '방식이에요.')[1], 'support_define_shape')

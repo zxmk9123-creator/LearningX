@@ -21,7 +21,7 @@ SCHEMA = 'nit_coaching_v1'
 RETRY_LIMIT = 1
 PROMPT_VERSION = 'coaching-prompt-v7'
 # Thinking-development dialogue rules (thread, reflection, stuck support, knowledge-model probes).
-THINKING_VERSION = 'thinking-v7'
+THINKING_VERSION = 'thinking-v8'
 # Every root rule a coaching decision depends on. Changing any of them starts a
 # fresh decision ledger, so old decisions are never replayed under new rules.
 ROOT_POLICY_VERSION = '+'.join((SCHEMA, PROMPT_VERSION, RUBRIC_VERSION, GUARDRAIL_VERSION, THINKING_VERSION))
@@ -70,6 +70,7 @@ student_question은 이번 학생 발화입니다. 질문일 수도, 주장이�
 - done_activities는 지금까지 시킨 사고 활동입니다. thread.activities에 이번 follow_up_question이 시키는 활동을 next_activities에서 1~2개 골라 적으세요(reason/compare/counterexample/example/condition/criterion/rewrite). 이미 한 질문이나 같은 틀을 되풀이하지 말고 아직 다루지 않은 영역을 물으세요.
 - thread.progress: 학생의 이번 발화를 Paul-Elder 기준으로 읽습니다. accuracy, relevance, logic, depth를 각각 ok/partial/weak 중 하나로, change는 직전 학생 발화와 비교해 first(첫 발화)/improved/same/regressed 중 하나로 쓰세요. 사고 단계 이름이 바뀌었다는 이유만으로 improved로 쓰지 말고 정확성, 논리, 깊이가 실제로 나아졌는지로 판단하세요.
 - scaffold.allowed는 이번에 허용된 지원 유형입니다. 학생이 막혔거나(stuck) 같은 곳에서 어긋남이 반복될 때만 허용된 유형 하나로 support {"type": hint|compare|example|explain, "text": 해요체 140자 이내 서술(물음표 없이), "evidence_ids": []}를 추가하세요. hint는 살펴볼 방향, compare는 견줄 대상, example은 구체적 사례만 주고 정답이나 개념 사이의 관계를 서술하지 마세요. explain은 scaffold.allowed에 있을 때만, allowed_evidence의 근거 ID를 달고 근거에 있는 내용만 짧게 직접 설명하세요. 지원이 필요 없으면 support를 생략하세요.
+- define.allowed가 true이면, 학생이 낱말의 뜻을 묻거나 생각을 이어 가는 데 필요한 낱말을 모르는 것으로 보일 때 support {"type": "define", "text": 학생이 쓴 그 낱말의 뜻만 짚는 해요체 한 문장(100자 이내, 물음표 없이), "evidence_ids": []}를 주고, 이어서 follow_up_question으로 학생 생각을 한 걸음 더 묻습니다. 교안에 뜻이 있으면 그 근거 ID를 다세요. 이유, 결론, 다른 개념과의 관계나 영향은 쓰지 마세요. 이 경우에는 위 지원 유형 대신 define 하나만 씁니다.
 - reframe.due가 true이면 다른 질문 대신 학생이 처음 질문을 지금의 생각으로 다시 써 보게 하는 follow_up_question을 쓰고 thread.reframe을 true로 하세요. false이면 thread.reframe은 false입니다.
 - reflection은 학생의 말에서 무엇이 구체적으로 나아졌고 무엇이 아직 비었는지 짚는 피드백입니다. 사고 단계 이름이나 성장 문구는 쓰지 마세요.'''
 
@@ -573,6 +574,8 @@ def run_coaching(out, question, policy, teacher_approved, signing_secret, authen
         payload['reframe']={'due':reframe_due}
         support_types=tk.support_allowed(history,streak,matched=bool(items))
         payload['scaffold']={'level':max(streak,tk.concern_streak(history)),'allowed':support_types}
+        # Hybrid: a short definition of a term the student used may come before the next question.
+        payload['define']={'allowed':True}
         # Question frames are offered once, with the student's first question, never later.
         payload['question_frames']={'allowed':not turns}
     else:
@@ -628,7 +631,7 @@ def run_coaching(out, question, policy, teacher_approved, signing_secret, authen
                 retry_for=[f for f in soft if f.startswith('guardrail_')]
                 if retry_for and attempt<RETRY_LIMIT:
                     raise InvalidModelOutput(retry_for[0])
-                support,support_dropped=tk.check_support(obj.get('support'),allowed=support_types,allowed_ids=allowed,
+                support,support_dropped=tk.check_support(obj.get('support'),allowed=[*support_types,'define'],allowed_ids=allowed,
                     evidence_texts=[v['text'] for v in id_map.values()]+basis_texts,thread=thread,history=history,streak=streak,
                     model=lesson_model,said=[*student_texts,question],
                     evidence_by_id={k:v['text'] for k,v in id_map.items()})

@@ -16,9 +16,7 @@ for(const page of pages){
   assert.ok(fs.existsSync(path.join(root,clean)),`${page} references missing ${clean}`);
  }
 }
-{ const panel=fs.readFileSync(path.join(root,'assets/qu-lesson-model.js'),'utf8');
-  assert.ok(panel.includes('/research')&&panel.includes("origin === 'external'")&&panel.includes('출처 없음'),'review panel shows external seeds with their basis and the course switch');
-  assert.ok(fs.readFileSync(path.join(root,'assets/qu-teacher.js'),'utf8').includes('lessonModel?.load(materialId, false, courseId)'),'the panel knows its course'); }
+assert.ok(!fs.existsSync(path.join(root,'assets/qu-lesson-model.js')),'the lesson knowledge model panel is retired');
 const cfg=JSON.parse(fs.readFileSync(path.join(root,'vercel.json'),'utf8'));
 assert.strictEqual(cfg.framework,null,'Static frontend must explicitly select Vercel Other preset');
 assert.ok(cfg.headers[0].headers.some(h=>h.key==='Content-Security-Policy'));
@@ -887,9 +885,7 @@ console.log('OK: API origin confinement protects invite codes and tokens');
   assert.ok(stu.includes('LEVEL_MARKS')&&stu.includes('THINK_MARKS'), 'both mark sets carry tips');
   assert.ok(student.includes('id="panel-tiphint"'), 'the panel says the marks can be hovered');
   console.log('OK: plant marks show a guide tip on hover or focus, in thinking and level modes'); }
- const lessonPanel = fs.readFileSync(path.join(root,'assets/qu-lesson-model.js'),'utf8');
  const teacherHtml = fs.readFileSync(path.join(root,'teacher.html'),'utf8');
- assert.ok(teacherHtml.includes('id="lesson-model-panel"') && teacherHtml.includes('assets/qu-lesson-model.js'), 'review panel on the objective step');
- assert.ok(lessonPanel.includes('expected_version: view.version') && lessonPanel.includes('err.status === 409'), 'reviews use optimistic concurrency');
- console.log('OK: students see their thinking flow, not levels; faculty can review the lesson knowledge model');
+ assert.ok(!teacherHtml.includes('lesson-model'), 'no lesson knowledge model panel on the objective step');
+ console.log('OK: students see their thinking flow, not levels; the lesson knowledge model is retired');
 }
