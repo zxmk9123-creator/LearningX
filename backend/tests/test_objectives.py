@@ -205,6 +205,27 @@ class ObjectiveProfileTests(unittest.TestCase):
         second = self.open_class().json()
         self.assertEqual(second["objective_profile"]["version"], 2)
 
+    def test_students_see_only_the_objective_sentence_of_the_version_the_class_opened_with(self):
+        self.assertIsNone(self.open_class().json()["learning_objective"], "no objective: no box")
+        profile = {**PROFILE, "other_raw": "정답을 먼저 알려 주지 않는다",
+                   "other_items": [{"kind": "guideline", "text": "한 번에 하나씩 되묻는다"}]}
+        self.req("POST", self.path, self.faculty, json=profile)
+        opened = self.open_class().json()
+        self.assertEqual(opened["learning_objective"], PROFILE["objective"])
+        joined = self.client.post("/v1/join", json={"code": opened["join_code"]})
+        self.assertEqual(joined.status_code, 200, joined.text)
+        session = joined.json()["session"]
+        self.assertEqual(session["learning_objective"], PROFILE["objective"])
+        shown = json.dumps(session, ensure_ascii=False)
+        for private in (PROFILE["evidence"], "한 번에 하나씩 되묻는다", "정답을 먼저", "process_weights"):
+            self.assertNotIn(private, shown)             # evidence, guidelines and weights stay with the faculty
+        token = joined.json()["access_token"]
+        again = self.req("GET", f"/v1/sessions/{opened['id']}", token).json()
+        self.assertEqual(again["learning_objective"], PROFILE["objective"])
+        self.req("POST", self.path, self.faculty, json={**PROFILE, "objective": "다음 수업의 새 목표를 설명할 수 있다."})
+        still = self.req("GET", f"/v1/sessions/{opened['id']}", token).json()
+        self.assertEqual(still["learning_objective"], PROFILE["objective"], "a later approval does not change this class")
+
     def test_profile_does_not_replace_evidence_approval_or_coaching_consent(self):
         self.req("POST", self.path, self.faculty, json=PROFILE)
         self.req("PUT", f"/v1/courses/{self.course_id}/policy", self.faculty,

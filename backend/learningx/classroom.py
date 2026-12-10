@@ -36,7 +36,7 @@ from . import presence, private_store
 from .guest import is_guest
 from .live_slides import LiveSlide, LiveTransition, QuestionSlide, build_snapshot, cached_live_page, notify, page_pdf, prepare_shared_page, revision, require_preview, source_pdf, visible_pages, wait_for_update, warm_live_pages
 from .live_timing import LiveTimingRoute, record_phase
-from .objectives import coaching_payload, link_latest_profile, session_profile
+from .objectives import ObjectiveProfile, SessionObjectiveProfile, coaching_payload, link_latest_profile, session_profile
 from . import suitability as fit
 from . import judgments
 from .security import ANCHORS, CHAT_HINT, PARTICIPANT, actor, decode_token, issue_token, keep, require_course, scheme, session
@@ -647,11 +647,17 @@ def _public_sessions(db, sessions, faculty=False) -> list[dict]:
               .filter(SessionChatAccess.session_id.in_(ids), SessionChatAccess.open.is_(True))}
     browsable = dict(db.query(SessionPageAccess.session_id, SessionPageAccess.pages)
                      .filter(SessionPageAccess.session_id.in_(ids)))
+    # The learning objective the faculty approved for this class (the version the class opened with):
+    # the sentence only, shown to students above the lesson. Evidence, support and guidelines stay private.
+    objectives = dict(db.query(SessionObjectiveProfile.session_id, ObjectiveProfile.objective)
+                      .join(ObjectiveProfile, ObjectiveProfile.id == SessionObjectiveProfile.profile_id)
+                      .filter(SessionObjectiveProfile.session_id.in_(ids)))
     result = []
     for s in sessions:
         data = {"id": s.id, "course_id": s.course_id, "course_title": titles.get(s.course_id, ""),
                 "status": s.status, "chat_open": s.status != "CLOSED" and s.id in opened,
                 "browse_pages": json.loads(browsable.get(s.id, "[]")) if s.status != "CLOSED" else [],
+                "learning_objective": objectives.get(s.id),
                 "created_at": _iso(s.created_at), "closed_at": _iso(s.closed_at)}
         if faculty:
             item = stats[s.id]

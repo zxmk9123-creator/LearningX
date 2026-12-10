@@ -131,10 +131,18 @@
   const tabs = { current: 'live' };
   function showTabs() {
     $('stu-tabs').hidden = false;
+    paintObjective();
     setTab(tabs.current, { scroll: false });
+  }
+  // The faculty's learning objective for this class, in the box under the tabs. Plain text only.
+  function paintObjective() {
+    const text = typeof st.session?.learning_objective === 'string' ? st.session.learning_objective.trim() : '';
+    $('objective-box-text').textContent = text;
+    $('objective-box').hidden = !text || $('stu-tabs').hidden;
   }
   function hideTabs() {
     $('stu-tabs').hidden = true;
+    $('objective-box').hidden = true;
     document.body.classList.remove('tab-live', 'tab-ask');
     $('student-browse').hidden = true;
   }

@@ -885,6 +885,15 @@ console.log('OK: API origin confinement protects invite codes and tokens');
   assert.ok(stu.includes('LEVEL_MARKS')&&stu.includes('THINK_MARKS'), 'both mark sets carry tips');
   assert.ok(student.includes('id="panel-tiphint"'), 'the panel says the marks can be hovered');
   console.log('OK: plant marks show a guide tip on hover or focus, in thinking and level modes'); }
+{ const stu = fs.readFileSync(path.join(root,'assets/qu-student.js'),'utf8');
+  const html = fs.readFileSync(path.join(root,'student.html'),'utf8');
+  const nav = html.indexOf('id="stu-tabs"'), box = html.indexOf('id="objective-box"'), slide = html.indexOf('id="student-slide"'), browse = html.indexOf('id="student-browse"');
+  assert.ok(nav > 0 && box > nav && box < slide && box < browse, 'the learning objective box sits under the tabs and above the lesson panels');
+  assert.ok(!/id="objective-box"[^>]*data-screen/.test(html), 'the box is not a screen, so both tabs keep it');
+  assert.ok(stu.includes("$('objective-box-text').textContent = text"), 'the objective is inserted as plain text');
+  assert.ok(stu.includes('learning_objective')&&stu.includes('paintObjective()'), 'the student page reads the objective from the session');
+  assert.ok(/function hideTabs\(\) \{[^}]*objective-box'\)\.hidden = true/.test(stu), 'the box goes away with the tabs');
+  console.log('OK: the learning objective box shows the faculty objective under the tabs'); }
  const teacherHtml = fs.readFileSync(path.join(root,'teacher.html'),'utf8');
  assert.ok(!teacherHtml.includes('lesson-model'), 'no lesson knowledge model panel on the objective step');
  console.log('OK: students see their thinking flow, not levels; the lesson knowledge model is retired');

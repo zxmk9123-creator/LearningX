@@ -586,6 +586,14 @@ body.tab-live, body.tab-ask {--tabs-h: 46px;}
 .stu-tab-dot {width:8px; height:8px; border-radius:50%; background:var(--primary);}
 .stu-tab-dot[hidden] {display:none;}
 .stu-tabs + .card, .stu-tabs ~ .card {margin-top:12px;}
+/* 오늘의 학습목표 박스: 탭 바로 아래, 교안 위 */
+.objective-box {box-sizing:border-box; width:min(960px, calc(100% - 32px)); margin:12px auto 0; padding:12px 16px; border:1px solid var(--border); border-left:4px solid var(--primary);
+  border-radius:var(--radius-xl); background:var(--primary-soft); word-break:keep-all;}
+.objective-box[hidden] {display:none;}
+.objective-box-label {display:block; font-size:12px; font-weight:700; color:var(--primary-strong); letter-spacing:.02em;}
+.objective-box-text {margin:4px 0 0; font-size:15px; font-weight:600; line-height:1.55; color:var(--ink); overflow-wrap:anywhere;}
+.stu-tabs ~ .objective-box + .card {margin-top:12px;}
+@media (max-width: 480px) {.objective-box {width:calc(100% - 16px); margin:10px auto 0; padding:10px 12px;} .objective-box-text {font-size:14px;}}
 body.tab-live [data-screen], body.tab-live #student-browse {display:none !important;}
 body.tab-ask #student-slide:not(.live-expanded) {position:fixed; left:-10000px; top:0; width:min(960px, 100vw);
   visibility:hidden; pointer-events:none;}
