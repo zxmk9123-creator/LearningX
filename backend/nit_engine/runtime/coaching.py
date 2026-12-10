@@ -660,7 +660,8 @@ def run_coaching(out, question, policy, teacher_approved, signing_secret, authen
                 'student_must_write_revision':True, 'validation':'schema_and_policy_checked',
                 'evidence_mode':evidence_mode,
                 'model_observability':{'provider':response.provider,'model':response.model,'attempts':attempt+1,
-                    'model_level':obj['question_level']}}
+                    'model_level':obj['question_level'],'ms':getattr(response,'elapsed_ms',0),
+                    'timeout_retry':bool(getattr(response,'timeout_retried',False))}}
             if objective:
                 answer['goal_relevance']=obj['goal_relevance']
             if thinking:
@@ -710,7 +711,8 @@ def run_coaching(out, question, policy, teacher_approved, signing_secret, authen
                 answer['rejected']=rejected  # every rule that turned an attempt away, for the per-rule tally
             return answer
         except GatewayTimeout:
-            # A timeout does not imply invalid JSON. Avoid another slow call.
+            # The gateway already spent its whole time budget (a second call included); another one here
+            # would only keep the student waiting.
             answer=_fallback_for(reason='model_timeout')
             answer['attempts']=attempt+1
             answer.update({'path':'fallback','fail':'model_timeout','grounding_state':ground_state})

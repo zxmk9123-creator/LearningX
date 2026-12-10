@@ -54,6 +54,7 @@ Set these through Northflank Secret Groups (NEVER GitHub, Dockerfile, build args
 - NIT_WORKER_BACKEND: northflank_poll for both API and worker
 - NIT_WORKER_POLL_SECONDS: 2 by default for the worker (optional)
 - NIT_LLM_BASE_URL, NIT_LLM_MODEL, NIT_LLM_API_KEY: actual verified model provider configuration, server only
+  - NIT_LLM_TIMEOUT (default 45) and NIT_LLM_BUDGET (default 75), in seconds: how long one coaching turn may wait for the model on the first call, and in all. After a timeout the gateway calls once more within what is left; the router sends that call to another provider. The student's page gives a question 90 s, so keep NIT_LLM_BUDGET below that.
   - Question suitability checks run on a thread inside the worker. When the API has a model configured, give the worker the same three values; otherwise model checks end as `check_unavailable` (students can retry). Without a model on the API, checks use rules only and clean questions are sendable.
 - Single and batch question submission both require an eligible current revision.
 
