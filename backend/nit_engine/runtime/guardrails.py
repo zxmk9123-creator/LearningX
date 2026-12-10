@@ -8,7 +8,7 @@ version that keys the decision ledger.
 import re
 import unicodedata
 
-GUARDRAIL_VERSION = 'guardrails-v2'
+GUARDRAIL_VERSION = 'guardrails-v3'
 
 _HANGUL = re.compile(r'[가-힣]')
 _LETTER = re.compile(r'[^\W\d_]')
@@ -56,6 +56,20 @@ def grounded_in(text, sources, gram=2, floor=0.2):
     return sum(1 for g in grams if g in cited) / len(grams) >= floor
 
 
+ECHO_AT = 0.8  # bigram overlap with the student's own question at or above which the coach is only giving it back
+
+
+def _bigrams(text):
+    squashed = _squash(text)
+    return {squashed[i:i + 2] for i in range(len(squashed) - 1)}
+
+
+def similarity(a, b):
+    """Dice overlap of character bigrams: 1.0 for the same sentence, near 0 for unrelated ones."""
+    x, y = _bigrams(a), _bigrams(b)
+    return 2 * len(x & y) / (len(x) + len(y)) if x and y else 0.0
+
+
 def followup_violation(follow_up, student_question):
     """Return the violated guardrail code, or None when the follow-up is acceptable."""
     letters = _LETTER.findall(follow_up)
@@ -67,6 +81,8 @@ def followup_violation(follow_up, student_question):
         return 'guardrail_answer_leak'
     if _COMMAND.search(follow_up.strip()):
         return 'guardrail_not_a_question'
-    if _squash(follow_up) == _squash(student_question):
+    # The student's own question handed back, even reworded a little, is not a coaching question.
+    if _squash(follow_up) == _squash(student_question) or \
+            (len(_squash(student_question)) >= 8 and similarity(follow_up, student_question) >= ECHO_AT):
         return 'guardrail_echoes_student'
     return None

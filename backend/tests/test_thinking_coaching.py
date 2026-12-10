@@ -809,6 +809,26 @@ class EndpointTests(unittest.TestCase):
         self.assertEqual(self.client.get(f"/v1/sessions/{self.sid}/coaching-paths",
                                          headers=self.h(self.student)).status_code, 403)
 
+    def test_faculty_sees_which_rules_turned_attempts_away_and_the_retry_names_the_rule(self):
+        g = gateway_of(answer(reflection="점심으로 김밥을 먹었군요."), answer())   # first attempt ignores the student
+        question = "부모가 되기 전에 나를 이해해야 하는 이유는 무엇일까?"
+
+        def coach(out, student, text, policy, approved, *, use_model=True, objective=None, history=None,
+                  lesson_model=None, thinking=False):
+            return run(g, text, history=history, model=lesson_model)
+        with patch.object(nit, "coach_question", side_effect=coach), patch.object(nit, "model_gateway", return_value=object()):
+            body = self.client.post(f"/v1/sessions/{self.sid}/questions", json={"question": question},
+                                    headers=self.h(self.student)).json()
+        self.assertEqual(g.generate.call_count, 2)
+        retry = g.generate.call_args_list[1].args[1]
+        self.assertIn("reflection_ignores_student", retry)          # the rule is named
+        self.assertIn("학생이 쓴 낱말", retry)                        # and what to change
+        self.assertNotIn("점심", retry)                              # never the model's own words
+        paths = self.client.get(f"/v1/sessions/{self.sid}/coaching-paths", headers=self.h(self.faculty)).json()
+        self.assertEqual(paths["rules"], {"reflection_ignores_student": {"turns": 1, "rate": 1.0}})
+        self.assertEqual((paths["model_turns"], paths["retry_recovered"], paths["fallback_rate"]), (1, 1, 0.0))
+        self.assertNotIn("rejected", body["coaching"])               # ops only, never on the student's screen
+
     def test_levels_return_with_the_transition_flag(self):
         coach, _ = self.engine_coach([answer()])
         with patch.dict(os.environ, {"NIT_STUDENT_LEVEL_VISIBLE": "1"}), \

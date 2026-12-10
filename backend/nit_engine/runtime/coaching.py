@@ -21,7 +21,7 @@ SCHEMA = 'nit_coaching_v1'
 RETRY_LIMIT = 1
 PROMPT_VERSION = 'coaching-prompt-v7'
 # Thinking-development dialogue rules (thread, reflection, stuck support, knowledge-model probes).
-THINKING_VERSION = 'thinking-v4'
+THINKING_VERSION = 'thinking-v5'
 # Every root rule a coaching decision depends on. Changing any of them starts a
 # fresh decision ledger, so old decisions are never replayed under new rules.
 ROOT_POLICY_VERSION = '+'.join((SCHEMA, PROMPT_VERSION, RUBRIC_VERSION, GUARDRAIL_VERSION, THINKING_VERSION))
@@ -237,6 +237,34 @@ RULE_REASONS={
     'composition':'무엇으로 이루어졌는지 확인하는 질문이라 얕은 수준이에요.',
     'fact':'사실을 확인하는 질문이라 얕은 수준이에요.',
 }
+
+
+# What to change on the retry, by rule. Static text only: it never carries the model's own words.
+RETRY_HINTS={
+    'source_text_leakage':'교안 문장을 그대로 옮기지 말고 자기 말로 바꿔 쓰세요',
+    'guardrail_reveals_relation':'학생이 말하지 않은 두 개념의 관계를 한 문장에 함께 쓰지 마세요',
+    'guardrail_answer_leak':'정답이나 정답을 암시하는 표현을 빼세요',
+    'guardrail_echoes_student':'학생 질문을 그대로 되돌리지 말고 새로운 관점의 질문을 쓰세요',
+    'guardrail_repeats_follow_up':'이전에 한 역질문과 다른 질문을 쓰세요',
+    'guardrail_similar_follow_up':'이전 역질문과 다른 각도의 질문을 쓰세요',
+    'guardrail_not_a_question':'명령이나 설명이 아니라 물음으로 쓰세요',
+    'guardrail_multiple_sentences':'질문은 한 문장으로만 쓰세요',
+    'guardrail_not_korean':'한국어로 쓰세요',
+    'invalid_followup_question':'역질문은 10자에서 180자 사이의 물음표로 끝나는 한 문장으로 쓰세요',
+    'reflection_ignores_student':'reflection에 학생이 쓴 낱말을 하나 이상 넣으세요',
+    'reflection_not_polite':'reflection은 해요체 한 문장으로 쓰세요',
+    'reflection_not_one_sentence':'reflection은 해요체 한 문장으로 쓰세요',
+    'reflection_tells_lesson':'reflection에서 교안의 개념 관계를 말하지 마세요',
+}
+
+
+def retry_note(code):
+    """The retry instruction, naming the rule that failed (and what to change) when it is one of ours."""
+    base='\n이전 응답이 스키마/정책 검증에 실패했습니다.'
+    if code:
+        hint=RETRY_HINTS.get(code)
+        base+=' 사유 코드: '+code+(' — '+hint+'.' if hint else '.')
+    return base+' 정확한 JSON 하나만 반환하세요.'
 
 
 def validate_model_response(raw, allowed_ids, evidence_texts=(), with_relevance=False, student_question='', thinking=False):
@@ -467,9 +495,10 @@ def run_coaching(out, question, policy, teacher_approved, signing_secret, authen
     model_user=json.dumps(payload,ensure_ascii=False)
     system=(SYSTEM_BASE if thinking else SYSTEM)+('\n'+SYSTEM_OBJECTIVE if objective else '')+('\n'+SYSTEM_THINKING if thinking else '')
     errors=[]
+    rejected=[]  # our own rule codes, one per rejected attempt (never model text)
     for attempt in range(RETRY_LIMIT+1):
         try:
-            response=gateway.generate(system,model_user if attempt==0 else model_user+'\n이전 응답이 스키마/정책 검증에 실패했습니다. 정확한 JSON 하나만 반환하세요.')
+            response=gateway.generate(system,model_user if attempt==0 else model_user+retry_note(rejected[-1] if rejected else None))
             obj=validate_model_response(response.text,allowed,[v['text'] for v in id_map.values()]+basis_texts,
                 with_relevance=bool(objective),student_question=question,thinking=thinking)
             thread=reflection=support=None
@@ -565,22 +594,30 @@ def run_coaching(out, question, policy, teacher_approved, signing_secret, authen
             if errors:
                 # A rejected first attempt is still worth seeing after an accepted retry.
                 answer['model_errors']=errors[-3:]
+            if rejected:
+                answer['rejected']=rejected  # every rule that turned an attempt away, for the per-rule tally
             return answer
         except GatewayTimeout:
             # A timeout does not imply invalid JSON. Avoid another slow call.
             answer=_fallback_for(reason='model_timeout')
             answer['attempts']=attempt+1
             answer.update({'path':'fallback','fail':'model_timeout','grounding_state':ground_state})
+            if rejected:
+                answer['rejected']=rejected
             return answer
         except (GatewayFailure,InvalidModelOutput) as ex:
             # Gateway messages are written to be safe (status code or error class, never the
             # body, URL query or key); model output text is never recorded.
             # InvalidModelOutput carries only our own rule code, never model text.
             errors.append(type(ex).__name__+': '+str(ex)[:80])
+            if isinstance(ex,InvalidModelOutput):
+                rejected.append(str(ex)[:48])
     answer=_fallback_for(reason='model_validation_or_transport_failed')
     answer['attempts']=RETRY_LIMIT+1
     answer.update({'path':'fallback','grounding_state':ground_state,
                    'fail':(errors[0].split(': ',1)[-1] if errors else 'unknown')[:48]})
     # Kept with the stored coaching for operators; student and board views whitelist their fields.
     answer['model_errors']=errors[-3:]
+    if rejected:
+        answer['rejected']=rejected
     return answer
