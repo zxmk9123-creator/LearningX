@@ -678,18 +678,26 @@ def item_ids(model):
     return {key: {i['id'] for i in _active(model.get(key, []))} for key in ('concepts', 'relations', 'inquiry_seeds')}
 
 
-def reveal(text, model, student_texts):
-    """Spec §7, §12: a coach sentence must not tell a student a relation or a concept they did
-    not bring up. Returns a rule code or None."""
+def revealed_relations(text, model, student_texts):
+    """Relations whose two concepts the coach sentence names although the student has not brought up
+    both. `student_texts` must be what the student wrote, never the coach's own earlier words: a concept
+    the coach slipped in one turn is not "already said" in the next."""
     if not model or not text:
-        return None
+        return []
     said = _words(' '.join(t for t in student_texts if isinstance(t, str)))
     words = _words(text)
     concepts = {c['id']: c for c in _active(model.get('concepts', []))}
+    found = []
     for relation in _active(model.get('relations', [])):
         ends = [concepts.get(relation['from']), concepts.get(relation['to'])]
         if None in ends:
             continue
         if all(_said(c, words) for c in ends) and not all(_said(c, said) for c in ends):
-            return 'guardrail_reveals_relation'
-    return None
+            found.append(relation)
+    return found
+
+
+def reveal(text, model, student_texts):
+    """Spec §7, §12: a coach sentence must not tell a student a relation or a concept they did
+    not bring up. Returns a rule code or None."""
+    return 'guardrail_reveals_relation' if revealed_relations(text, model, student_texts) else None

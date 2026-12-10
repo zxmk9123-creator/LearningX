@@ -11,7 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 from verified_coaching import coach as signed_evidence_coach, verify as verify_signed_evidence, STEMS
 from .gateway import GatewayFailure, GatewayTimeout
-from .guardrails import GUARDRAIL_VERSION, _squash, followup_violation
+from .guardrails import GUARDRAIL_VERSION, _squash, copied_span, followup_violation
 from .level_rules import RUBRIC_VERSION, TIER, resolve_level, rule_tier
 from . import lesson_model as lm
 from . import thinking as tk
@@ -21,7 +21,7 @@ SCHEMA = 'nit_coaching_v1'
 RETRY_LIMIT = 1
 PROMPT_VERSION = 'coaching-prompt-v7'
 # Thinking-development dialogue rules (thread, reflection, stuck support, knowledge-model probes).
-THINKING_VERSION = 'thinking-v3'
+THINKING_VERSION = 'thinking-v4'
 # Every root rule a coaching decision depends on. Changing any of them starts a
 # fresh decision ledger, so old decisions are never replayed under new rules.
 ROOT_POLICY_VERSION = '+'.join((SCHEMA, PROMPT_VERSION, RUBRIC_VERSION, GUARDRAIL_VERSION, THINKING_VERSION))
@@ -266,12 +266,8 @@ def validate_model_response(raw, allowed_ids, evidence_texts=(), with_relevance=
     if q.count('?')>1 or '\n' in q or any(x in q for x in ('```','http://','https://','정답은','답은 ','따라서 정답','교수자 노트','시스템 프롬프트')):
         raise InvalidModelOutput('unsafe_followup_format')
     # Defensive source snippet copying check; this does not guarantee semantic safety.
-    normalized = lambda t:re.sub(r'\s+','',t).lower()
-    nq=normalized(q)
-    for source in evidence_texts:
-        st=normalized(source)
-        if len(nq)>=28 and nq in st or len(st)>=28 and st in nq:
-            raise InvalidModelOutput('source_text_leakage')
+    if copied_span(q,evidence_texts):
+        raise InvalidModelOutput('source_text_leakage')
     violation=followup_violation(q,student_question)
     if violation:
         raise InvalidModelOutput(violation)
@@ -501,7 +497,8 @@ def run_coaching(out, question, policy, teacher_approved, signing_secret, authen
                     raise InvalidModelOutput(soft[0])
                 support,support_dropped=tk.check_support(obj.get('support'),allowed=support_types,allowed_ids=allowed,
                     evidence_texts=[v['text'] for v in id_map.values()]+basis_texts,thread=thread,history=history,streak=streak,
-                    model=lesson_model,said=[*student_texts,question])
+                    model=lesson_model,said=[*student_texts,question],
+                    evidence_by_id={k:v['text'] for k,v in id_map.items()})
                 if reframe_due and not thread['reframe'] and thread['stage']!='final':
                     # The closing step must happen even when the model did not take it.
                     obj['follow_up_question']=tk.REFRAME_PROBE
