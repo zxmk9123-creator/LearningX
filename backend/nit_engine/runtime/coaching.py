@@ -21,7 +21,7 @@ SCHEMA = 'nit_coaching_v1'
 RETRY_LIMIT = 1
 PROMPT_VERSION = 'coaching-prompt-v7'
 # Thinking-development dialogue rules (thread, reflection, stuck support, knowledge-model probes).
-THINKING_VERSION = 'thinking-v6'
+THINKING_VERSION = 'thinking-v7'
 # Every root rule a coaching decision depends on. Changing any of them starts a
 # fresh decision ledger, so old decisions are never replayed under new rules.
 ROOT_POLICY_VERSION = '+'.join((SCHEMA, PROMPT_VERSION, RUBRIC_VERSION, GUARDRAIL_VERSION, THINKING_VERSION))
@@ -112,15 +112,66 @@ class InvalidModelOutput(Exception):
     pass
 
 
+_QUESTION_KEYS=('follow_up_question','followup_question','follow_up','followUpQuestion','next_question','question')
+_KEY_NAME=re.compile(r'^[A-Za-z_][A-Za-z0-9_]{0,31}$')
+_QUESTION_TEXT=re.compile(r'"(?:follow_up_question|followup_question|follow_up|followUpQuestion|next_question)"\s*:\s*"((?:[^"\\]|\\.)*)"')
+_QUESTION_SENTENCE=re.compile(r'[^\n.!?。]*\?')
+
+
+def _json_object(s):
+    """The JSON object in a model reply, however it is wrapped. Returns (obj, repair) where repair names
+    what had to be done to read it (None when the reply was plain JSON), or raises invalid_json.
+
+    Reads: bare JSON, fenced JSON, JSON with prose around it, JSON cut off by the output limit after the
+    follow-up question, and a reply that is just a question. Only the follow-up question is needed."""
+    s=(s or '').strip() if isinstance(s,str) else ''
+    if s.startswith('```'):
+        s=re.sub(r'^```[A-Za-z]*\s*|\s*```$','',s).strip()
+    try:
+        return json.loads(s),None
+    except (ValueError,TypeError):
+        pass
+    start,end=s.find('{'),s.rfind('}')
+    if 0<=start<end:
+        try:
+            found=json.loads(s[start:end+1])
+            if isinstance(found,dict):
+                return found,'json_extracted'
+        except ValueError:
+            pass
+    match=_QUESTION_TEXT.search(s)
+    if match:
+        try:
+            return {'follow_up_question':json.loads('"'+match.group(1)+'"')},'json_truncated'
+        except ValueError:
+            pass
+    if '{' not in s and '"' not in s[:2]:
+        sentences=[t.strip() for t in _QUESTION_SENTENCE.findall(s)]
+        if sentences:
+            return {'follow_up_question':sentences[-1]},'plain_text_question'
+    raise InvalidModelOutput('invalid_json')
+
+
 def _clean_json(s):
-    # Limited fenced JSON compatibility: reject surrounding prose.
-    s=s.strip()
-    if s.startswith('```json') and s.endswith('```'):
-        s=s[7:-3].strip()
-    elif s.startswith('```') and s.endswith('```'):
-        s=s[3:-3].strip()
-    try:return json.loads(s)
-    except (ValueError,TypeError) as ex:raise InvalidModelOutput('invalid_json') from ex
+    return _json_object(s)[0]
+
+
+def _tidy_question(q):
+    """Form repairs on the follow-up question; every safety rule still runs on the result.
+    Returns (question, repairs)."""
+    repairs=[]
+    tidy=' '.join(q.replace('```','').split())
+    if tidy!=q:
+        repairs.append('question_whitespace')
+    if tidy.count('?')>1:
+        tidy=tidy[:tidy.index('?')+1]  # the first question only
+        repairs.append('question_first_only')
+    if len(tidy)>180:
+        sentences=[t.strip() for t in _QUESTION_SENTENCE.findall(tidy)]
+        if sentences and 10<=len(sentences[0])<=180:
+            tidy=sentences[0]
+            repairs.append('question_shortened')
+    return tidy,repairs
 
 
 OPTIONAL_KEYS=frozenset(('question_frames','level_reason'))
@@ -274,12 +325,19 @@ def validate_model_response(raw, allowed_ids, evidence_texts=(), with_relevance=
     schema_version) are repaired or dropped and noted in obj['repairs']. They never cost the student the
     turn. The safety rules on the follow-up question below still reject the whole answer.
     """
-    obj=_clean_json(raw)
+    obj,how=_json_object(raw)
     if not isinstance(obj,dict):
         raise InvalidModelOutput('schema_not_object')
-    repairs=[]
+    repairs=[how] if how else []
     if not isinstance(obj.get('follow_up_question'),str):
-        raise InvalidModelOutput('schema_missing_follow_up_question')
+        alias=next((k for k in _QUESTION_KEYS[1:] if isinstance(obj.get(k),str)),None)
+        if not alias:
+            raise InvalidModelOutput('schema_missing_follow_up_question')
+        obj['follow_up_question']=obj[alias]
+        repairs.append('question_key_alias')
+    # Only the names of keys that were missing or unexpected are kept for operators, never their values.
+    wanted=({'evidence_ids'}|(THINKING_KEYS if thinking else set()))
+    missing=sorted(k for k in wanted if k not in obj)
     if not thinking and obj.get('question_level') not in LEVELS:
         raise InvalidModelOutput('unsupported_level_or_version')  # the level is the product in the legacy dialogue
     if thinking and obj.get('question_level') not in LEVELS:
@@ -293,11 +351,12 @@ def validate_model_response(raw, allowed_ids, evidence_texts=(), with_relevance=
     known=({'schema_version','question_level','evidence_ids','follow_up_question'}
            |({'goal_relevance'} if with_relevance else set())
            |(THINKING_KEYS|THINKING_OPTIONAL if thinking else OPTIONAL_KEYS))
-    extra=set(obj)-known
+    extra=set(obj)-known-set(_QUESTION_KEYS)
     if extra:
         repairs.append('extra_keys')
-        for key in extra:
-            del obj[key]
+    for key in set(obj)-known:
+        del obj[key]
+    obj['schema_keys']={'missing':missing[:6],'extra':sorted(k for k in extra if isinstance(k,str) and _KEY_NAME.match(k))[:6]}
     ids=obj.get('evidence_ids')
     if not isinstance(ids,list):
         ids=[]
@@ -308,7 +367,9 @@ def validate_model_response(raw, allowed_ids, evidence_texts=(), with_relevance=
         repairs.append('evidence_ids_trimmed')
     obj['evidence_ids']=kept
     obj['repairs']=repairs
-    q=obj['follow_up_question']
+    q,fixed=_tidy_question(obj['follow_up_question'])
+    obj['follow_up_question']=q
+    obj['repairs']=repairs=repairs+fixed
     if not isinstance(q,str) or not (10<=len(q)<=180) or not q.strip().endswith('?'):
         raise InvalidModelOutput('invalid_followup_question')
     if q.count('?')>1 or '\n' in q or any(x in q for x in ('```','http://','https://','정답은','답은 ','따라서 정답','교수자 노트','시스템 프롬프트')):
@@ -350,24 +411,32 @@ def _explicit_source_pages(question):
         question, re.IGNORECASE)}
 
 
-def _thinking_fallback(reason, history, question, objective=None):
+def _thinking_fallback(reason, history, question, objective=None, lesson_model=None, evidence_texts=()):
     """No validated model answer in a thinking conversation: a general probe not asked before
     (spec §11), no level, no thread. The stages so far still give the growth line."""
     # Even without a model the conversation still closes (reframe) and returns to the first question (drift).
     asked={_squash(q) for q in tk.coach_questions(history)}
     probe=tk.general_probe(history,question)
+    contextual=None
+    if not tk.is_stuck(question):
+        # Not a stock sentence: a question from the student's own words, checked like a model's question.
+        contextual=tk.contextual_probe(history,question,lesson_model,evidence_texts)
+        probe=contextual or probe
     reframe=tk.reframe_due(history) and _squash(tk.REFRAME_PROBE) not in asked
     drift=not reframe and tk.drifted(history,question,strict=True) and _squash(tk.ORIGIN_PROBE) not in asked
     if reframe:
         probe=tk.REFRAME_PROBE
     elif drift:
         probe=tk.ORIGIN_PROBE
+    contextual=contextual if probe==contextual else None
     answer={'mode':'DETERMINISTIC_FALLBACK','question_level':'analyze',
         'follow_up_question':probe,
         'evidence_refs':[], 'feedback':'', 'student_must_write_revision':True,
         'validation':'fallback', 'reason':reason, 'thinking':True, 'path':'fallback', 'fail':str(reason)[:48],
         'growth_summary':tk.growth_summary(tk.stages_of(history)),
         'stuck_support':bool(tk.stuck_streak(history,question))}
+    if contextual:
+        answer['contextual']=True  # built from the student's words, not a stock sentence (operators only)
     if reframe:
         answer['reframe']={'asked':True,'first':((tk.all_student_texts(history) or [question])[0])[:240]}
     if drift:
@@ -408,9 +477,11 @@ def run_coaching(out, question, policy, teacher_approved, signing_secret, authen
     server-built turns ({'turns', 'stages', 'explored', 'stuck_streak'}); lesson_model is the
     material's effective knowledge model (or None) used only to choose what to ask.
     """
+    id_map={}  # filled once the evidence is verified; the fallback reads it for its copy check
     def _fallback_for(level='analyze', reason='fallback'):
         if thinking:
-            return _thinking_fallback(reason, history, question, objective)
+            return _thinking_fallback(reason, history, question, objective, lesson_model,
+                                      [v['text'] for v in id_map.values()] if id_map else [])
         return _fallback(level, reason, objective)
     context=signed_evidence_coach(out,question,policy,teacher_approved,
         signing_secret,authenticated_student_id)
@@ -626,6 +697,9 @@ def run_coaching(out, question, policy, teacher_approved, signing_secret, authen
                     answer['conversation_turn']=conversation.get('turn')
             if obj.get('repairs'):
                 answer['repairs']=obj['repairs']  # form slips repaired or dropped; operators only
+            keys=obj.get('schema_keys') or {}
+            if keys.get('missing') or keys.get('extra'):
+                answer['schema_keys']=keys  # names only: which keys were missing or unexpected
             if errors:
                 # A rejected first attempt is still worth seeing after an accepted retry.
                 answer['model_errors']=errors[-3:]

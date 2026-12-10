@@ -397,8 +397,9 @@ class StuckTests(unittest.TestCase):
         self.assertEqual(result["follow_up_question"], tk.STUCK_PROBE_NEXT)
 
     def test_general_probes_do_not_repeat(self):
+        # Nothing in the student's words to build on (only filler words): the stock probes, never the same twice.
         history = {"turns": [{"student": "자기 이해가 왜 필요할까?", "coach": tk.GENERAL_PROBES[0]}]}
-        self.assertEqual(run(None, "일관된 태도를 보일 수 있을 것 같아요", history=history)["follow_up_question"],
+        self.assertEqual(run(None, "그런데 어떻게 그런지 정말로 그런가요", history=history)["follow_up_question"],
                          tk.GENERAL_PROBES[1])
 
     def test_turns_are_capped_to_first_and_latest_seven(self):
@@ -877,6 +878,29 @@ class EndpointTests(unittest.TestCase):
         self.assertEqual((paths["model_turns"], paths["retry_recovered"], paths["fallback_rate"]), (1, 1, 0.0))
         self.assertNotIn("rejected", body["coaching"])               # ops only, never on the student's screen
 
+    def test_form_repairs_and_contextual_fallbacks_are_counted_for_operators_only(self):
+        wrapped = SimpleNamespace(text="아래와 같습니다.\n" + json.dumps(
+            {"follow_up_question": "자기 이해가 있을 때와 없을 때 자녀를 대하는 태도는 어떻게 다를까요?", "extra_note": "x"},
+            ensure_ascii=False), provider="mock", model="mock")
+        g = gateway_of(wrapped)
+
+        def coach(out, student, text, policy, approved, *, use_model=True, objective=None, history=None,
+                  lesson_model=None, thinking=False):
+            return run(g, text, history=history, model=lesson_model)
+        with patch.object(nit, "coach_question", side_effect=coach), patch.object(nit, "model_gateway", return_value=object()):
+            body = self.client.post(f"/v1/sessions/{self.sid}/questions",
+                                    json={"question": "부모가 되기 전에 나를 이해해야 하는 이유는 무엇일까?"},
+                                    headers=self.h(self.student)).json()
+        self.assertEqual(body["coaching"]["mode"], "MODEL_VALIDATED")   # read, not thrown away
+        for hidden in ("repairs", "schema_keys", "contextual", "rejected"):
+            self.assertNotIn(hidden, body["coaching"])
+        paths = self.client.get(f"/v1/sessions/{self.sid}/coaching-paths", headers=self.h(self.faculty)).json()
+        self.assertEqual(paths["paths"], {"model": 1})
+        self.assertGreaterEqual(paths["repairs"].get("json_extracted", 0), 1)
+        self.assertIn("extra:extra_note", paths["schema_keys"])
+        self.assertIn("missing:thread", paths["schema_keys"])
+        self.assertEqual(paths["contextual_fallbacks"], 0)
+
     def test_levels_return_with_the_transition_flag(self):
         coach, _ = self.engine_coach([answer()])
         with patch.dict(os.environ, {"NIT_STUDENT_LEVEL_VISIBLE": "1"}), \
@@ -894,7 +918,9 @@ class EndpointTests(unittest.TestCase):
                                         json={"question": "부모가 되기 전에 나를 이해해야 하는 이유는 무엇일까?"},
                                         headers=self.h(self.student))
         self.assertEqual(response.status_code, 201, response.text)
-        self.assertEqual(response.json()["coaching"]["follow_up_question"], tk.GENERAL_PROBES[0])
+        question = response.json()["coaching"]["follow_up_question"]
+        self.assertNotIn(question, tk.GENERAL_PROBES)   # not a stock sentence: it is built from the student's words
+        self.assertTrue(question.endswith("?") and "\u2018" in question, question)
 
     def test_lesson_model_review_api(self):
         self.store_model()
