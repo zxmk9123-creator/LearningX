@@ -133,7 +133,7 @@ def approve_material(out:Path, reviewer:str, selection:list[dict]):
     except (ValueError,PermissionError,KeyError) as exc:raise HTTPException(422,"Evidence approval rejected") from exc
 
 def coach_question(out:Path, student:str, question:str, policy:str, teacher_approved:bool, *, use_model=True, objective=None, history=None,
-                   lesson_model=None, thinking=False, anchor=None):
+                   thinking=False, anchor=None):
     *_,run_coaching,Gateway=_modules()
     signing=os.getenv("NIT_REVIEW_SIGNING_KEY","")
     if len(signing)<32:raise HTTPException(503,"Approval verification key not configured")
@@ -144,7 +144,6 @@ def coach_question(out:Path, student:str, question:str, policy:str, teacher_appr
         if history:options["history"]=history
         if thinking:
             options["thinking"]=True
-            options["lesson_model"]=lesson_model
             if anchor:options["anchor"]=anchor
         return run_coaching(out,question,policy,teacher_approved,signing,student,gateway,**options)
     except PermissionError as exc:raise HTTPException(409,"No usable faculty-signed evidence or course policy denies coaching") from exc
@@ -155,17 +154,6 @@ def coach_question(out:Path, student:str, question:str, policy:str, teacher_appr
             raise HTTPException(503,"Model provider is not configured") from exc
         raise
 
-def lesson_gateway():
-    """Gateway for building a lesson model: longer answers and deadline than a coaching turn."""
-    try:
-        *_,Gateway=_modules()
-        # A long build call is not repeated after a timeout (budget 0): the build is retried as a whole.
-        return Gateway(max_tokens=int(os.getenv("NIT_LESSON_MODEL_MAX_TOKENS","2048")),
-                       timeout=int(os.getenv("NIT_LESSON_MODEL_TIMEOUT","90")), budget=0)
-    except Exception as exc:
-        if exc.__class__.__name__=="GatewayFailure" or isinstance(exc,HTTPException):
-            return None
-        raise
 
 def signed_evidence(out:Path):
     """Faculty-signed evidence items ({page, block_id, text}); empty when none verify."""
@@ -174,16 +162,6 @@ def signed_evidence(out:Path):
     if len(signing)<32:raise HTTPException(503,"Approval verification key not configured")
     try:return verify(out,signing)
     except (PermissionError,ValueError,FileNotFoundError,KeyError):return []
-
-def lesson_model_module():
-    _modules()
-    from runtime import lesson_model
-    return lesson_model
-
-def research_module():
-    _modules()
-    from runtime import research
-    return research
 
 def thinking_module():
     _modules()

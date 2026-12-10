@@ -17,29 +17,13 @@ from learningx import engine_adapter as nit  # noqa: E402
 
 nit._modules()
 import runtime.coaching as engine  # noqa: E402
-import runtime.lesson_model as lm  # noqa: E402
 import runtime.thinking as tk  # noqa: E402
 
 BLOCK = ("애착은 생애 초기 양육자와의 상호작용에서 형성되며 이후 대인 관계의 기본 틀로 작동한다고 알려져 있다. "
          "부모의 자기 이해는 양육 태도의 일관성에 영향을 준다.")
 EVIDENCE = [{"page": 12, "block_id": "b0034", "text": BLOCK}]
-PROPOSAL = {
-    "concepts": [
-        {"term": "부모의 자기 이해", "aliases": ["자기 이해"], "summary": "부모가 자신을 아는 것", "evidence_ids": ["p12:b0034"]},
-        {"term": "양육 태도의 일관성", "aliases": ["일관성"], "summary": "양육 태도가 한결같음", "evidence_ids": ["p12:b0034"]},
-    ],
-    "relations": [{"type": "influences", "from": "부모의 자기 이해", "to": "양육 태도의 일관성", "evidence_ids": ["p12:b0034"]}],
-    "inquiry_seeds": [],
-}
 QUESTION = "자기 이해가 있을 때와 없을 때 자녀를 대하는 태도는 어떻게 다를까요?"
 ALLOWED = ["p12:b0034"]
-
-
-def lesson():
-    items, dropped = lm.validate_items([PROPOSAL], EVIDENCE)
-    return {"schema_version": lm.SCHEMA, "evidence_fingerprint": lm.evidence_fingerprint_of(EVIDENCE),
-            "generation_policy": lm.GENERATION_POLICY_VERSION, **items, "misconceptions": [], "counts": {},
-            "stats": {"dropped": dropped}}
 
 
 def validate(raw, **kw):
@@ -109,57 +93,49 @@ class ParserTests(unittest.TestCase):
 
 
 class ContextualProbeTests(unittest.TestCase):
-    def setUp(self):
-        self.model = lesson()
-
-    def test_built_from_a_concept_the_student_named(self):
-        q = tk.contextual_probe({"turns": []}, "자기 이해가 왜 필요한지 모르겠어요 정말로", self.model, [BLOCK])
-        self.assertIn("부모의 자기 이해", q)
+    def test_built_from_a_word_the_student_wrote(self):
+        q = tk.contextual_probe({"turns": []}, "광고 모델의 신뢰성이 설득에 영향을 주나요?", [])
+        self.assertIn("신뢰성", q)
         self.assertTrue(q.endswith("?") and q.count("?") == 1)
         self.assertNotIn(q, tk.GENERAL_PROBES)
 
-    def test_built_from_a_word_when_there_is_no_lesson_model(self):
-        q = tk.contextual_probe({"turns": []}, "광고 모델의 신뢰성이 설득에 영향을 주나요?", None, [])
-        self.assertIn("신뢰성", q)
-
     def test_never_repeats_and_moves_to_the_next_form(self):
         text = "자기 이해가 왜 필요한지 모르겠어요 정말로"
-        first = tk.contextual_probe({"turns": []}, text, self.model, [])
-        second = tk.contextual_probe({"turns": [{"student": text, "coach": first}]}, text, self.model, [])
+        first = tk.contextual_probe({"turns": []}, text, [])
+        second = tk.contextual_probe({"turns": [{"student": text, "coach": first}]}, text, [])
         self.assertNotEqual(first, second)
         self.assertTrue(second)
 
     def test_nothing_to_build_on_gives_none(self):
-        self.assertIsNone(tk.contextual_probe({"turns": []}, "그런데 어떻게 그런지 정말로 그런가요", None, []))
+        self.assertIsNone(tk.contextual_probe({"turns": []}, "그런데 어떻게 그런지 정말로 그런가요", []))
 
-    def test_never_tells_a_relation_or_copies_the_lesson(self):
-        # a student who names both concepts gets a question about one, never a statement of how they relate
-        q = tk.contextual_probe({"turns": []}, "자기 이해와 일관성이 관련 있나요 궁금해요", self.model, [BLOCK])
+    def test_never_copies_the_lesson(self):
+        q = tk.contextual_probe({"turns": []}, "자기 이해와 일관성이 관련 있나요 궁금해요", [BLOCK])
         self.assertIsNone(engine.followup_violation(q, "자기 이해와 일관성이 관련 있나요 궁금해요"))
         self.assertFalse(engine.copied_span(q, [BLOCK]))
 
 
 class FallbackUsesItTests(unittest.TestCase):
-    def run_with(self, replies, text, history=None, model=None):
+    def run_with(self, replies, text, history=None):
         g = Mock()
         g.generate.side_effect = list(replies)
         with patch.object(engine, "signed_evidence_coach", return_value={"evidence": EVIDENCE}), \
              patch.object(engine, "verify_signed_evidence", return_value=EVIDENCE):
             return engine.run_coaching(Path(TEMP.name), text, "PERMITTED", True, "s" * 40, "student", g,
-                                       history=history, lesson_model=model, thinking=True)
+                                       history=history, thinking=True)
 
     def reply(self, text):
         return SimpleNamespace(text=text, provider="mock", model="mock")
 
     def test_when_the_model_cannot_be_used_the_student_still_gets_a_question_about_their_words(self):
-        result = self.run_with([self.reply("모르겠습니다"), self.reply("{}")], "자기 이해가 왜 필요한지 궁금합니다 정말로", model=lesson())
+        result = self.run_with([self.reply("모르겠습니다"), self.reply("{}")], "광고 모델의 신뢰성이 설득에 영향을 주나요?")
         self.assertEqual(result["mode"], "DETERMINISTIC_FALLBACK")
         self.assertTrue(result["contextual"])
-        self.assertIn("부모의 자기 이해", result["follow_up_question"])
+        self.assertIn("신뢰성", result["follow_up_question"])
         self.assertNotIn(result["follow_up_question"], tk.GENERAL_PROBES)
 
     def test_a_stuck_student_still_gets_the_stuck_probe_not_a_word_from_a_short_reply(self):
-        result = self.run_with([self.reply("x"), self.reply("y")], "모르겠어요", model=lesson())
+        result = self.run_with([self.reply("x"), self.reply("y")], "모르겠어요")
         self.assertNotIn("contextual", result)
         self.assertEqual(result["follow_up_question"], tk.STUCK_PROBE)
 

@@ -8,7 +8,6 @@ state is recomputed from the stored turns every time; nothing about a student is
 import re
 
 from .guardrails import _squash, copied_span, followup_violation, grounded_in, similarity
-from . import lesson_model as lm
 
 STAGES = ('reason', 'hypothesis', 'counterexample', 'application', 'final')
 STAGE_LABELS = {'reason': '이유 탐색', 'hypothesis': '가설 형성', 'counterexample': '반례 검토',
@@ -89,12 +88,6 @@ def stages_of(history):
     return [s for s in (history.get('stages') or [])[:200] if s in STAGES]
 
 
-def explored_of(history):
-    if not isinstance(history, dict):
-        return []
-    return [s for s in dict.fromkeys(history.get('explored') or []) if isinstance(s, str)][:100]
-
-
 def stuck_streak(history, text):
     """Stuck turns in a row, counting this one."""
     if not is_stuck(text):
@@ -143,19 +136,16 @@ def similar_to_previous(question, history):
     return any(similarity(question, q) >= SIMILAR_AT for q in coach_questions(history)[-4:])
 
 
-def origin_terms(history, model=None):
-    """The first question and the lesson concept names in it: what a drifting talk is tied back to."""
+def origin_terms(history):
+    """The first question: what a drifting talk is tied back to."""
     texts = all_student_texts(history)
-    if not texts:
-        return ''
-    terms = [c['term'] for c in lm.ground(model, texts[0])][:6] if model else []
-    return ' '.join([texts[0], *terms])
+    return texts[0] if texts else ''
 
 
-def drifted(history, text, model=None, strict=False):
+def drifted(history, text, strict=False):
     """The student's words share nothing with the first question (a hint; the model also judges).
     strict (no model to judge): the previous answer has to have left it too."""
-    origin = _roots(origin_terms(history, model))
+    origin = _roots(origin_terms(history))
     if not origin or is_stuck(text) or origin & _roots(text):
         return False
     if strict:
@@ -164,8 +154,8 @@ def drifted(history, text, model=None, strict=False):
     return True
 
 
-def touches_origin(question, history, model=None):
-    origin = _roots(origin_terms(history, model))
+def touches_origin(question, history):
+    origin = _roots(origin_terms(history))
     return not origin or bool(origin & _roots(question))
 
 
@@ -221,13 +211,9 @@ def _fill(template, word):
     return template.format(w=word, wa='과' if final else '와', ira='이라' if final else '라')
 
 
-def _focus_word(text, model):
-    """The one thing in the student's words to ask about: a lesson concept they named, else their
-    longest noun-like word. None when they wrote nothing to build on."""
-    if model:
-        found = lm.ground(model, text)
-        if found:
-            return min((c['term'] for c in found), key=lambda t: (len(t) > 14, -len(t)))[:20]
+def _focus_word(text):
+    """The one thing in the student's words to ask about: their longest noun-like word. None when they
+    wrote nothing to build on."""
     best = ''
     for word in _TOKEN.findall(str(text or '')):
         if word in _STOP or word[:2] in _FUNCTION_ROOTS or _PREDICATE_END.search(word):
@@ -240,21 +226,20 @@ def _focus_word(text, model):
     return best[:14] or None
 
 
-def contextual_probe(history, text, model=None, evidence_texts=()):
+def contextual_probe(history, text, evidence_texts=()):
     """A follow-up built from what the student just wrote, for when no model answer can be used.
 
-    It passes the same safety rules as a model's question (copying, echo, relation told) and is never one
+    It passes the same safety rules as a model's question (copying, echo) and is never one
     already asked. None when the student gave nothing to build on; the caller then uses a general probe."""
-    word = _focus_word(text, model)
+    word = _focus_word(text)
     if not word:
         return None
     asked = {_squash(q) for q in coach_questions(history)}
-    said = [*all_student_texts(history), str(text or '')]
     for template in FOCUS_PROBES:
         question = _fill(template, word)
         if _squash(question) in asked or similar_to_previous(question, history):
             continue
-        if followup_violation(question, text) or copied_span(question, evidence_texts) or lm.reveal(question, model, said):
+        if followup_violation(question, text) or copied_span(question, evidence_texts):
             continue
         return question
     return None
@@ -300,7 +285,7 @@ class ThreadError(ValueError):
     """Carries only our own rule code, never model text."""
 
 
-def check_reflection(value, student_text, model=None, student_texts=(), coach_texts=()):
+def check_reflection(value, student_text):
     """One 해요체 sentence that picks up what the student just said (spec §7 '반드시')."""
     if not isinstance(value, str):
         raise ThreadError('reflection_missing')
@@ -317,13 +302,6 @@ def check_reflection(value, student_text, model=None, student_texts=(), coach_te
         raise ThreadError('reflection_not_korean')
     if not echoes_student(text, student_text):
         raise ThreadError('reflection_ignores_student')
-    # Naming a lesson concept for the student's own paraphrase is fine (spec Appendix A, turn 1);
-    # stating how two concepts relate is telling the lesson.
-    # Words already on the table (the student's, and the coach's earlier questions) are not new: a student
-    # often paraphrases the very concept the coach named, and the reflection only echoes what the student
-    # said. The follow-up question and support messages do not get this allowance (see check_follow_up).
-    if model and lm.reveal(text, model, [*student_texts, *coach_texts, student_text]):
-        raise ThreadError('reflection_tells_lesson')
     return text
 
 
@@ -341,38 +319,35 @@ def _first_sentence(text):
     return parts[0].replace('?', '').strip()
 
 
-def settle_reflection(value, student_text, model=None, student_texts=(), coach_texts=()):
+def settle_reflection(value, student_text):
     """(reflection or None, flag). A reflection off form is trimmed to its first sentence once; if it
     still breaks a rule it is left out. The question is never lost for it, and nothing that failed a
     rule (an answer hint, a lesson relation, praise, another language) ever reaches the student."""
     try:
-        return check_reflection(value, student_text, model, student_texts, coach_texts), None
+        return check_reflection(value, student_text), None
     except ThreadError as first:
         code = str(first)
     if code in ('reflection_not_one_sentence', 'reflection_not_polite'):
         trimmed = _first_sentence(value)
         if trimmed and trimmed != ' '.join(str(value or '').split()):
             try:
-                return check_reflection(trimmed, student_text, model, student_texts, coach_texts), 'reflection_trimmed'
+                return check_reflection(trimmed, student_text), 'reflection_trimmed'
             except ThreadError as second:
                 code = str(second)
     return None, 'reflection_dropped:' + code
 
 
-def check_follow_up(question, student_text, history, model=None):
+def check_follow_up(question, student_text, history):
     """Thinking-mode extras on top of the existing follow-up validation."""
     if _BREAK.search(question):
         raise ThreadError('guardrail_multiple_sentences')
     if _squash(question) in {_squash(q) for q in coach_questions(history)}:
         raise ThreadError('guardrail_repeats_follow_up')
-    code = lm.reveal(question, model, [*all_student_texts(history), student_text])
-    if code:
-        raise ThreadError(code)
     return question
 
 
-def check_thread(value, *, model=None, slice_=None, explored=()):
-    """The model's thinking state with IDs checked against the knowledge model (spec §9)."""
+def check_thread(value):
+    """The model's thinking state (spec §9). Grounding and probe stay empty: there is no knowledge model."""
     if not isinstance(value, dict):
         raise ThreadError('thread_missing')
     stage = value.get('stage')
@@ -380,26 +355,12 @@ def check_thread(value, *, model=None, slice_=None, explored=()):
         raise ThreadError('thread_stage_invalid')
     claims = [' '.join(c.split())[:120] for c in (value.get('claims') or [])[:MAX_CLAIMS]
               if isinstance(c, str) and c.strip()] if isinstance(value.get('claims'), list) else []
-    known = lm.item_ids(model) if model else {'concepts': set(), 'relations': set(), 'inquiry_seeds': set()}
-    grounding = value.get('grounding') if isinstance(value.get('grounding'), dict) else {}
-    concepts = [c for c in dict.fromkeys(grounding.get('concepts') or []) if c in known['concepts']][:8] \
-        if isinstance(grounding.get('concepts'), list) else []
-    relations = [r for r in dict.fromkeys(grounding.get('relations') or []) if r in known['relations']][:8] \
-        if isinstance(grounding.get('relations'), list) else []
     shift = ' '.join(value['shift'].split())[:100] if isinstance(value.get('shift'), str) else ''
-    probe = value.get('probe') if isinstance(value.get('probe'), dict) else {}
-    seed = probe.get('seed_id')
-    if isinstance(seed, str) and seed in set(explored):
-        raise ThreadError('guardrail_repeats_seed')
-    offered = {s['id'] for s in (slice_ or {}).get('seeds', [])}
-    # Grounded only when the seed was actually offered for this turn (none offered: nothing is grounded).
-    if not (isinstance(seed, str) and seed in known['inquiry_seeds'] and seed in offered):
-        seed = None
     activities = [a for a in dict.fromkeys(value.get('activities') or []) if a in ACTIVITIES][:2] \
         if isinstance(value.get('activities'), list) else []
     concern = value.get('concern') if value.get('concern') in CONCERNS else None
-    return {'stage': stage, 'claims': claims, 'grounding': {'concepts': concepts, 'relations': relations},
-            'shift': shift, 'probe': {'seed_id': seed, 'grounded': seed is not None},
+    return {'stage': stage, 'claims': claims, 'grounding': {'concepts': [], 'relations': []},
+            'shift': shift, 'probe': {'seed_id': None, 'grounded': False},
             # Lenient on purpose: a missing or odd value is simply not recorded, never fatal.
             'activities': activities, 'concern': concern, 'progress': clean_progress(value.get('progress')),
             'reframe': value.get('reframe') is True}
@@ -417,7 +378,7 @@ def clean_progress(value):
 _NORMAL = re.compile(r'\s+')
 
 
-def check_support(value, *, allowed, allowed_ids, evidence_texts, thread, history, streak, model, said, evidence_by_id=None):
+def check_support(value, *, allowed, allowed_ids, evidence_texts, thread, history, streak, said, evidence_by_id=None):
     """One short, validated support message, or (None, reason). A bad support never fails the turn.
 
     hint / compare / example give a direction, a thing to compare or a concrete case and must not tell the
@@ -453,8 +414,6 @@ def check_support(value, *, allowed, allowed_ids, evidence_texts, thread, histor
             return None, 'support_define_reasoning'
         if not student_term_in(text, said[-1] if said else ''):
             return None, 'support_define_off_term'
-        if model and lm.reveal(text, model, said):
-            return None, 'support_tells_lesson'
     elif kind == 'explain':
         repeated = (thread or {}).get('concern') == 'misconception' and concern_streak(history) >= 1
         if not ids or not (repeated or streak >= 2):
@@ -465,14 +424,9 @@ def check_support(value, *, allowed, allowed_ids, evidence_texts, thread, histor
             cited = [evidence_by_id[i] for i in ids if i in evidence_by_id]
             if not grounded_in(text, cited):
                 return None, 'support_explain_ungrounded'
-            for relation in lm.revealed_relations(text, model, said):
-                if relation.get('status') == 'inferred' or not set(relation.get('evidence_ids') or ()) & set(ids):
-                    return None, 'support_explain_unsupported_relation'
     else:
         if _LEAK.search(text):
             return None, 'support_answer_leak'
-        if model and lm.reveal(text, model, said):
-            return None, 'support_tells_lesson'
     return {'type': kind, 'text': text, 'evidence_ids': ids[:3]}, None
 
 

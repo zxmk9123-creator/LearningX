@@ -446,7 +446,7 @@ def _thinking_history(texts: list[str], latest: dict) -> dict:
     in the stored coaching for what the coach did. Older rows without a log still get their texts."""
     log = _turn_log(latest)
     offset = len(texts) - len(log)  # log entries belong to the latest turns
-    turns, stages, explored, activities = [], [], [], []
+    turns, stages, activities = [], [], []
     reframed = False
     for index, text in enumerate(texts):
         entry = log[index - offset] if 0 <= index - offset < len(log) else {}
@@ -456,8 +456,6 @@ def _thinking_history(texts: list[str], latest: dict) -> dict:
         turns.append({"student": text, **({"coach": coach} if coach else {})})
         if entry.get("stage"):
             stages.append(entry["stage"])
-        if entry.get("seed"):
-            explored.append(entry["seed"])
         activities.extend(a for a in entry.get("act") or [] if isinstance(a, str))
         reframed = reframed or bool(entry.get("reframe"))
     streak = 0
@@ -470,21 +468,20 @@ def _thinking_history(texts: list[str], latest: dict) -> dict:
         if entry.get("concern") != "misconception":
             break
         concern += 1
-    return {"turns": turns, "stages": stages, "explored": explored, "stuck_streak": streak,
+    return {"turns": turns, "stages": stages, "stuck_streak": streak,
             "activities": activities, "concern_streak": concern, "reframed": reframed}
 
 
 def _with_turn(db, s: ClassSession, coaching: dict, previous: dict | None) -> dict:
-    """Append this turn to the coach's turn log (stored with the coaching, no extra query) and add
-    the knowledge-model counts. Only IDs, stages and the coach's own question are kept."""
+    """Append this turn to the coach's turn log (stored with the coaching, no extra query).
+    Only stages and the coach's own question are kept."""
     if not thinking_enabled():
         return coaching
     log = _turn_log(previous)
     validated = coaching.get("mode") == "MODEL_VALIDATED"
     thread = coaching.get("thread") if validated and isinstance(coaching.get("thread"), dict) else None
-    seed = ((thread or {}).get("probe") or {}).get("seed_id")
     entry = {"follow_up": coaching.get("follow_up_question"), "stage": (thread or {}).get("stage"),
-             "seed": seed if isinstance(seed, str) else None, "stuck": bool(coaching.get("stuck_support")),
+             "stuck": bool(coaching.get("stuck_support")),
              # How this turn's answer came about: model / model_retry / fallback / ledger, and why it fell back.
              "path": "ledger" if coaching.get("decision_source") == "ledger" else coaching.get("path"),
              "ground": coaching.get("grounding_state"), "fail": coaching.get("fail"),

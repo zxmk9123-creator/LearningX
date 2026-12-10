@@ -22,7 +22,6 @@ from .ingest_queue import router as ingest_router
 from .guest import router as guest_router, is_guest
 from .classroom import router as classroom_router
 from .objectives import router as objectives_router
-from . import lesson_models  # noqa: F401  retired feature; keeps its tables registered (schema unchanged)
 from .neon_identity import router as neon_identity_router
 
 app=FastAPI(title="LearningX NIT Backend",version="0.1.0",docs_url=None,redoc_url=None)

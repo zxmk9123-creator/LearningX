@@ -13,15 +13,14 @@ from verified_coaching import coach as signed_evidence_coach, verify as verify_s
 from .gateway import GatewayFailure, GatewayTimeout
 from .guardrails import GUARDRAIL_VERSION, _squash, copied_span, followup_violation
 from .level_rules import RUBRIC_VERSION, TIER, resolve_level, rule_tier
-from . import lesson_model as lm
 from . import thinking as tk
 
 LEVELS = frozenset(('clarify','apply','analyze','evaluate','create'))
 SCHEMA = 'nit_coaching_v1'
 RETRY_LIMIT = 1
-PROMPT_VERSION = 'coaching-prompt-v7'
+PROMPT_VERSION = 'coaching-prompt-v8'
 # Thinking-development dialogue rules (thread, reflection, stuck support, knowledge-model probes).
-THINKING_VERSION = 'thinking-v8'
+THINKING_VERSION = 'thinking-v9'
 # Every root rule a coaching decision depends on. Changing any of them starts a
 # fresh decision ledger, so old decisions are never replayed under new rules.
 ROOT_POLICY_VERSION = '+'.join((SCHEMA, PROMPT_VERSION, RUBRIC_VERSION, GUARDRAIL_VERSION, THINKING_VERSION))
@@ -52,21 +51,17 @@ student_question은 이번 학생 발화입니다. 질문일 수도, 주장이�
 필수 키에 thread와 reflection을 추가하세요.
 - thread.stage: 이번 발화에서 읽은 사고 단계. reason(이유·배경을 궁금해함), hypothesis(자기 가설이나 인과 연결을 제시), counterexample(반례나 조건을 받아 가설을 검토·수정), application(사례에 적용하거나 요인을 나눠 봄), final(교수자에게 보낼 자기 질문을 완성) 중 하나입니다. 순서대로만 가지 않으니 이번 발화를 기준으로 읽으세요.
 - thread.claims: 학생이 스스로 만든 주장·가설·인과 연결을 학생의 말로 짧게(최대 3개, "A → B" 형태 가능). 학생이 말하지 않은 것은 넣지 마세요.
-- thread.grounding: claims가 연결되는 lesson_model의 concepts와 relations ID 목록({"concepts": [], "relations": []}). 없으면 빈 배열입니다.
 - thread.shift: 직전 발화와 비교한 생각의 변화 한 문장(없으면 빈 문자열).
-- thread.probe: 이번 질문이 겨냥한 탐구 지점 {"seed_id": lesson_model.seeds의 id 또는 null, "grounded": true/false}.
 - reflection: 학생이 방금 한 말을 학생의 단어로 짚는 해요체 한 문장(물음표 없이, 80자 이내). "좋은 질문이에요" 같은 일반적인 칭찬은 쓰지 마세요. 학생이 말하지 않은 교안 개념이나 관계를 넣지 마세요. 생각이 바뀌었다면 무엇이 바뀌었는지 짚으세요.
-- follow_up_question: 학생 생각의 구체적 지점(주장, 가정, 조건, 빠진 요인) 하나만 겨냥한 질문 한 문장. 반례는 질문 형태로만 던지고 학생 생각이 틀렸다고 단정하지 마세요. lesson_model.recommended_seed가 있으면 그 hint를 재료로 학생의 말에 맞게 다듬되, 관계나 정의를 알려 주는 문장으로 바꾸지 마세요. explored_seeds의 탐구 지점과 conversation의 coach 질문을 되풀이하지 마세요. 학생 대신 완성된 질문을 만들어 주지 마세요.
+- follow_up_question: 학생 생각의 구체적 지점(주장, 가정, 조건, 빠진 요인) 하나만 겨냥한 질문 한 문장. 반례는 질문 형태로만 던지고 학생 생각이 틀렸다고 단정하지 마세요. 관계나 정의를 알려 주는 문장으로 묻지 말고, conversation의 coach 질문을 되풀이하지 마세요. 학생 대신 완성된 질문을 만들어 주지 마세요.
 - 단계별 방향: reason이면 배경(있을 때와 없을 때의 차이, 왜 필요한지)을, hypothesis이면 가설의 조건이나 반례 하나를, counterexample이면 수정한 생각을 사례에 적용해 보도록, application에서 요인이 둘 이상이면 요인을 구분할 판단 방법을 물으세요. 생각이 충분히 발전했다면 교수님께 묻고 싶은 질문을 학생이 직접 만들어 보도록 요청하세요. final이면 처음과 지금 질문의 차이를 reflection에 짚고, follow_up_question으로 이 질문을 교수자에게 전달해 볼지 물으세요.
 - stuck이 있으면 학생이 막힌 상태입니다. 부담을 낮춘 짧은 질문(예: 어느 부분이 가장 헷갈리나요?)을 하세요.
 - question_frames: payload.question_frames.allowed가 true인 첫 질문에서만 학생 질문의 단어를 살려 한 단계 위 질문을 학생이 직접 완성하게 하는 질문 틀(빈칸 ___이 있고 ?로 끝나는 질문, 명령형 금지) 1~2개를 주세요. allowed가 false이면 반드시 빈 배열로 두세요.
 - selected_passage가 있으면 학생이 교안에서 고른 구절입니다. 그 구절의 낱말을 살려 학생이 말한 지점을 짚되, 구절을 그대로 인용해 되풀이하거나 설명하지 마세요.
-- lesson_model.seeds 중 origin이 external인 항목의 basis는 교수자가 확인한 교안 밖 분야 지식의 배경입니다. 질문을 더 날카롭게 만드는 데만 쓰고, basis의 내용을 reflection, follow_up_question, support에 서술하거나 옮기지 마세요. 외부 사실을 학생에게 알려 주는 문장은 쓰지 않습니다.
-- lesson_model이 없거나 비어 있으면 일반 탐구 질문(이유·조건·반례)으로 되묻고 probe는 {"seed_id": null, "grounded": false}로 두세요.
 - level_reason은 쓰지 마세요. growth_summary는 선택 키입니다.
 [연속성·진단·지원 규칙]
-- origin은 학생의 처음 질문과 그 안의 교안 개념입니다. 학생이 다른 곳으로 흐르면 thread.concern을 "drift"로 표시하고, follow_up_question은 처음 질문의 핵심 개념과 학습목표(learning_objective)로 되돌아오는 연결 질문으로 쓰세요. 평소에도 학생의 답이 처음 질문의 어느 부분에 답이 되었고 어느 부분이 남았는지 이어서 물으세요.
-- 학생의 말이 allowed_evidence, lesson_model, confirmed_misconceptions와 어긋나 보이면(오개념 의심) 맞다고 받아 주지 말고 thread.concern을 "misconception"으로 표시하세요. 단정하지 말고 견줄 대상, 반례, 구체적 사례를 질문 형태로 던져 학생이 스스로 어긋남을 발견하게 하세요. 확실하지 않으면 concern은 비워 두세요.
+- origin은 학생의 처음 질문입니다. 학생이 다른 곳으로 흐르면 thread.concern을 "drift"로 표시하고, follow_up_question은 처음 질문의 핵심 개념과 학습목표(learning_objective)로 되돌아오는 연결 질문으로 쓰세요. 평소에도 학생의 답이 처음 질문의 어느 부분에 답이 되었고 어느 부분이 남았는지 이어서 물으세요.
+- 학생의 말이 allowed_evidence와 어긋나 보이면(오개념 의심) 맞다고 받아 주지 말고 thread.concern을 "misconception"으로 표시하세요. 단정하지 말고 견줄 대상, 반례, 구체적 사례를 질문 형태로 던져 학생이 스스로 어긋남을 발견하게 하세요. 확실하지 않으면 concern은 비워 두세요.
 - done_activities는 지금까지 시킨 사고 활동입니다. thread.activities에 이번 follow_up_question이 시키는 활동을 next_activities에서 1~2개 골라 적으세요(reason/compare/counterexample/example/condition/criterion/rewrite). 이미 한 질문이나 같은 틀을 되풀이하지 말고 아직 다루지 않은 영역을 물으세요.
 - thread.progress: 학생의 이번 발화를 Paul-Elder 기준으로 읽습니다. accuracy, relevance, logic, depth를 각각 ok/partial/weak 중 하나로, change는 직전 학생 발화와 비교해 first(첫 발화)/improved/same/regressed 중 하나로 쓰세요. 사고 단계 이름이 바뀌었다는 이유만으로 improved로 쓰지 말고 정확성, 논리, 깊이가 실제로 나아졌는지로 판단하세요.
 - scaffold.allowed는 이번에 허용된 지원 유형입니다. 학생이 막혔거나(stuck) 같은 곳에서 어긋남이 반복될 때만 허용된 유형 하나로 support {"type": hint|compare|example|explain, "text": 해요체 140자 이내 서술(물음표 없이), "evidence_ids": []}를 추가하세요. hint는 살펴볼 방향, compare는 견줄 대상, example은 구체적 사례만 주고 정답이나 개념 사이의 관계를 서술하지 마세요. explain은 scaffold.allowed에 있을 때만, allowed_evidence의 근거 ID를 달고 근거에 있는 내용만 짧게 직접 설명하세요. 지원이 필요 없으면 support를 생략하세요.
@@ -81,23 +76,12 @@ RELEVANCE = frozenset(('direct','prerequisite','out_of_unit','insufficient_conte
 SYSTEM_OBJECTIVE = '''교수자가 정한 단원 학습목표(learning_objective)가 함께 주어집니다.
 question_level은 학습목표나 지원 정도와 무관하게 학생 질문 자체가 요구하는 사고로만 판정하세요. 목표와 비슷해 보인다는 이유로 높이지 마세요.
 goal_relevance는 질문이 목표에 직접 연결되면 direct, 목표의 선행 이해에 도움이 되면 prerequisite, 단원 밖이면 out_of_unit, 판단할 맥락이 부족하면 insufficient_context입니다.
-process_weights가 있으면 각 사고 과정의 강조 수준(1~5, 1은 다루지 않음)이고 process는 그 가중평균에 가장 가까운 과정입니다. follow_up_question은 목표의 사고 과정(process)과 연결되는 다음 한 단계만 묻고, 지원 정도(support)에 맞추세요. minimal은 필요한 자료나 관점만 짧게, directional은 살펴볼 방향을 제시, stepwise는 학생이 바로 할 수 있는 첫 단계를 구체적으로 묻습니다. 어떤 경우에도 정답이나 해설을 주지 마세요.
+follow_up_question은 학습목표로 이어지는 다음 한 단계만 묻고, 지원 정도(support)에 맞추세요. minimal은 필요한 자료나 관점만 짧게, directional은 살펴볼 방향을 제시, stepwise는 학생이 바로 할 수 있는 첫 단계를 구체적으로 묻습니다. 어떤 경우에도 정답이나 해설을 주지 마세요.
 학생이 지시 대상을 모르면 목표보다 먼저 대상을 확인하세요. 더 어려운 질문으로 올리는 것만 유도하지 마세요.
-guidelines는 교수자가 승인한 코칭 지침이며, 위 규칙과 충돌하면 위 규칙을 따르세요.
 필수 키에 goal_relevance를 추가하세요.'''
 OBJECTIVE_STEMS={
-'directional':{'remember':'교안에서 이 내용을 확인할 수 있는 부분은 어디일까요?',
- 'understand':'이 내용을 자신의 말로 한 문장으로 설명하면 어떻게 될까요?',
- 'apply':'이 개념을 주어진 사례에 적용하려면 무엇부터 정해야 할까요?',
- 'analyze':'두 자료나 개념 사이에서 먼저 비교할 부분은 무엇일까요?',
- 'evaluate':'어떤 기준으로 판단하면 좋을지 하나를 골라 볼까요?',
- 'create':'바꾸려는 조건 하나와 지켜야 할 제약 하나는 무엇인가요?'},
-'stepwise':{'remember':'먼저 교안에서 관련된 용어 하나를 찾아 적어 볼까요?',
- 'understand':'먼저 핵심 용어 하나를 고르고, 그 뜻을 예시와 함께 적어 볼까요?',
- 'apply':'먼저 사례에서 주어진 조건을 하나씩 적어 볼까요?',
- 'analyze':'먼저 두 자료에서 같은 점 하나와 다른 점 하나를 찾아볼까요?',
- 'evaluate':'먼저 판단 기준 하나를 정하고, 그 기준에 맞는 근거를 하나 찾아볼까요?',
- 'create':'먼저 목표 하나와 지켜야 할 제약 하나를 적어 볼까요?'},
+'directional':'이 질문을 학습목표와 연결하려면 먼저 어떤 부분을 살펴보면 좋을까요?',
+'stepwise':'먼저 이 질문에서 확인하고 싶은 낱말 하나를 골라 볼까요?',
 }
 MINIMAL_STEM='이 질문을 확인하려면 어떤 자료가 더 필요할까요?'
 
@@ -105,8 +89,7 @@ MINIMAL_STEM='이 질문을 확인하려면 어떤 자료가 더 필요할까요
 def objective_stem(objective):
     support=objective.get('support','directional')
     if support=='minimal':return MINIMAL_STEM
-    stems=OBJECTIVE_STEMS.get(support,OBJECTIVE_STEMS['directional'])
-    return stems.get(objective.get('process'),stems['analyze'])
+    return OBJECTIVE_STEMS.get(support,OBJECTIVE_STEMS['directional'])
 
 
 class InvalidModelOutput(Exception):
@@ -412,7 +395,7 @@ def _explicit_source_pages(question):
         question, re.IGNORECASE)}
 
 
-def _thinking_fallback(reason, history, question, objective=None, lesson_model=None, evidence_texts=()):
+def _thinking_fallback(reason, history, question, objective=None, evidence_texts=()):
     """No validated model answer in a thinking conversation: a general probe not asked before
     (spec §11), no level, no thread. The stages so far still give the growth line."""
     # Even without a model the conversation still closes (reframe) and returns to the first question (drift).
@@ -421,7 +404,7 @@ def _thinking_fallback(reason, history, question, objective=None, lesson_model=N
     contextual=None
     if not tk.is_stuck(question):
         # Not a stock sentence: a question from the student's own words, checked like a model's question.
-        contextual=tk.contextual_probe(history,question,lesson_model,evidence_texts)
+        contextual=tk.contextual_probe(history,question,evidence_texts)
         probe=contextual or probe
     reframe=tk.reframe_due(history) and _squash(tk.REFRAME_PROBE) not in asked
     drift=not reframe and tk.drifted(history,question,strict=True) and _squash(tk.ORIGIN_PROBE) not in asked
@@ -447,20 +430,8 @@ def _thinking_fallback(reason, history, question, objective=None, lesson_model=N
     return answer
 
 
-def _confirmed_misconceptions(model, slice_):
-    """Faculty-confirmed misconceptions on the concepts this turn touches: [{'concept', 'note'}].
-    Trusted (faculty wrote them), used only to notice a mismatch, never shown to the student."""
-    matched={c['id'] for c in slice_.get('concepts',[])}
-    terms={c['id']:c['term'] for c in model.get('concepts',[]) if isinstance(c,dict) and 'id' in c}
-    out=[]
-    for item in model.get('misconceptions') or []:
-        if isinstance(item,dict) and item.get('concept_id') in matched and item.get('status')=='confirmed':
-            out.append({'concept':terms.get(item['concept_id']),'note':' '.join(str(item.get('note') or '').split())[:120]})
-    return out[:3]
-
-
 def _predicted_stage(stages):
-    """The stage a seed ranking aims at before the model reads this turn."""
+    """The stage the conversation is heading to, for a neutral thread when the model's own is unusable."""
     if not stages:
         return 'reason'
     index=tk.STAGES.index(stages[-1])
@@ -468,20 +439,19 @@ def _predicted_stage(stages):
 
 
 def run_coaching(out, question, policy, teacher_approved, signing_secret, authenticated_student_id, gateway, objective=None, history=None,
-                 lesson_model=None, thinking=False, anchor=None):
+                 thinking=False, anchor=None):
     """Return sanitized student payload. Evidence is always verified before model call.
 
     Teacher course policy switch is NOT an evidence signature. No evidence => no model call.
     objective: optional faculty learning objective profile; it steers the
     follow-up question and adds goal_relevance, never question_level.
     thinking: the thinking-development dialogue (spec §6-§7). history then carries the
-    server-built turns ({'turns', 'stages', 'explored', 'stuck_streak'}); lesson_model is the
-    material's effective knowledge model (or None) used only to choose what to ask.
+    server-built turns ({'turns', 'stages', 'stuck_streak'}).
     """
     id_map={}  # filled once the evidence is verified; the fallback reads it for its copy check
     def _fallback_for(level='analyze', reason='fallback'):
         if thinking:
-            return _thinking_fallback(reason, history, question, objective, lesson_model,
+            return _thinking_fallback(reason, history, question, objective,
                                       [v['text'] for v in id_map.values()] if id_map else [])
         return _fallback(level, reason, objective)
     context=signed_evidence_coach(out,question,policy,teacher_approved,
@@ -524,9 +494,6 @@ def run_coaching(out, question, policy, teacher_approved, signing_secret, authen
         'required_schema':SCHEMA}
     conversation=None
     ground_state=None
-    slice_=None
-    basis_texts=[]
-    explored=[]
     stages=[]
     student_texts=[]
     streak=0
@@ -536,35 +503,22 @@ def run_coaching(out, question, policy, teacher_approved, signing_secret, authen
     if thinking:
         turns=tk.turns_of(history)
         stages=tk.stages_of(history)
-        explored=tk.explored_of(history)
         student_texts=tk.all_student_texts(history)
         streak=tk.stuck_streak(history,question)
         if turns:
             payload['conversation']={'turns':turns}
         if stages:
             payload['previous_stages']=stages[-(tk.MAX_TURNS):]
-        if explored:
-            payload['explored_seeds']=explored
-        # Spec §11: only the matching concepts, 1-hop relations and up to five seeds; IDs, never source text.
         passage=' '.join(str((anchor or {}).get('quote') or '').split())[:240]
         if passage:
             payload['selected_passage']={'page':(anchor or {}).get('page'),'quote':passage}
-        slice_=lm.select(lesson_model,[*student_texts,question,passage],stage=_predicted_stage(stages),explored=explored)
-        if slice_:
-            payload['lesson_model']={k:slice_[k] for k in ('concepts','relations','seeds','recommended_seed','terms')}
-        basis_texts=[x['basis'] for x in (slice_ or {}).get('seeds',[]) if x.get('basis')]
-        ground_state='none' if not lesson_model else ('matched' if slice_ else 'unmatched')
-        if lesson_model and slice_:
-            confirmed=_confirmed_misconceptions(lesson_model,slice_)
-            if confirmed:
-                payload['confirmed_misconceptions']=confirmed
+        ground_state='none'
         if streak:
             payload['stuck']={'streak':streak}
         done=tk.activities_of(history)
         if student_texts:
-            payload['origin']={'first_question':student_texts[0][:240],
-                'concepts':[c['term'] for c in lm.ground(lesson_model,student_texts[0])][:6] if lesson_model else []}
-            drift=tk.drifted(history,question,lesson_model)
+            payload['origin']={'first_question':student_texts[0][:240]}
+            drift=tk.drifted(history,question)
             if drift:
                 payload['origin']['maybe_drifted']=True
         if done:
@@ -583,9 +537,7 @@ def run_coaching(out, question, policy, teacher_approved, signing_secret, authen
         if conversation:
             payload['conversation']=conversation
     if objective:
-        payload['learning_objective']={key:objective.get(key) for key in (
-            'objective','process','process_weights','evidence','support','knowledge_type','application_context',
-            'goals','evidences','guidelines') if objective.get(key) is not None or key!='process_weights'}
+        payload['learning_objective']={key:objective.get(key) for key in ('objective','support')}
     model_user=json.dumps(payload,ensure_ascii=False)
     system=(SYSTEM_BASE if thinking else SYSTEM)+('\n'+SYSTEM_OBJECTIVE if objective else '')+('\n'+SYSTEM_THINKING if thinking else '')
     errors=[]
@@ -593,28 +545,25 @@ def run_coaching(out, question, policy, teacher_approved, signing_secret, authen
     for attempt in range(RETRY_LIMIT+1):
         try:
             response=gateway.generate(system,model_user if attempt==0 else model_user+retry_note(rejected[-1] if rejected else None))
-            obj=validate_model_response(response.text,allowed,[v['text'] for v in id_map.values()]+basis_texts,
+            obj=validate_model_response(response.text,allowed,[v['text'] for v in id_map.values()],
                 with_relevance=bool(objective),student_question=question,thinking=thinking)
             thread=reflection=support=None
             soft=[]
             support_dropped=None
             if thinking:
                 try:
-                    tk.check_follow_up(obj['follow_up_question'],question,history,lesson_model)
+                    tk.check_follow_up(obj['follow_up_question'],question,history)
                 except tk.ThreadError as ex:
                     raise InvalidModelOutput(str(ex)) from None
                 # The follow-up above is the part that must hold. The thinking state and the reflection
                 # sentence are helpful extras: when they are off form they are repaired or left out,
                 # so the student still gets the model's question instead of the fixed fallback.
                 try:
-                    thread=tk.check_thread(obj.get('thread'),model=lesson_model,slice_=slice_,explored=explored)
+                    thread=tk.check_thread(obj.get('thread'))
                 except tk.ThreadError as ex:
-                    if str(ex)=='guardrail_repeats_seed':
-                        raise InvalidModelOutput(str(ex)) from None
                     thread=tk.default_thread(_predicted_stage(stages))
                     soft.append('thread_defaulted:'+str(ex))
-                reflection,reflection_flag=tk.settle_reflection(obj.get('reflection'),question,lesson_model,student_texts,
-                    tk.coach_questions(history))
+                reflection,reflection_flag=tk.settle_reflection(obj.get('reflection'),question)
                 if reflection_flag:
                     soft.append(reflection_flag)
                 # Soft rules: the same question reworded, the same kind of thinking again, leaving the
@@ -624,7 +573,7 @@ def run_coaching(out, question, policy, teacher_approved, signing_secret, authen
                 done=tk.activities_of(history)
                 if thread['activities'] and len(done)>=2 and set(thread['activities'])<=set(done[-2:]):
                     soft.append('guardrail_repeats_activity')
-                if drift and not tk.touches_origin(obj['follow_up_question'],history,lesson_model):
+                if drift and not tk.touches_origin(obj['follow_up_question'],history):
                     soft.append('guardrail_off_origin')
                 if reframe_due and not thread['reframe'] and thread['stage']!='final':
                     soft.append('guardrail_reframe_missing')
@@ -632,8 +581,8 @@ def run_coaching(out, question, policy, teacher_approved, signing_secret, authen
                 if retry_for and attempt<RETRY_LIMIT:
                     raise InvalidModelOutput(retry_for[0])
                 support,support_dropped=tk.check_support(obj.get('support'),allowed=[*support_types,'define'],allowed_ids=allowed,
-                    evidence_texts=[v['text'] for v in id_map.values()]+basis_texts,thread=thread,history=history,streak=streak,
-                    model=lesson_model,said=[*student_texts,question],
+                    evidence_texts=[v['text'] for v in id_map.values()],thread=thread,history=history,streak=streak,
+                    said=[*student_texts,question],
                     evidence_by_id={k:v['text'] for k,v in id_map.items()})
                 if reframe_due and not thread['reframe'] and thread['stage']!='final':
                     # The closing step must happen even when the model did not take it.
