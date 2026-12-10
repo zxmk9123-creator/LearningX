@@ -196,14 +196,28 @@ def general_probe(history, text):
 _PREDICATE_END = re.compile(r'(?:요|다|까|면|서|고|지|네|죠|데|며|나|게|듯|도록|으면|는데|니까|적인|스러운|하는|있는|없는|같은|되는|되어|해서|하면)$')
 _PARTICLE_END = re.compile(r'(?:으로|에서|에게|하고|은|는|이|가|을|를|의|에|도|과|와|로)$')
 
-# Each ends in one question mark, tells nothing of the lesson and names no relation. After a quoted word
-# only particles that do not depend on the last sound (에, 라는) are used.
+# Each ends in one question mark, tells nothing of the lesson and names no relation. Particles that
+# depend on the last sound (과/와, 이라/라) are chosen per word by _has_final.
 FOCUS_PROBES = (
     '\u2018{w}\u2019에 대해 지금 어떻게 생각하는지, 그 생각의 이유와 함께 말해 줄래요?',
     '\u2018{w}\u2019 중에서 어느 부분이 가장 궁금하거나 헷갈리나요?',
-    '\u2018{w}\u2019와 관련해 직접 겪었거나 떠올릴 수 있는 장면이 있나요?',
-    '\u2018{w}\u2019라는 말을 쓸 때, 항상 그렇다고 할 수 있을까요, 아니면 달라지는 경우도 있을까요?',
+    '\u2018{w}\u2019{wa} 관련해 직접 겪었거나 떠올릴 수 있는 장면이 있나요?',
+    '\u2018{w}\u2019{ira}는 말을 쓸 때, 항상 그렇다고 할 수 있을까요, 아니면 달라지는 경우도 있을까요?',
 )
+
+
+def _has_final(word):
+    """Whether the word is read with a final consonant (받침), which picks 과/이라 over 와/라."""
+    last = str(word or ' ')[-1]
+    if '가' <= last <= '힣':
+        return (ord(last) - 0xAC00) % 28 != 0
+    # Latin letters and digits as read aloud in Korean: L(엘) M(엠) N(엔) R(알), 0(영) 1(일) 3(삼) 6(육) 7(칠) 8(팔).
+    return last.upper() in 'LMNR013678'
+
+
+def _fill(template, word):
+    final = _has_final(word)
+    return template.format(w=word, wa='과' if final else '와', ira='이라' if final else '라')
 
 
 def _focus_word(text, model):
@@ -236,7 +250,7 @@ def contextual_probe(history, text, model=None, evidence_texts=()):
     asked = {_squash(q) for q in coach_questions(history)}
     said = [*all_student_texts(history), str(text or '')]
     for template in FOCUS_PROBES:
-        question = template.format(w=word)
+        question = _fill(template, word)
         if _squash(question) in asked or similar_to_previous(question, history):
             continue
         if followup_violation(question, text) or copied_span(question, evidence_texts) or lm.reveal(question, model, said):

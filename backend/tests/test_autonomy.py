@@ -166,3 +166,13 @@ class FallbackUsesItTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ContextualParticleTests(unittest.TestCase):
+    def test_particles_follow_the_final_consonant(self):
+        import runtime.thinking as tk
+        for word, wa, ira in (('신뢰성', '과', '이라'), ('광고', '와', '라'), ('CRM', '과', '이라'), ('AI', '와', '라')):
+            filled = [tk._fill(t, word) for t in tk.FOCUS_PROBES]
+            self.assertIn(f'‘{word}’{wa} 관련해', filled[2])
+            self.assertIn(f'‘{word}’{ira}는 말을', filled[3])
+            self.assertTrue(all('{' not in q for q in filled))
