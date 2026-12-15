@@ -63,9 +63,9 @@ class QuestionCategoryFixtureTest(unittest.TestCase):
                 self.assertGreaterEqual(abs(pos[r["id"]] - pos[r["paraphrase_of"]]), 10, r["id"])
 
     def test_paraphrase_keeps_category(self):
-        # Q084 asks "삼투 현상 보이는 예 뭐 있어요" (a question, 예시) while its source Q037 was agreed
-        # as 요청 ("...예를 하나만 알려 주세요"). The team agreed both, so the pair is a known split:
-        # reproducibility is measured per row, and this pair must not be read as a flaky category.
+        # Q084 ("삼투 현상 보이는 예 뭐 있어요") has no question mark but asks for a concrete example,
+        # so it is a question (예시). Its source Q037 ("...예를 하나만 알려 주세요") is a request.
+        # The team classifies them differently on purpose: this pair is a split by design.
         known_split = {"Q084": "Q037"}
         by_id = {r["id"]: r for r in self.rows}
         split = {}
