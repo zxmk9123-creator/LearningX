@@ -34,6 +34,7 @@
     stage: 'seed',
     sentCount: 0,
     sending: false,
+    lastSentId: null,   // the question whose journey the dashboard shows
   };
   const api = client(() => token, () => {
     token = null;
@@ -524,7 +525,11 @@
         if (st.current?.id === item.question_id) st.current = null;
       }
       st.sentCount += data.submitted.length;
-      coachMsg(el('span', {text: `선택한 질문 ${data.submitted.length}개를 교수자에게 보냈어요.`}));
+      const last = data.submitted[data.submitted.length - 1];
+      if (last) st.lastSentId = last.question_id;
+      coachMsg(el('span', {text: `선택한 질문 ${data.submitted.length}개를 교수자에게 보냈어요. `},
+        last ? el('button', {class: 'btn sm', type: 'button', text: '오늘의 질문 여정 보기',
+          onclick: () => showDashboard(last.question_id)}) : null));
     } catch (err) {
       if (token !== access) return;
       if (err.status === 409) {
@@ -987,6 +992,8 @@
 
   /* ---------- 제출 완료 ---------- */
   function showSent(res) {
+    st.lastSentId = res.id;
+    offerDashboard(res.id, $('sent-dashboard'));
     showScreen('sent');
     const card = $('sent-card');
     card.replaceChildren(...[
@@ -997,17 +1004,48 @@
     $('ask-another').disabled = !openForQuestions();
   }
   $('ask-another').addEventListener('click', () => { showScreen('coach'); resetThread(); });
+  $('sent-dashboard').addEventListener('click', () => { if (st.lastSentId) showDashboard(st.lastSentId); });
+
+  /* ---------- 질문 여정 대시보드 (제출한 질문만) ---------- */
+  // Questions judged before the v3 judgment have no journey to show: their buttons stay hidden.
+  const journeys = new Map();   // question id -> dashboard response already fetched
+  async function offerDashboard(id, button) {
+    if (!button) return;
+    button.hidden = true;
+    try {
+      const data = await api(`/v1/session-questions/${id}/dashboard`);
+      journeys.set(id, data);
+      button.hidden = Boolean(data.legacy);
+    } catch { /* no button: the question is still reachable from 내 질문 */ }
+  }
+  async function showDashboard(id) {
+    showScreen('dashboard');
+    const view = $('dashboard-view');
+    view.replaceChildren(el('div', { class: 'progress indeterminate' }, el('span')));
+    try {
+      const data = journeys.get(id) || await api(`/v1/session-questions/${id}/dashboard`);
+      window.QU.dashboard.render(view, data, { course: st.session?.course_title || '' });
+    } catch (err) {
+      view.replaceChildren(el('p', { class: 'error', text: err.status === 409 ? '질문을 보낸 뒤에 볼 수 있어요.' : err.message }));
+    }
+  }
+  $('dashboard-mine').addEventListener('click', showMine);
+  $('dashboard-back').addEventListener('click', () => { showScreen('coach'); updateComposer(); });
   $('sent-mine').addEventListener('click', showMine);
   $('to-mine').addEventListener('click', showMine);
 
   /* ---------- 내 질문 ---------- */
+  let withJourney = new Set();   // sent questions that have a v3 journey to show
   async function showMine() {
     showScreen('mine');
     const list = $('mine-list');
     list.replaceChildren(el('div', { class: 'progress indeterminate' }, el('span')));
     try {
-      const data = await api(`/v1/sessions/${st.session.id}/mine`);
+      const [data, board] = await Promise.all([
+        api(`/v1/sessions/${st.session.id}/mine`),
+        api(`/v1/sessions/${st.session.id}/dashboard/me`).catch(() => ({ items: [] }))]);
       st.session = Object.assign(st.session, data.session);
+      withJourney = new Set(board.items.filter(i => !i.legacy).map(i => i.id));
       paintMine(data.items);
     } catch (err) {
       list.replaceChildren(el('p', { class: 'error', text: err.message }));
@@ -1032,7 +1070,9 @@
         el('span', { class: 'muted', text: q.submitted_at ? new Date(q.submitted_at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }) : '' })),
       el('span', {class: 'muted', text: [q.slide_page ? q.slide_page + '쪽' : '', q.submitted ? '전송됨' : '작성 중'].filter(Boolean).join(' · ')}),
       q.original !== q.text ? el('span' , { class: 'muted', text: `처음 질문 · ${q.original}` }) : null,
-      el('b', { text: q.original !== q.text ? `다시 쓴 질문 · ${q.text}` : q.text }))));
+      el('b', { text: q.original !== q.text ? `다시 쓴 질문 · ${q.text}` : q.text }),
+      q.submitted && withJourney.has(q.id)
+        ? el('button', { class: 'btn sm', type: 'button', text: '여정 보기', onclick: () => showDashboard(q.id) }) : null)));
   }
   $('mine-back').addEventListener('click', () => { showScreen('coach'); updateComposer(); });
 

@@ -1,0 +1,100 @@
+/* Question-up · 학생 대시보드 (qu-dashboard.js). 수준 색은 질문 수준 안내의 원 색과 같습니다. */
+.qd{--qd-shallow:#2BA58F;--qd-mid:#E39B2D;--qd-deep:#5B5BD6;--qd-none:#8A919E;
+  --qd-shallow-fill:rgba(43,165,143,.13);--qd-mid-fill:rgba(227,155,45,.14);--qd-deep-fill:rgba(91,91,214,.12);
+  max-width:1440px;margin:0 auto;padding:28px 32px;color:var(--ink,#1D2330)}
+.qd-head{display:flex;align-items:baseline;gap:14px;margin-bottom:18px}
+.qd-head h1{font-size:24px;font-weight:700;margin:0}
+.qd-head span{color:var(--text-muted,#6B7280);font-size:14px}
+.qd-grid{display:grid;grid-template-columns:minmax(0,1fr) 420px;gap:18px;align-items:start}
+.qd-col{display:flex;flex-direction:column;gap:18px}
+.qd-card{background:var(--surface,#fff);border:1px solid var(--border,#E3E9E5);border-radius:16px;padding:18px 22px}
+.qd-card h2{font-size:15px;font-weight:700;color:#374151;margin:0 0 12px}
+.qd-sub{font-weight:400;color:#9CA3AF;font-size:12px;margin-left:6px}
+.qd .lv-shallow{color:var(--qd-shallow)}.qd .lv-mid{color:var(--qd-mid)}.qd .lv-deep{color:var(--qd-deep)}.qd .lv-none{color:var(--qd-none)}
+
+/* 오늘의 성장 */
+.qd-growth{display:flex;align-items:center;gap:16px}
+.qd-q{flex:1;background:#F6F7F9;border-radius:12px;padding:12px 14px;font-size:14.5px;line-height:1.45}
+.qd-q.final{background:#EEF0FD}
+.qd-q small{display:block;color:#8A919E;font-size:12px;margin-bottom:4px}
+.qd-arrow{font-size:22px;color:#9CA3AF}
+.qd-msg{margin:12px 0 0;font-size:14px;color:#4B5563}
+
+/* 질문 여정 */
+.qd-turns{list-style:none;margin:0;padding:0}
+.qd-turn{display:flex;gap:12px;padding:9px 0;border-bottom:1px solid #F0F1F3}
+.qd-turn:last-child{border-bottom:none}
+.qd-no{width:26px;height:26px;border-radius:50%;flex:none;font-size:12.5px;font-weight:700;display:flex;align-items:center;justify-content:center;background:#1D2330;color:#fff}
+.qd-no.off{background:#E5E7EB;color:#6B7280}
+.qd-me{font-size:14.5px;line-height:1.45}
+.qd-why{display:flex;flex-wrap:wrap;align-items:center;gap:4px 7px;font-size:13px;margin-top:5px}
+.qd-why b{font-weight:600;color:#1F2937}
+.qd-reason{color:#6B7280}
+.qd-mv{font-size:12px;font-weight:700}.qd-mv.off{color:#9CA3AF}
+.qd-kind{border:1.3px solid currentColor;border-radius:9px;padding:0 7px;font-size:11.5px;font-weight:700;background:#fff}
+.qd-coach{font-size:13px;color:#6B7280;margin-top:4px}
+.qd-coach b{color:#9CA3AF;font-weight:600}
+
+/* 오늘의 라이딩 */
+.qd-ride{width:100%;height:auto;display:block}
+.qd-sky{fill:#FCF1E0}.qd-sun{fill:#F6C979;opacity:.8}
+.qd-mesa{fill:#EBC9A0;opacity:.55}.qd-ground{fill:#EAD8BF}
+.qd-road{fill:#C9CED6;opacity:.7}
+.qd-seg.lv-shallow{fill:var(--qd-shallow)}.qd-seg.lv-mid{fill:var(--qd-mid)}.qd-seg.lv-deep{fill:var(--qd-deep)}
+.qd-pin{fill:#fff;stroke-width:2.4}.qd-pin.start{stroke:#9CA3AF;stroke-width:2}
+.qd-pin.lv-shallow{stroke:var(--qd-shallow)}.qd-pin.lv-mid{stroke:var(--qd-mid)}.qd-pin.lv-deep{stroke:var(--qd-deep)}
+.qd-tag rect{fill:#fff;stroke-width:1.3}.qd-tag text{font-size:11px;font-weight:800}
+.qd-tag.lv-shallow rect{stroke:var(--qd-shallow)}.qd-tag.lv-shallow text{fill:var(--qd-shallow)}
+.qd-tag.lv-mid rect{stroke:var(--qd-mid)}.qd-tag.lv-mid text{fill:var(--qd-mid)}
+.qd-tag.lv-deep rect{stroke:var(--qd-deep)}.qd-tag.lv-deep text{fill:var(--qd-deep)}
+.qd-rl{font-size:10.5px;fill:#6B7280}
+.qd-rn{font-size:11px;font-weight:800}.qd-rn.off{fill:#9CA3AF}
+.qd-rn.lv-shallow{fill:var(--qd-shallow)}.qd-rn.lv-mid{fill:var(--qd-mid)}.qd-rn.lv-deep{fill:var(--qd-deep)}
+.qd-bike .wheel{fill:#F3F4F6;stroke:#1D2330;stroke-width:3.6}
+.qd-bike .fork{stroke:#1D2330;stroke-width:3.2;stroke-linecap:round;fill:none}
+.qd-bike .pipe{stroke:#9CA3AF;stroke-width:3;stroke-linecap:round}
+.qd-bike .engine{fill:#374151}.qd-bike .tank{fill:#C2410C}
+.qd-bike .bar{stroke:#1D2330;stroke-width:2.6;stroke-linecap:round}
+.qd-bike .rider{fill:none;stroke:#4B5563;stroke-width:5;stroke-linecap:round;stroke-linejoin:round}
+.qd-bike .helmet{fill:#1D2330}.qd-bike .visor{stroke:#93C5FD;stroke-width:2;stroke-linecap:round}
+
+/* 잘된 점 */
+.qd-hl{list-style:none;margin:0;padding:0}
+.qd-hl li{padding:7px 0;border-bottom:1px solid #F0F1F3}.qd-hl li:last-child{border-bottom:none}
+.qd-hl p{margin:0;font-size:14px}.qd-hl q{font-size:12.5px;color:#8A919E}
+
+/* 질문 수준 안내 */
+.qd-venn{width:290px;max-width:100%;height:auto;display:block;margin:0 auto}
+.qd-circle{stroke-width:2}
+.qd-circle.lv-shallow{fill:var(--qd-shallow-fill);stroke:var(--qd-shallow)}
+.qd-circle.lv-mid{fill:var(--qd-mid-fill);stroke:var(--qd-mid)}
+.qd-circle.lv-deep{fill:var(--qd-deep-fill);stroke:var(--qd-deep)}
+.qd-vh{font-size:17px;font-weight:800;cursor:help;outline:none}.qd-vm{font-size:12px;font-weight:700}
+.qd-vh.lv-shallow{fill:var(--qd-shallow)}.qd-vh.lv-mid{fill:var(--qd-mid)}.qd-vh.lv-deep{fill:var(--qd-deep)}
+.qd-chip{cursor:help;outline:none}
+.qd-chip rect{fill:#fff;stroke-width:1.2}.qd-chip text{font-size:11px;font-weight:700}
+.qd-chip.lv-shallow rect{stroke:var(--qd-shallow)}.qd-chip.lv-shallow text{fill:var(--qd-shallow)}
+.qd-chip.lv-mid rect{stroke:var(--qd-mid)}.qd-chip.lv-mid text{fill:var(--qd-mid)}
+.qd-chip.lv-deep rect{stroke:var(--qd-deep)}.qd-chip.lv-deep text{fill:var(--qd-deep)}
+.qd-chip.on text{fill:#fff}
+.qd-chip.lv-shallow.on rect{fill:var(--qd-shallow)}.qd-chip.lv-mid.on rect{fill:var(--qd-mid)}.qd-chip.lv-deep.on rect{fill:var(--qd-deep)}
+.qd-chip:focus-visible rect,.qd-center:focus-visible circle{stroke:#111827;stroke-width:2.4}
+.qd-center{cursor:help;outline:none}
+.qd-center circle{fill:#fff;stroke:#555;stroke-dasharray:2 2}.qd-center text{font-size:11px;font-weight:700;fill:#555}
+.qd-tip{pointer-events:none}
+.qd-tip rect{fill:#1D2330}.qd-tip text{font-size:17px;fill:#fff}.qd-tip .qd-tip-title{fill:#F7C26B;font-weight:700}
+.qd-out{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px;font-size:12px;color:#6B7280;margin-top:4px}
+.qd-out-chip{font:inherit;font-size:12px;border:1px dashed #B6BCC8;border-radius:9px;padding:1px 7px;color:#4B5563;background:#fff;cursor:help}
+.qd-tipline{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;margin:-1px}
+
+@media (max-width:900px){
+  .qd{padding:20px 16px}
+  .qd-head{flex-direction:column;gap:2px}
+  .qd-grid{grid-template-columns:1fr}
+  .qd-growth{flex-direction:column;align-items:stretch}
+  .qd-arrow{transform:rotate(90deg);align-self:center}
+}
+
+/* 학생 화면 안의 대시보드 화면 */
+.qd-screen{flex:1;width:100%}
+.qd-actions{display:flex;gap:10px;justify-content:center;padding:0 0 32px}
