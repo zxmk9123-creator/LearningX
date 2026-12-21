@@ -26,7 +26,7 @@ def validate_config():
     if not private_store.available():
         raise RuntimeError("Neon S3 environment variables are missing")
     root = Path(os.getenv("NIT_ENGINE_ROOT", "/app/nit_engine"))
-    for required in ("scripts/ingest.py", "scripts/verified_coaching.py", "runtime/coaching.py"):
+    for required in ("scripts/ingest.py", "scripts/verified_coaching.py", "runtime/gateway.py"):
         if not (root / required).is_file():
             raise RuntimeError("Pinned NIT engine is incomplete")
 

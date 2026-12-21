@@ -19,8 +19,9 @@ NIT_ENGINE_ROOT/
   scripts/ingest.py
   scripts/evidence_gate.py
   scripts/verified_coaching.py
-  runtime/coaching.py
   runtime/gateway.py
+  runtime/judge.py
+  runtime/reply.py
 ```
 
 엔진 필수 파일을 확인하지 못하면 업로드·승인·코칭 API는 **503 fail-closed**입니다. 임의 간이 파서로 우회하지 마세요. 기존 교안과 사용자 업로드 파일은 공개 GitHub 저장소에 올리지 않습니다.

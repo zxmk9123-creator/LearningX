@@ -13,7 +13,6 @@ sys.path.insert(0, str(BACKEND / "nit_engine"))
 
 from nit_engine.runtime import categories as cat  # noqa: E402
 from nit_engine.runtime import judge as jd  # noqa: E402
-from nit_engine.runtime import level_rules  # noqa: E402
 from nit_engine.runtime.gateway import (GatewayFailure, GatewayTimeout, ModelResult,  # noqa: E402
                                         OpenAICompatibleGateway)
 
@@ -64,11 +63,6 @@ class CategoryTableTest(unittest.TestCase):
                          {"lack_of_understanding": "understanding_gap", "assertion": "statement",
                           "request": "request", "off_topic": "off_topic"})
         self.assertEqual(cat.REASONS, {"understanding_gap", "statement", "request", "off_topic"})
-
-    def test_normalize_is_the_same_as_the_old_one(self):
-        # Removed together with level_rules.py in stage 4.
-        for q in ("  왜   그런가요?? ", "ＡＢＣ 정의가 뭐예요？", "엔트로피?", "", None, "예를 들면요…", "a\t b\n c ~~", "뭐예요 .。"):
-            self.assertEqual(cat.normalize(q), level_rules.normalize(q), repr(q))
 
     def test_policy_version_is_set(self):
         self.assertEqual(cat.JUDGE_POLICY_VERSION, "question-category-v3")
