@@ -27,6 +27,10 @@ from learningx import engine_adapter as nit  # noqa: E402
 from learningx.api import app  # noqa: E402
 from learningx.security import issue_token  # noqa: E402
 from learningx.storage import Course, Material, Member, SessionLocal, User, uid  # noqa: E402
+try:
+    from judge_stub import model_judges  # noqa: F401  (also installs the offline default judgment for the tests)
+except ImportError:  # run as tests.test_x (CI)
+    from tests.judge_stub import model_judges  # noqa: F401
 
 nit._modules()
 import runtime.coaching as engine  # noqa: E402
@@ -490,8 +494,7 @@ class EndpointTests(unittest.TestCase):
             self.assertNotIn(secret, text)
         # Claims are thinking steps; the student's own final question is what reaches faculty.
         final = "관계가 나빠진 사례에서 부모의 자기 이해 부족과 자녀 이해 부족의 영향을 어떤 기준으로 구분할 수 있을까요?"
-        with patch.object(nit, "coach_question", side_effect=coach), \
-             patch.object(nit, "model_gateway", return_value=None):
+        with patch.object(nit, "coach_question", side_effect=coach), model_judges("analyze"):
             last = self.client.post(f"/v1/session-questions/{body['id']}/revisions", json={"text": final},
                                     headers=self.h(self.student)).json()
         # A real question waits for the suitability check; the student's list shows its coaching after.

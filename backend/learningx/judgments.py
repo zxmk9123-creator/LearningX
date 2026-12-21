@@ -23,6 +23,9 @@ from .storage import Base
 
 COACHING = "coaching"
 SUITABILITY = "suitability"
+JUDGMENT = "judgment"
+# A recorded judgment holds these values only (rebuild spec 4.3); never a reply sentence.
+JUDGMENT_FIELDS = ("category", "tier", "advance", "reason", "meters")
 # Fields of a coaching decision replayed to later identical questions. Model
 # observability is per call and is not replayed.
 COACHING_FIELDS = ("mode", "question_level", "follow_up_question", "feedback", "evidence_refs",
@@ -51,6 +54,19 @@ def _normalizer():
     return level_rubric()
 
 
+def judgment_policy() -> str:
+    """Policy string of the category judgment (table + prompt version): a new one starts a new ledger."""
+    from .engine_adapter import judge_policy_version  # noqa: PLC0415
+    return judge_policy_version()
+
+
+def judgment_decision(decision) -> dict | None:
+    """The value to record for a fresh judgment, or None when it is not a complete one."""
+    if not isinstance(decision, dict) or any(f not in decision for f in JUDGMENT_FIELDS):
+        return None
+    return {f: decision[f] for f in JUDGMENT_FIELDS}
+
+
 def coaching_policy() -> str:
     from .engine_adapter import coaching_policy_version  # noqa: PLC0415
     return coaching_policy_version()
@@ -65,6 +81,12 @@ def key_for(kind: str, policy: str, context: dict, question: str) -> str:
 def recall(db, key: str):
     row = db.get(RootJudgment, key)
     return json.loads(row.decision_json) if row else None
+
+
+def recall_many(db, keys) -> dict:
+    """Several decisions in one round trip: {key: decision} for the keys that have one."""
+    rows = db.query(RootJudgment).filter(RootJudgment.key.in_(list(keys))).all()
+    return {row.key: json.loads(row.decision_json) for row in rows}
 
 
 def record(db, key: str, kind: str, policy: str, decision: dict) -> dict:

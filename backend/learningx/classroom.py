@@ -17,6 +17,7 @@ import os
 import secrets
 import time
 from types import SimpleNamespace
+import logging
 from typing import Annotated
 from collections import defaultdict, deque
 from datetime import datetime, timezone
@@ -56,6 +57,11 @@ LEVEL_MAP = {"clarify": "shallow", "apply": "mid", "analyze": "mid",
 # guest classes without a model) is recorded as unassessed, never as a level.
 # Its reason stays in the stored coaching JSON (mode, reason).
 UNASSESSED = "unassessed"
+TIERS = ("shallow", "mid", "deep")
+# Spec 4.6 (v3 draft wording, the team decides the final sentence): the remark could not be judged, so
+# nothing is stored and nothing is added to the student's distance; the student sends it again.
+JUDGE_FAILED_MESSAGE = "잠시 응답이 늦어지고 있어요."
+_log = logging.getLogger(__name__)
 LEVEL_LABEL = {"shallow": "얕은", "mid": "중간", "deep": "깊은", UNASSESSED: "판정 보류"}
 
 
@@ -329,6 +335,13 @@ def _new_code(db) -> str:
 
 
 def _level(coaching: dict) -> str:
+    """The level a turn is stored with. A turn judged by the category judgment (rebuild stage 2) carries its
+    tier: shallow, mid, deep, or unassessed for a remark that is not a question. A turn without a "judgment"
+    key is a row stored before the switch: its old question_level still reads the old way."""
+    if "judgment" in coaching:
+        judgment = coaching.get("judgment")
+        tier = judgment.get("tier") if isinstance(judgment, dict) else None
+        return tier if tier in TIERS else UNASSESSED
     if coaching.get("mode") != "MODEL_VALIDATED":
         return UNASSESSED
     return LEVEL_MAP.get(str(coaching.get("question_level", "")), UNASSESSED)
@@ -475,6 +488,7 @@ def _thinking_history(texts: list[str], latest: dict) -> dict:
 def _with_turn(db, s: ClassSession, coaching: dict, previous: dict | None) -> dict:
     """Append this turn to the coach's turn log (stored with the coaching, no extra query).
     Only stages and the coach's own question are kept."""
+    coaching = _with_judged_turn(coaching, previous)
     if not thinking_enabled():
         return coaching
     log = _turn_log(previous)
@@ -486,6 +500,15 @@ def _with_turn(db, s: ClassSession, coaching: dict, previous: dict | None) -> di
              "path": "ledger" if coaching.get("decision_source") == "ledger" else coaching.get("path"),
              "ground": coaching.get("grounding_state"), "fail": coaching.get("fail"),
              "ctx": bool(coaching.get("contextual"))}
+    # What the category judgment said and where it came from: codes and numbers only (spec 4.7).
+    judgment = coaching.get("judgment")
+    if isinstance(judgment, dict):
+        entry.update({"cat": judgment.get("category"), "tier": judgment.get("tier"),
+                      "adv": bool(judgment.get("advance")), "jsrc": coaching.get("judge_source")})
+        spent = coaching.get("judge_seen")
+        if isinstance(spent, dict) and isinstance(spent.get("ms"), int):
+            entry["jms"] = min(max(spent["ms"], 0), 600_000)
+            entry["jcalls"] = min(max(int(spent.get("calls") or 0), 0), 9)
     # Every rule that turned an attempt away this turn, also when the retry passed (a replayed decision
     # carries the original turn's codes, so it is not counted again).
     # Form slips that were repaired, and the names of keys the model left out or added (never values).
@@ -531,6 +554,35 @@ def _stored_anchor(db, row) -> dict | None:
     return {"page": None, "quote": quote} if quote else None
 
 
+def _judge_history(history: dict | None) -> list[tuple[str, str]]:
+    """Earlier turns as (speaker, text) pairs for the judgment call, from the server's own records only."""
+    if not history:
+        return []
+    turns = history.get("turns")
+    pairs = []
+    if isinstance(turns, list):
+        for turn in turns:
+            if isinstance(turn, dict):
+                pairs += [(who, turn[key]) for who, key in (("학생", "student"), ("코치", "coach"))
+                          if isinstance(turn.get(key), str) and turn[key].strip()]
+        return pairs
+    for who, key in (("학생", "previous_question"), ("코치", "previous_follow_up")):
+        if isinstance(history.get(key), str) and history[key].strip():
+            pairs.append((who, history[key]))
+    return pairs
+
+
+def _with_judged_turn(coaching: dict, previous: dict | None) -> dict:
+    """Append this turn's {category, advanced} to the turns list stored with the coaching (spec 4.5).
+    Stored only: the distance is added up and shown in a later stage. A turn without a judgment adds nothing."""
+    earlier = previous.get("turns") if isinstance(previous, dict) else None
+    turns = [t for t in earlier if isinstance(t, dict)] if isinstance(earlier, list) else []
+    judgment = coaching.get("judgment")
+    if isinstance(judgment, dict):
+        turns = turns + [{"category": judgment.get("category"), "advanced": bool(judgment.get("advance"))}]
+    return {**coaching, "turns": turns} if turns else coaching
+
+
 def _coach(db, s: ClassSession, user: User, text: str, history: dict | None = None, anchor: dict | None = None) -> dict:
     # One round trip for the material, the course and its owner; kept for the rest of the
     # request so the suitability check reads them from the identity map.
@@ -565,8 +617,33 @@ def _coach(db, s: ClassSession, user: User, text: str, history: dict | None = No
             # The same revision after a different conversation is a different decision.
             context["conversation"] = hashlib.sha256(json.dumps(history, ensure_ascii=False, sort_keys=True)
                                                      .encode()).hexdigest()[:32]
+        # Judgment first (rebuild stage 2): which of the 20 categories this remark is. An identical remark in the
+        # same context gets the recorded judgment without a model call. A guest class, or a deployment without a
+        # model, has no judgment ("판정 보류"): nothing is recorded and the row keeps the unassessed level.
+        # If the model cannot judge it, nothing is stored and the student sends it again (spec 4.6).
+        guest_class = bool(owner and is_guest(owner))
+        judge_policy = judgments.judgment_policy()
+        # Context of a judgment (spec 4.3): the lesson (material and its signed evidence), the passage the student
+        # picked, and the conversation. Course policy and objective profile do not change which category it is.
+        judge_context = {k: context[k] for k in ("material", "material_sha256", "evidence", "passage", "conversation")
+                         if k in context}
+        judge_key = judgments.key_for(judgments.JUDGMENT, judge_policy, judge_context, text)
         key = judgments.key_for(judgments.COACHING, policy, context, text)
-        decided = judgments.recall(db, key)
+        found = judgments.recall_many(db, (judge_key, key))  # both ledgers in one round trip
+        verdict = found.get(judge_key)
+        judge_source = "ledger" if verdict is not None else None
+        judge_seen = None
+        if verdict is None and not guest_class and nit.model_gateway() is not None:
+            try:
+                decision, judge_seen = nit.judge_question(text, _judge_history(history), anchor.get("quote") if anchor else None)
+            except nit.JudgeUnavailable as exc:
+                # Codes and counts only: never the student's words (invariant 3).
+                _log.warning("judge_failed code=%s calls=%s ms=%s", exc.code, exc.attempts, exc.elapsed_ms)
+                raise HTTPException(503, JUDGE_FAILED_MESSAGE) from None
+            proposal = judgments.judgment_decision(decision)
+            verdict = judgments.record(db, judge_key, judgments.JUDGMENT, judge_policy, proposal)
+            judge_source = "model" if verdict == proposal else "ledger"
+        decided = found.get(key)
         if decided is None:
             options = {"objective": objective} if objective else {}
             if history:
@@ -577,7 +654,7 @@ def _coach(db, s: ClassSession, user: User, text: str, history: dict | None = No
                     options["anchor"] = anchor
             # Guest classes and deployments without a configured model use the deterministic coaching
             # (recorded as unassessed) instead of failing the student's question with a 503.
-            use_model = not (owner and is_guest(owner)) and nit.model_gateway() is not None
+            use_model = not guest_class and nit.model_gateway() is not None
             coaching = nit.coach_question(out, user.id, text, c.policy, c.teacher_approved, use_model=use_model, **options)
             proposal = judgments.coaching_decision(coaching)
             if proposal is not None:
@@ -588,7 +665,8 @@ def _coach(db, s: ClassSession, user: User, text: str, history: dict | None = No
                     coaching = {**coaching, "decision_source": "model_proposal_accepted"}
         else:
             coaching = {**decided, "decision_source": "ledger"}
-    coaching = {**coaching, "root_policy": policy}
+    coaching = {**coaching, "root_policy": policy, "judgment": verdict, "judge_policy": judge_policy,
+                "judge_source": judge_source, "judge_seen": judge_seen}
     if profile:
         # Coaching logs record the profile version so results can be reviewed with the same settings.
         coaching = {**coaching, "objective_profile": {"id": profile.id, "version": profile.version}}
@@ -1855,6 +1933,8 @@ def session_revise(row_id: str, data: SessionRevise, background_tasks: Backgroun
     coaching = _with_turn(db, s, coaching, json.loads(row.latest_coaching_json or "{}"))
     row.latest_text = data.text
     row.level = _level(coaching)
+    if row.first_level == UNASSESSED and row.level != UNASSESSED:
+        row.first_level = row.level  # spec 4.5 (assumed): the first remark that was a question sets the starting level
     row.latest_coaching_json = json.dumps(coaching, ensure_ascii=False)
     head, check, queued = fit.new_draft(db, row, s, data.text)
     _audit(db, user.id, s.course_id, "session_question_revised", s.material_id)

@@ -26,6 +26,10 @@ from learningx.api import app  # noqa: E402
 from learningx.classroom import SessionQuestion  # noqa: E402
 from learningx.security import issue_token  # noqa: E402
 from learningx.storage import Course, Material, Member, SessionLocal, User, uid  # noqa: E402
+try:
+    from judge_stub import model_judges  # noqa: F401  (also installs the offline default judgment for the tests)
+except ImportError:  # run as tests.test_x (CI)
+    from tests.judge_stub import model_judges  # noqa: F401
 
 nit._modules()
 import runtime.coaching as engine  # noqa: E402
@@ -163,7 +167,11 @@ class RootLedgerTests(unittest.TestCase):
     def ask(self, code, session_id, text, coaching):
         token = self.client.post("/v1/join", json={"code": code}).json()["access_token"]
         engine_call = Mock(return_value=coaching)
-        with patch.object(nit, "coach_question", engine_call):
+        # Stage 2: the level comes from the category judgment. A validated coaching runs with a model whose
+        # judgment names the matching tier; a fallback runs without one (nothing new is judged).
+        judged = model_judges(coaching.get("question_level")) if coaching.get("mode") == "MODEL_VALIDATED" \
+            else patch.object(nit, "model_gateway", return_value=None)
+        with judged, patch.object(nit, "coach_question", engine_call):
             res = self.client.post(f"/v1/sessions/{session_id}/questions", json={"question": text},
                                    headers={"Authorization": "Bearer " + token})
         self.assertEqual(res.status_code, 201, res.text)

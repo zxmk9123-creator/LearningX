@@ -75,6 +75,16 @@ class CategoryTableTest(unittest.TestCase):
 
 
 class InstructionAndInputTest(unittest.TestCase):
+    def test_the_answer_format_line_has_no_placeholder_for_a_model_to_copy(self):
+        """A model on the FreeLLMAPI router answered {"category": "<code>"} word for word (213 of 300 calls
+        failed in the first real run), so the format line describes the answer and shows no template."""
+        text = jd.build_instruction()
+        self.assertNotIn("<", text)
+        self.assertNotIn(">", text)
+        self.assertNotIn('{"category"', text)
+        self.assertIn('"category"의 값은 아래 목록에 있는 영문 코드 하나', text)
+        self.assertEqual(jd.JUDGE_PROMPT_VERSION, "judge-prompt-v2")
+
     def test_instruction_lists_every_code_once_and_no_level_names(self):
         text = jd.build_instruction()
         for code, c in cat.CATEGORIES.items():
@@ -236,8 +246,13 @@ class GatewayTemperatureTest(unittest.TestCase):
         self.assertEqual((g.max_tokens, g.json_mode, g.patient, g.temperature), (jd.MAX_TOKENS, True, True, 0))
 
 
-class NobodyCallsItYetTest(unittest.TestCase):
-    def test_no_engine_or_app_file_imports_the_new_modules(self):
+class OnlyTheAdapterCallsItTest(unittest.TestCase):
+    """Stage 2: the judgment is reached through learningx/engine_adapter.py (which also reads categories.normalize
+    for the ledger key) and nowhere else, so the call settings live in one place."""
+
+    ALLOWED = {"learningx/engine_adapter.py"}
+
+    def test_only_the_adapter_imports_the_new_modules(self):
         pattern = re.compile(r"(?:runtime\.|from\s+\.|from\s+runtime\s+import\s+|import\s+)(?:judge|categories)\b")
         offenders = []
         roots = [BACKEND / "nit_engine", BACKEND / "learningx", BACKEND / "app.py"]
@@ -248,7 +263,8 @@ class NobodyCallsItYetTest(unittest.TestCase):
                     continue
                 if pattern.search(f.read_text(encoding="utf-8")):
                     offenders.append(str(f.relative_to(BACKEND)))
-        self.assertEqual(offenders, [])
+        self.assertEqual(sorted(set(offenders) - self.ALLOWED), [])
+        self.assertEqual(sorted(set(offenders) & self.ALLOWED), sorted(self.ALLOWED), "the adapter does use them")
 
 
 if __name__ == "__main__":

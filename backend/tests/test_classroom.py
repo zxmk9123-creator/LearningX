@@ -14,6 +14,10 @@ os.environ.setdefault("NIT_STORAGE_DIR", str(Path(TEMP.name) / "private"))
 from fastapi.testclient import TestClient
 from learningx.api import app
 from learningx.storage import SessionLocal, User, Course, Member, Material, Question
+try:
+    from judge_stub import model_judges  # noqa: F401  (also installs the offline default judgment for the tests)
+except ImportError:  # run as tests.test_x (CI)
+    from tests.judge_stub import model_judges  # noqa: F401
 from learningx.security import issue_token
 from learningx import engine_adapter as nit
 from learningx import classroom
@@ -152,7 +156,7 @@ class ClassroomTests(unittest.TestCase):
                 self.assertEqual(self.req("PUT", path + "/live", self.tf, json={"page": page}).status_code, 200)
                 self.assertNotIn("confusion", self.req("GET", path + "/live", self.tf).json())
                 self.assertNotIn("confusion", self.req("GET", path + "/live", first).json())
-        with patch.object(nit, "coach_question", return_value=coaching("analyze")):
+        with model_judges("analyze"), patch.object(nit, "coach_question", return_value=coaching("analyze")):
             question = self.req("POST", path + "/questions", first,
                                 json={"question": "질문의 근거는 무엇인가요?", "slide_page": 1, "anchor": anchor}).json()
         self.assertEqual(self.req("GET", path + "/live", self.tf).json()["index"], [])
@@ -412,7 +416,7 @@ class ClassroomTests(unittest.TestCase):
         self.assertEqual(self.req("GET", f"/v1/sessions/{sid}/export", ts).status_code, 403)
 
         # Ask → shallow, revise → mid → deep, submit.
-        with patch.object(nit, "coach_question", return_value=coaching("clarify")):
+        with model_judges("clarify"), patch.object(nit, "coach_question", return_value=coaching("clarify")):
             a = self.req("POST", f"/v1/sessions/{sid}/questions", ts, json={"question": "의제설정 이론은 누가 만들었나요?"})
         self.assertEqual(a.status_code, 201, a.text)
         body = a.json()
@@ -420,10 +424,10 @@ class ClassroomTests(unittest.TestCase):
         self.assertNotIn("model_observability", body["coaching"])
         self.assertNotIn("id", body["coaching"]["evidence_refs"][0])
         rid = body["id"]
-        with patch.object(nit, "coach_question", return_value=coaching("analyze")):
+        with model_judges("analyze"), patch.object(nit, "coach_question", return_value=coaching("analyze")):
             r = self.req("POST", f"/v1/session-questions/{rid}/revisions", ts, json={"text": "의제설정 이론과 프레이밍 이론은 무엇이 다른가요?"})
         self.assertEqual(r.json()["level"], "mid")
-        with patch.object(nit, "coach_question", return_value=coaching("evaluate")):
+        with model_judges("evaluate"), patch.object(nit, "coach_question", return_value=coaching("evaluate")):
             r = self.req("POST", f"/v1/session-questions/{rid}/revisions", ts,
                          json={"text": "의제설정 이론을 유튜브 추천 알고리즘에 적용하면 언론의 영향력은 어떻게 달라지나요?"})
         self.assertEqual(r.json()["level"], "deep")
@@ -434,7 +438,7 @@ class ClassroomTests(unittest.TestCase):
         self.assertEqual(b["items"], [])
 
 
-        with patch.object(nit, "coach_question", return_value=coaching("clarify")):
+        with model_judges("clarify"), patch.object(nit, "coach_question", return_value=coaching("clarify")):
             a2 = self.req("POST", f"/v1/sessions/{sid}/questions", ts2, json={"question": "채플힐 연구는 언제 했나요?"})
         rid2 = a2.json()["id"]
         self.req("POST", f"/v1/session-questions/{rid2}/submit", ts2)
@@ -484,7 +488,7 @@ class ClassroomTests(unittest.TestCase):
 
         # Pause blocks new questions and joins.
         self.req("PUT", f"/v1/sessions/{sid}/state", self.tf, json={"status": "PAUSED"})
-        with patch.object(nit, "coach_question", return_value=coaching("clarify")):
+        with model_judges("clarify"), patch.object(nit, "coach_question", return_value=coaching("clarify")):
             self.assertEqual(self.req("POST", f"/v1/sessions/{sid}/questions", ts2, json={"question": "매콤스와 쇼는 누구인가요?"}).status_code, 423)
         self.assertEqual(self.req("POST", "/v1/join", json={"code": code}).status_code, 423)
         self.req("PUT", f"/v1/sessions/{sid}/state", self.tf, json={"status": "OPEN"})
@@ -521,7 +525,7 @@ class ClassroomTests(unittest.TestCase):
 
     def test_scoped_tokens_block_legacy_routes_and_pause_submission(self):
         sid, token = self._open_for_security_test()
-        with patch.object(nit, "coach_question", return_value=coaching("clarify")):
+        with model_judges("clarify"), patch.object(nit, "coach_question", return_value=coaching("clarify")):
             created = self.req("POST", f"/v1/sessions/{sid}/questions", token,
                                json={"question": "의제설정의 의미는 무엇인가요?"})
         self.assertEqual(created.status_code, 201, created.text)
@@ -552,7 +556,7 @@ class ClassroomTests(unittest.TestCase):
         sid, token = self._open_for_security_test()
         import csv, io
         for text in ("=1+1+1", "+SUM(1,2)", "-1+2+3", "@SUM(1,2)", "  =2+2+2", "\t=3+3+3"):
-            with patch.object(nit, "coach_question", return_value=coaching("clarify")):
+            with model_judges("clarify"), patch.object(nit, "coach_question", return_value=coaching("clarify")):
                 row = self.req("POST", f"/v1/sessions/{sid}/questions", token, json={"question": text + " 이 식은 왜 이렇게 계산하나요?"})
             self.assertEqual(row.status_code, 201, row.text)
             submitted = self.req("POST", f"/v1/session-questions/{row.json()['id']}/submit", token)

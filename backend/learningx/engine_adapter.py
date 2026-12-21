@@ -34,16 +34,52 @@ def _modules():
     return approve,verify,block_digest,load_blocks,run_coaching,OpenAICompatibleGateway
 
 def level_rubric():
-    """(rubric version, question normalizer) from the engine's level rules."""
+    """(judgment policy version, question normalizer) from the category table."""
     _modules()
-    from runtime.level_rules import RUBRIC_VERSION, normalize
-    return RUBRIC_VERSION,normalize
+    from runtime.categories import JUDGE_POLICY_VERSION, normalize
+    return JUDGE_POLICY_VERSION,normalize
 
 def coaching_policy_version():
     """Version of every root rule a coaching decision depends on (prompt, rubric, guardrails)."""
     _modules()
     from runtime.coaching import ROOT_POLICY_VERSION
     return ROOT_POLICY_VERSION
+
+class JudgeUnavailable(Exception):
+    """The remark could not be judged (format error twice, timeout, model error). `code` is a log code only."""
+
+    def __init__(self,code,attempts=0,elapsed_ms=0):
+        super().__init__(code)
+        self.code=code
+        self.attempts=attempts
+        self.elapsed_ms=elapsed_ms
+
+def judge_policy_version():
+    """Policy string of a recorded judgment: category table + judge prompt version + prompt fingerprint."""
+    _modules()
+    from runtime.judge import policy_version
+    return policy_version()
+
+def judge_question(question,history=(),quote=None,*,gateway=None):
+    """Judge one student remark. Returns (decision, observability): the decision to record (category, tier,
+    advance, reason, meters) and the call's time and count, which are logged but never recorded.
+
+    The model only names the category; everything else follows from the category table. Raises
+    JudgeUnavailable (a code, never the student's words) when no valid category came back.
+    """
+    _modules()
+    from runtime.judge import JudgeFailed, judge, make_gateway
+    try:
+        gateway=gateway or make_gateway()
+        verdict=judge(gateway,question,history,quote)
+    except JudgeFailed as exc:
+        raise JudgeUnavailable(exc.code,exc.attempts,exc.elapsed_ms) from None
+    except Exception:
+        # An unconfigured or broken gateway: the turn has no judgment, whatever the reason.
+        raise JudgeUnavailable("judge_model_error") from None
+    decision={"category":verdict.category,"tier":verdict.level,"advance":verdict.advances,
+              "reason":verdict.reason,"meters":verdict.meters}
+    return decision,{"ms":verdict.elapsed_ms,"calls":verdict.attempts}
 
 def model_gateway():
     """The configured model gateway, or None when no model is configured.

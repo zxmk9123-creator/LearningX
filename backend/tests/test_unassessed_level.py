@@ -26,6 +26,10 @@ from learningx.api import app
 from learningx.classroom import SessionQuestion
 from learningx.security import issue_token
 from learningx.storage import Course, Material, Member, SessionLocal, User, uid
+try:
+    from judge_stub import model_judges  # noqa: F401  (also installs the offline default judgment for the tests)
+except ImportError:  # run as tests.test_x (CI)
+    from tests.judge_stub import model_judges  # noqa: F401
 
 
 def validated(level):
@@ -91,7 +95,11 @@ class UnassessedLevelTests(unittest.TestCase):
         self._asked = getattr(self, "_asked", 0) + 1
         text = text or f"{self._asked}번 실험에서 두 집단의 차이는 무엇인가요?"
         student = self.req("POST", "/v1/join", json={"code": self.code}).json()["access_token"]
-        with patch.object(nit, "coach_question", return_value=coaching):
+        # A validated coaching comes with a model whose judgment names the matching tier (stage 2: the level
+        # comes from the judgment). A fallback coaching stays without a model: no judgment, no level.
+        judged = model_judges(coaching.get("question_level")) if coaching.get("mode") == "MODEL_VALIDATED" \
+            else patch.object(nit, "model_gateway", return_value=None)
+        with judged, patch.object(nit, "coach_question", return_value=coaching):
             asked = self.req("POST", f"/v1/sessions/{self.session_id}/questions", student, json={"question": text})
         self.assertEqual(asked.status_code, 201, asked.text)
         return student, asked.json()
@@ -169,14 +177,17 @@ class UnassessedLevelTests(unittest.TestCase):
     def test_revision_can_move_between_assessed_and_unassessed(self):
         student, body = self.ask(fallback("model_timeout"))
         revise = f"/v1/session-questions/{body['id']}/revisions"
-        with patch.object(nit, "coach_question", return_value=validated("analyze")):
+        with model_judges("analyze"), patch.object(nit, "coach_question", return_value=validated("analyze")):
             revised = self.req("POST", revise, student, json={"text": "두 집단의 차이를 어떤 자료로 확인할 수 있나요?"}).json()
         self.assertEqual(revised["level"], "mid")
-        with patch.object(nit, "coach_question", return_value=fallback("model_timeout")):
+        with patch.object(nit, "model_gateway", return_value=None), \
+                patch.object(nit, "coach_question", return_value=fallback("model_timeout")):
             again = self.req("POST", revise, student, json={"text": "두 집단의 차이를 다른 자료로도 확인할 수 있나요?"}).json()
         self.assertEqual(again["level"], "unassessed", "a later failed judgment does not keep an old level")
         with SessionLocal() as db:
-            self.assertEqual(db.get(SessionQuestion, body["id"]).first_level, "unassessed")
+            # Spec 4.5 (stage 2): a first turn that was unassessed hands the starting level to the first turn
+            # that was a question (here the validated revision), and later turns never rewrite it.
+            self.assertEqual(db.get(SessionQuestion, body["id"]).first_level, "mid")
         mine = self.req("GET", f"/v1/sessions/{self.session_id}/mine", student).json()["items"][0]
         self.assertEqual((mine["level"], mine["level_label"]), ("unassessed", "판정 보류"))
 
