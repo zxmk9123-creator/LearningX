@@ -184,17 +184,15 @@ class PatientTests(unittest.TestCase):
             os.environ.pop("NIT_LLM_COACH_CEILING", None)
             self.assertEqual(gateway(Mock(), patient=True).ceiling, 300)
 
-    def test_other_callers_stay_impatient_but_coaching_asks_for_a_patient_gateway(self):
+    def test_other_callers_stay_impatient_but_judging_and_replying_ask_for_a_patient_gateway(self):
         self.assertFalse(gateway(Mock()).patient)     # e.g. the 60 s suitability lease must not be outlived
         sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-        os.environ.setdefault("DATABASE_URL", "sqlite://")
-        from learningx import engine_adapter as nit
-        made = Mock()
-        modules = (None, None, None, None, Mock(return_value={"ok": True}), made)
-        with patch.object(nit, "_modules", return_value=modules), \
-             patch.dict(os.environ, {"NIT_REVIEW_SIGNING_KEY": "k" * 40}):
-            nit.coach_question(Path("."), "s1", "질문", "PERMITTED", True, use_model=True)
-        made.assert_called_once_with(patient=True)
+        from nit_engine.runtime import judge, reply
+        env = {"NIT_LLM_BASE_URL": "https://llm.test/v1", "NIT_LLM_API_KEY": "k" * 20, "NIT_LLM_MODEL": "m"}
+        with patch.dict(os.environ, env):
+            for module in (judge, reply):
+                with self.subTest(module=module.__name__):
+                    self.assertTrue(module.make_gateway().patient)
 
 
 if __name__ == "__main__":

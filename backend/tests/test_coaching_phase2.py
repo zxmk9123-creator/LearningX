@@ -183,17 +183,6 @@ class ConversationTests(unittest.TestCase):
         self.assertNotIn("other", conversation)
 
 
-class LedgerTests(unittest.TestCase):
-    def test_new_fields_are_replayed(self):
-        decision = judgments.coaching_decision({
-            "mode": "MODEL_VALIDATED", "question_level": "analyze", "follow_up_question": "q?",
-            "feedback": "f", "evidence_refs": [], "level_reason": "r", "question_frames": ["a ___?"],
-            "conversation_turn": 2})
-        self.assertEqual(decision["level_reason"], "r")
-        self.assertEqual(decision["question_frames"], ["a ___?"])
-        self.assertNotIn("conversation_turn", decision)
-
-
 class EndpointTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
