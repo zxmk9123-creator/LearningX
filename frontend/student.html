@@ -81,6 +81,7 @@
     <div><div class="t" id="course-title"></div><div class="s">익명 참여 중</div></div>
     <div class="row">
       <button class="linkbtn" type="button" id="to-mine" hidden>내 질문</button>
+      <span class="ride-chip" id="ride-chip" hidden></span>
       <div class="plant-badge" aria-live="polite"><span id="badge-plant"></span><div><div class="k">내 질문의 키</div><div class="v" id="badge-level">아직 씨앗</div></div></div>
     </div>
   </header>
@@ -91,6 +92,15 @@
     <p>교수자가 질문 시간에 채팅을 열면 여기에서 질문을 쓰고 AI 코칭을 받을 수 있어요. 그동안 위의 교안을 따라와 주세요.</p>
   </div>
   <div class="stu-body">
+    <div id="ride" class="ride" data-state="idle" role="group" aria-label="이동 거리" hidden>
+      <canvas id="ride-canvas" aria-hidden="true"></canvas>
+      <div class="ride-hud">
+        <div class="ride-odo"><span class="ride-odo-label">이동 거리</span><b id="ride-odo">0</b><span class="ride-unit">m</span></div>
+        <span class="ride-gain" id="ride-gain"></span>
+      </div>
+      <p class="ride-notice" id="ride-notice" role="status" hidden></p>
+      <p class="sr-only" id="ride-live" aria-live="polite"></p>
+    </div>
     <aside class="plant-panel" aria-label="내 질문의 키">
       <span id="panel-plant"></span>
       <p class="cap" id="panel-cap">질문을 쓰면 콩나무가 자라요. 구름 위까지 키워 보세요.</p>
@@ -163,6 +173,8 @@
 <script src="assets/qu-api.js"></script>
 <script src="assets/qu-google.js"></script>
 <script src="assets/qu-plant.js"></script>
+<script src="assets/qu-ride-copy.js"></script>
+<script src="assets/qu-ride.js"></script>
 <script src="assets/qu-live-protocol.js"></script>
 <script src="assets/qu-live.js"></script>
 <script src="assets/qu-dashboard.js"></script>
