@@ -97,7 +97,7 @@ class Flow(unittest.TestCase):
         c = r.json()["coaching"]
         self.assertEqual(c["reply"], {"gist": "짚기 1", "answer": "", "follow_up": "역질문 1?"})
         self.assertEqual((c["category"], c["advanced"], c["meters_gained"]), ("causal_antecedent", True, 200))
-        self.assertEqual(c["journey"], {"distance_m": 200, "questions": 1, "goal": 10, "arrived": False})
+        self.assertEqual(c["journey"], {"meters": 200, "questions": 1, "goal": 10, "arrived": False})
         self.assertEqual((c["reflection"], c["follow_up_question"]), ("짚기 1", "역질문 1?"))
 
     def test_the_same_question_again_reuses_the_judgment_but_not_the_reply(self):
@@ -114,9 +114,9 @@ class Flow(unittest.TestCase):
         first = self.ask("빛이 세면 광합성이 왜 빨라지나요?", "causal_antecedent").json()
         second = self.ask("빛이 세면 광합성이 왜 빨라지나요?", "causal_antecedent", revise=first["id"]).json()
         self.assertEqual(second["coaching"]["journey"]["questions"], 2)
-        self.assertEqual(second["coaching"]["journey"]["distance_m"], 400)
+        self.assertEqual(second["coaching"]["journey"]["meters"], 400)
         other = self.ask("광합성이 일어나는 장소는 어디인가요?", "feature_specification").json()
-        self.assertEqual((other["coaching"]["journey"]["questions"], other["coaching"]["journey"]["distance_m"]),
+        self.assertEqual((other["coaching"]["journey"]["questions"], other["coaching"]["journey"]["meters"]),
                          (3, 500))
         self.assertEqual(other["coaching"]["meters_gained"], 100)
 
@@ -124,7 +124,7 @@ class Flow(unittest.TestCase):
         first = self.ask("빛이 세면 광합성이 왜 빨라지나요?", "causal_antecedent").json()
         said = self.ask("잘 모르겠어요", "lack_of_understanding", revise=first["id"]).json()["coaching"]
         self.assertEqual((said["advanced"], said["meters_gained"]), (False, 0))
-        self.assertEqual((said["journey"]["questions"], said["journey"]["distance_m"]), (1, 200))
+        self.assertEqual((said["journey"]["questions"], said["journey"]["meters"]), (1, 200))
 
     def test_lack_of_understanding_streak_reaches_the_reply_input(self):
         first = self.ask("광합성이 뭔가요?", "definition").json()
