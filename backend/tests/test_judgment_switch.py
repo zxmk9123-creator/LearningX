@@ -179,6 +179,15 @@ class JudgmentSwitchTests(unittest.TestCase):
         self.assertEqual(key_a, judgments.key_for(judgments.JUDGMENT, policy, {}, "삼투가  뭐예요 ?"),
                          "spacing and trailing marks do not change the key")
 
+    def test_another_lesson_is_judged_afresh(self):
+        text = f"같은 말이어도 다른 교안이면 {uid()[:6]}?"
+        self.ask(Judge("definition"), text)
+        self.setUp()  # a new class on a new material
+        second = Judge("judgmental")
+        body = self.ask(second, text).json()
+        self.assertEqual(len(second.calls), 1)
+        self.assertEqual(self.stored(body["id"])[0], "deep")
+
     def test_the_picked_passage_and_the_conversation_are_part_of_the_context(self):
         base = Judge("verification")
         text = f"이 문장이 맞나요 {uid()[:6]}?"

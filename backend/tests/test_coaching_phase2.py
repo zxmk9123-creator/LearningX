@@ -30,6 +30,7 @@ from learningx import judgments
 from learningx.api import app
 from learningx.security import issue_token
 from learningx.storage import Course, Material, Member, SessionLocal, User, uid
+from judge_stub import model_judges
 
 nit._modules()
 import runtime.coaching as engine  # noqa: E402
@@ -239,13 +240,13 @@ class EndpointTests(unittest.TestCase):
                 "follow_up_question": follow, "evidence_refs": [], **extra}
 
     def test_revision_sends_the_earlier_turns_and_the_student_sees_reason_and_frames(self):
-        with patch.object(nit, "coach_question", return_value=self.coaching()) as first:
+        with model_judges("clarify"), patch.object(nit, "coach_question", return_value=self.coaching()) as first:
             body = self.client.post(f"/v1/sessions/{self.sid}/questions", json={"question": "공포 소구란 무엇인가요?"},
                                     headers=self.h(self.student)).json()
         self.assertNotIn("history", first.call_args.kwargs)
         extra = {"level_reason": "까닭을 묻고 있어서 중간 수준이에요.",
                  "question_frames": ["공포 소구에서 ___가 커지면 무엇이 달라지나요?"]}
-        with patch.object(nit, "coach_question",
+        with model_judges("analyze"), patch.object(nit, "coach_question",
                           return_value=self.coaching("analyze", "위협이 약하면 어떻게 될까요?", **extra)) as second:
             revised = self.client.post(f"/v1/session-questions/{body['id']}/revisions",
                                        json={"text": "공포 소구가 태도 변화를 일으키는 이유는 무엇인가요?"},
@@ -258,7 +259,7 @@ class EndpointTests(unittest.TestCase):
         self.assertEqual(revised["coaching"]["level_reason"], extra["level_reason"])
         self.assertEqual(revised["coaching"]["question_frames"], extra["question_frames"])
 
-        with patch.object(nit, "coach_question", return_value=self.coaching("analyze", "다른 예는 무엇일까요?")) as third:
+        with model_judges("analyze"), patch.object(nit, "coach_question", return_value=self.coaching("analyze", "다른 예는 무엇일까요?")) as third:
             self.client.post(f"/v1/session-questions/{body['id']}/revisions",
                              json={"text": "공포 소구가 청소년에게 영향을 주는 이유는 무엇인가요?"},
                              headers=self.h(self.student))

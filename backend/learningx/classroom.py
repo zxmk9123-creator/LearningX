@@ -623,9 +623,14 @@ def _coach(db, s: ClassSession, user: User, text: str, history: dict | None = No
         # If the model cannot judge it, nothing is stored and the student sends it again (spec 4.6).
         guest_class = bool(owner and is_guest(owner))
         judge_policy = judgments.judgment_policy()
-        judge_key = judgments.key_for(judgments.JUDGMENT, judge_policy,
-                                      {k: context[k] for k in ("passage", "conversation") if k in context}, text)
-        verdict = judgments.recall(db, judge_key)
+        # Context of a judgment (spec 4.3): the lesson (material and its signed evidence), the passage the student
+        # picked, and the conversation. Course policy and objective profile do not change which category it is.
+        judge_context = {k: context[k] for k in ("material", "material_sha256", "evidence", "passage", "conversation")
+                         if k in context}
+        judge_key = judgments.key_for(judgments.JUDGMENT, judge_policy, judge_context, text)
+        key = judgments.key_for(judgments.COACHING, policy, context, text)
+        found = judgments.recall_many(db, (judge_key, key))  # both ledgers in one round trip
+        verdict = found.get(judge_key)
         judge_source = "ledger" if verdict is not None else None
         judge_seen = None
         if verdict is None and not guest_class and nit.model_gateway() is not None:
@@ -638,8 +643,7 @@ def _coach(db, s: ClassSession, user: User, text: str, history: dict | None = No
             proposal = judgments.judgment_decision(decision)
             verdict = judgments.record(db, judge_key, judgments.JUDGMENT, judge_policy, proposal)
             judge_source = "model" if verdict == proposal else "ledger"
-        key = judgments.key_for(judgments.COACHING, policy, context, text)
-        decided = judgments.recall(db, key)
+        decided = found.get(key)
         if decided is None:
             options = {"objective": objective} if objective else {}
             if history:

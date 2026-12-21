@@ -83,6 +83,12 @@ def recall(db, key: str):
     return json.loads(row.decision_json) if row else None
 
 
+def recall_many(db, keys) -> dict:
+    """Several decisions in one round trip: {key: decision} for the keys that have one."""
+    rows = db.query(RootJudgment).filter(RootJudgment.key.in_(list(keys))).all()
+    return {row.key: json.loads(row.decision_json) for row in rows}
+
+
 def record(db, key: str, kind: str, policy: str, decision: dict) -> dict:
     """Store a decision; if an identical request stored one first, that one wins.
 
