@@ -1,9 +1,9 @@
 /* Question-up · 학생 흐름
-   코드 입장 → 대화형 질문 코치(콩나무) → 교수자에게 보내기 → 내 질문
+   코드 입장 → 대화형 질문 코치(이동 거리 주행) → 교수자에게 보내기 → 내 질문
    익명 토큰은 메모리에만 둡니다. 탭을 닫으면 사라집니다. */
 (() => {
   'use strict';
-  const { el, client, LEVEL, levelText, plant } = window.QU;
+  const { el, client, levelText } = window.QU;
   const $ = (id) => document.getElementById(id);
 
   document.addEventListener('copy', event => {
@@ -31,7 +31,6 @@
   const st = {
     session: null,      // {id, course_title, status}
     current: null,      // {id, level, original}
-    stage: 'seed',
     sentCount: 0,
     sending: false,
     lastSentId: null,   // the question whose journey the dashboard shows
@@ -61,61 +60,6 @@
     const kept = saved.read();
     if (kept && st.session?.id === kept.session) saved.write({ ...kept, token: value });
   } });
-
-  const STAGE_TEXT = { seed: '아직 씨앗', shallow: '얕은 질문', mid: '중간 질문', deep: '깊은 질문' };
-  const GROWTH = {
-    shallow: '싹이 텄어요 · 얕은 질문',
-    mid: '한 마디 자랐어요 · 중간 질문',
-    deep: '구름 위까지 자랐어요 · 깊은 질문',
-  };
-  const RANK = { seed: 0, shallow: 1, mid: 2, deep: 3 };
-  const TEMPLATES = {
-    shallow: { next: '중간 질문 연습 · 적용과 분석', items: [
-      ['비교', '교안에서 다룬 ___와 ___를 ___ 기준으로 비교하면 어떤 차이가 있나요?'],
-      ['사례 설명', '교안의 ___ 개념으로 ___ 사례를 설명하면 어떤 점이 드러나나요?'],
-      ['원인 분석', '교안의 ___ 사례에서 ___는 어떤 조건에서 나타나나요?'],
-    ] },
-    mid: { next: '깊은 질문 연습 · 평가와 설계', items: [
-      ['기준으로 평가', '교안에서 다룬 ___를 ___ 기준으로 평가할 때 어떤 한계를 고려해야 하나요?'],
-      ['근거 비교', '교안의 ___와 ___ 중 어느 근거가 ___ 주장을 더 잘 뒷받침하며, 그 판단 기준은 무엇인가요?'],
-      ['조건 설계', '교안의 ___ 개념을 검증할 실험을 설계한다면, ___ 조건을 어떻게 바꾸고 무엇을 일정하게 유지해야 하나요?'],
-    ] },
-  };
-  const BLANK = /_{2,}/;
-  // Thinking-development coaching: the student sees how their thinking moved, not a question level.
-  const THINK_TEXT = { reason: '이유 탐색', hypothesis: '가설 형성', counterexample: '반례 검토',
-    application: '사례 적용', final: '최종 질문' };
-  const THINK_PLANT = { reason: 'shallow', hypothesis: 'mid', counterexample: 'mid', application: 'deep', final: 'deep' };
-  // Guidance on how to think and word a question at each step. Written once here, never from the model and
-  // never about the lesson's content: it explains the step and the shape of a question, not an answer.
-  const THINK_TIPS = {
-    '이유': { title: '이유 · 왜 궁금한지 말해 보기',
-      look: ['내가 정말 알고 싶은 것이 무엇인지', '어떤 장면이나 내용에서 궁금해졌는지'],
-      form: ['___는 왜 ___일까요?', '___는 어떤 배경에서 나왔을까요?'],
-      note: '순서대로 가지 않아도 괜찮아요.' },
-    '가설·반례': { title: '가설·반례 · 내 생각을 세우고 시험해 보기',
-      look: ['“~이면 ~이다”처럼 내 생각을 한 문장으로 말했는지', '그 생각이 맞지 않는 경우나 필요한 조건을 찾아봤는지'],
-      form: ['나는 ___라고 생각해요. ___인 경우에도 그럴까요?', '___가 성립하려면 어떤 조건이 필요할까요?'],
-      note: '순서대로 가지 않아도 괜찮아요.' },
-    '적용·질문': { title: '적용·질문 · 사례에 대어 보고 내 질문 완성하기',
-      look: ['구체적인 사례에 대어 봤는지', '교수님께 정말 묻고 싶은 것을 한 문장으로 썼는지'],
-      form: ['___ 사례에서 ___와 ___ 중 무엇이 더 큰 영향을 줄까요?', '어떤 기준으로 ___를 판단할 수 있을까요?'],
-      note: '순서대로 가지 않아도 괜찮아요.' },
-  };
-  const LEVEL_TIPS = {
-    '얕은': { title: '얕은 질문 · 뜻과 사실 확인하기',
-      look: ['용어의 뜻이나 사실을 확인하는 질문이에요', '시작하기 좋아요. 한 걸음 더 나아갈 수도 있어요'],
-      form: ['___이란 무엇인가요?', '___는 언제, 어디서 일어났나요?'] },
-    '중간': { title: '중간 질문 · 이유·비교·관계 묻기',
-      look: ['왜, 어떻게, 무엇이 다른지를 묻는 질문이에요', '두 개념의 관계나 원인을 직접 묻고 있는지'],
-      form: ['___는 왜 ___에 영향을 줄까요?', '___와 ___는 어떤 점이 다를까요?'] },
-    '깊은': { title: '깊은 질문 · 판단하고 설계하기',
-      look: ['기준을 세워 판단하거나 선택지를 견주는 질문이에요', '새로운 대안이나 설계를 묻고 있는지'],
-      form: ['어떤 기준으로 ___를 평가할 수 있을까요?', '___를 개선하려면 무엇을 바꿔야 할까요?'] },
-  };
-  const THINK_MARKS = [[300, '이유', THINK_TIPS['이유']], [200, '가설·반례', THINK_TIPS['가설·반례']],
-    [95, '적용·질문', THINK_TIPS['적용·질문']]];
-  const LEVEL_MARKS = [[300, '얕은', LEVEL_TIPS['얕은']], [200, '중간', LEVEL_TIPS['중간']], [95, '깊은', LEVEL_TIPS['깊은']]];
 
   /* ---------- helpers ---------- */
   function setError(node, msg) {
@@ -255,17 +199,6 @@
     applyBrowse([]);
   }
 
-  function setStage(stage) {
-    st.stage = stage;
-    $('badge-plant').replaceChildren(plant(stage));
-    $('badge-level').textContent = STAGE_TEXT[stage];
-    $('panel-plant').replaceChildren(plant(stage, { panel: true, label: `내 질문의 키: ${STAGE_TEXT[stage]}`,
-      marks: st.levelsVisible ? LEVEL_MARKS : THINK_MARKS }));
-    $('panel-cap').textContent = stage === 'deep' ? '구름 위까지 자랐어요! 교수자에게 보내 보세요.'
-      : stage === 'seed' ? '질문을 쓰면 콩나무가 자라요. 구름 위까지 키워 보세요.'
-        : `지금은 ${STAGE_TEXT[stage]}이에요. 한 마디 더 키워 볼까요?`;
-  }
-
   function scrollThread() {
     requestAnimationFrame(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }));
   }
@@ -334,16 +267,13 @@
   function onRideSettled(event) {
     paintChip(event.detail.meters);
   }
-  function setRidePlants(hidden) {
-    for (const node of document.querySelectorAll('.plant-panel, .plant-badge')) node.hidden = hidden;
-  }
   function unmountRide() {
     if (!ride) return;
     $('ride').removeEventListener('ride:settled', onRideSettled);
     rideSafe(() => ride.destroy());
     ride = null;
   }
-  // The stage replaces the plant. Without a working engine the old screen stays as it was.
+  // Without a working engine the stage stays hidden; the chat and the reply bubbles still work.
   function mountRide() {
     unmountRide();
     const box = $('ride');
@@ -359,7 +289,6 @@
     }
     rideSynced = false;
     box.addEventListener('ride:settled', onRideSettled);
-    setRidePlants(true);
     paintChip(0);
     // TODO(V5): restore the total after a refresh from the question list API once the team decides where it
     // comes from (design spec 5.6). Until then the first response of a visit sets the starting point.
@@ -368,7 +297,6 @@
     unmountRide();
     $('ride').hidden = true;
     $('ride-chip').hidden = true;
-    setRidePlants(false);
   }
 
   // Response -> one ride event; the reply bubble does not wait for it.
@@ -846,7 +774,6 @@
     questionAnchor = null;
     $('q-input').placeholder = '궁금한 점을 적어 보세요';
     $('thread').replaceChildren();
-    setStage('seed');
     coachMsg(el('span', { text: '오늘 수업에서 궁금한 점을 질문으로 써 보세요. 먼저 내 생각대로 쓰면, 질문이 한 마디씩 자라도록 도와 드릴게요.' }));
     $('q-input').value = '';
     $('paste-status').textContent = '';
@@ -859,10 +786,8 @@
     const v = $('q-input').value.trim();
     const open = openForQuestions();
     $('q-input').disabled = !open;
-    const hasBlank = BLANK.test(v);
-    $('send').disabled = !open || st.sending || batchSending || !v || hasBlank;
-    $('hint').textContent = hasBlank ? '빈칸(___)에 교안의 개념이나 수업에서 다룬 사례·근거를 넣어 주세요'
-      : st.current ? '고친 질문을 보내면 다시 코칭해 드려요' : '다른 학생에게는 내 이름이 보이지 않아요';
+    $('send').disabled = !open || st.sending || batchSending || !v;
+    $('hint').textContent = st.current ? '고친 질문을 보내면 다시 코칭해 드려요' : '다른 학생에게는 내 이름이 보이지 않아요';
     $('send-now').hidden = !st.current || !open || batchSupported;
     updateBatchButton();
     $('to-mine').hidden = st.sentCount === 0;
@@ -922,8 +847,6 @@
         batchSupported = true;
         drafts.delete(st.current.id);
         hideThinking();
-        // The thinking dialogue answers each turn on its own; this fixed line would repeat every turn.
-        if (res.coaching.level_visible !== false) coachMsg(el('span', {class: 'muted', text: '좋은 출발이에요. 아래 질문을 참고해 내 질문으로 다듬으면 교수자에게 보낼 수 있어요.'}));
         renderCoaching(res.level, res.coaching, null);
         scheduleDraftPoll();
       } else if (res.revision_id) {
@@ -963,155 +886,17 @@
     }
   });
 
-  // The thinking flow (stages gone through, whether the thinking really moved) lives beside the chat,
-  // never inside it: the chat carries concrete feedback and the next question only.
-  const CHANGE_TEXT = { first: '', improved: '지난 말보다 생각이 나아졌어요', same: '지난 말과 비슷해요. 새 점을 하나 더해 볼까요?',
-    regressed: '조금 흐려졌어요. 처음 질문을 다시 떠올려 볼까요?' };
-  const SUPPORT_LABEL = { hint: '살펴볼 방향', compare: '견줘 보기', example: '사례', explain: '짧은 설명', define: '개념 짚기' };
-  function setThinkingStage(stage, c) {
-    const grown = THINK_PLANT[stage] || 'seed';
-    st.stage = grown;
-    const change = c && c.thread && c.thread.change;
-    $('badge-plant').replaceChildren(plant(grown));
-    $('badge-level').textContent = change === 'improved' ? `${THINK_TEXT[stage]} · 나아짐` : THINK_TEXT[stage];
-    $('panel-plant').replaceChildren(plant(grown, { panel: true, label: `내 생각의 흐름: ${THINK_TEXT[stage]}`, marks: THINK_MARKS }));
-    const steps = c && c.growth_summary ? String(c.growth_summary).split(' → ') : [THINK_TEXT[stage]];
-    $('panel-flow').replaceChildren(...steps.map((label, i) => el('li', { class: i === steps.length - 1 ? 'now' : '', text: label })));
-    $('panel-change').textContent = CHANGE_TEXT[change] || '';
-    $('panel-cap').textContent = stage === 'final' ? '내 질문이 완성됐어요! 교수자에게 보내 보세요.'
-      : `지금은 ${THINK_TEXT[stage]} 단계예요. 생각을 한 걸음 더 이어 볼까요?`;
-  }
-
-  function supportBubble(support) {
-    if (!support || typeof support.text !== 'string' || !SUPPORT_LABEL[support.type]) return null;
-    const pages = Array.isArray(support.pages) ? support.pages.filter(Number.isInteger).slice(0, 3) : [];
-    return el('div', { class: `support ${support.type}` },
-      el('span', { class: 'support-kind', text: SUPPORT_LABEL[support.type] }),
-      el('span', { text: support.text }),
-      ...pages.map((p) => el('span', { class: 'evidence', text: `교안 p.${p}` })));
-  }
-
-  // Spec v2 §7, §10: concrete feedback on what the student said, one question, support only when it is
-  // needed. The flow beside the chat shows how the thinking moved. Frames only with the first question.
-  function renderThinking(c, draft) {
-    st.levelsVisible = false;
-    const stage = c.thread && THINK_TEXT[c.thread.stage] ? c.thread.stage : null;
-    if (stage) setThinkingStage(stage, c);
-    const parts = [];
-    if (c.reflection) parts.push(el('span', { class: 'feedback-line', text: c.reflection }));
-    const support = supportBubble(c.support);
-    if (support) parts.push(support);
-    if (c.follow_up_question) parts.push(el('b', { class: 'follow-up', text: c.follow_up_question }));
-    if (c.journey && c.journey.first && c.journey.first !== c.journey.final) {
-      parts.push(el('span', { class: 'muted', text: `처음 질문 · ${c.journey.first}` }),
-        el('span', { class: 'muted', text: `지금 질문 · ${c.journey.final}` }));
-    }
-    const pages = c.evidence_refs ? [...new Set(c.evidence_refs.map((r) => r.page).filter(Boolean))] : [];
-    if (pages.length) parts.push(el('div', { class: 'row' }, ...pages.slice(0, 4).map((p) => el('span', { class: 'evidence', text: `근거 · 교안 p.${p}` }))));
-    if (c.reframe && c.reframe.asked) {
-      parts.push(el('div', { class: 'row' },
-        el('button', { class: 'btn', type: 'button', text: '처음 질문 다시 쓰기', onclick: () => {
-          $('q-input').value = c.reframe.first || (st.current && st.current.text) || '';
-          updateComposer(); $('q-input').focus();
-        } })));
-    }
-    if (c.final_proposal && !batchSupported) {
-      parts.push(el('div', { class: 'row' },
-        el('button', { class: 'btn primary', type: 'button', text: '교수자에게 보내기', onclick: submitCurrent }),
-        el('button', { class: 'btn', type: 'button', text: '더 다듬기', onclick: () => { $('q-input').value = st.current.text; updateComposer(); $('q-input').focus(); } })));
-    }
-    if (!parts.length) parts.push(el('span', { text: '어떤 점이 가장 궁금한지 한 문장으로 더 적어 볼까요?' }));
-    coachMsg(...parts);
-    const frames = (Array.isArray(c.question_frames) ? c.question_frames : [])
-      .filter((f) => typeof f === 'string' && BLANK.test(f)).slice(0, 2);
-    if (frames.length) renderQuestionGuide({ next: '질문을 키워 볼 틀 (처음 질문에서만)', items: frames.map((f, i) => [`틀 ${i + 1}`, f]) }, draft);
-    if (!draft) $('q-input').placeholder = c.final_proposal ? '질문을 더 다듬거나 교수자에게 보내 보세요'
-      : c.reframe && c.reframe.asked ? '처음 질문을 지금의 생각으로 다시 써 보세요' : '내 생각을 이어서 적어 보세요';
-  }
-
+  const NO_MODEL_TEXT = '이번에는 질문을 살펴보지 못했어요. 교수자에게 보낼 질문을 골라 보내 주세요.';
+  // A response is either a ride event (reply, advance, stall, failure) or, for a class without a model, a
+  // plain status bubble. Old level/frame/plant responses are no longer drawn.
   function renderCoaching(level, c, draft) {
-    if (c && c.status === 'no_model') hideRide();   // V8: a class without a model keeps the old flow
-    else if (c && (c.status === 'judge_failed' || c.status === 'reply_failed' || (c.reply && typeof c.reply === 'object'))) return renderRide(c, draft);
-    if (c && c.level_visible === false) return renderThinking(c, draft);
-    if (c && c.level_visible) st.levelsVisible = true;
-    if (level === 'unassessed') {
-      // Offer guidance without assigning a level or advancing the plant.
-      const parts = [el('span', { class: 'lv unassessed', text: levelText(level) }),
-        el('span', { text: '이번에는 질문 수준을 판정하지 못했어요. 아래 질문을 참고해 다듬어 보세요.' })];
-      if (c && c.follow_up_question) parts.push(el('span', {}, el('b', { text: '생각해 볼 질문 · ' }), c.follow_up_question));
-      coachMsg(...parts);
-      renderQuestionGuide({...TEMPLATES.shallow, next: '질문을 한 단계 발전시키기'}, draft);
+    if (c && c.status === 'no_model') {   // V8: no model means no judgment, so no stage and no distance
+      hideRide();
+      statusBubble(rideCopy()?.noModel || NO_MODEL_TEXT);
       return;
     }
-    const grew = RANK[level] > RANK[st.stage];
-    if (grew) {
-      const chip = el('div', { class: 'growth' });
-      chip.append(plant(level), document.createTextNode(GROWTH[level]));
-      $('thread').append(chip);
-    }
-    setStage(level);
-
-    const parts = [el('span', { class: `lv ${level}`, text: levelText(level) })];
-    // The model's reason for this level replaces the generic feedback line when present.
-    const why = c && (c.level_reason || c.feedback);
-    if (why) parts.push(el('span', { text: why }));
-    if (c && c.follow_up_question) parts.push(el('span', {}, el('b', { text: '생각해 볼 질문 · ' }), c.follow_up_question));
-    if (!c || (!why && !c.follow_up_question)) {
-      parts.push(el('span', { text: level === 'deep' ? '수업 내용을 새로운 상황으로 확장하는 깊은 질문이에요.'
-        : '좋은 출발이에요. 한 마디 더 키워 볼까요?' }));
-    }
-    const pages = c && c.evidence_refs ? [...new Set(c.evidence_refs.map((r) => r.page).filter(Boolean))] : [];
-    if (pages.length) parts.push(el('div', { class: 'row' }, ...pages.slice(0, 4).map((p) => el('span', { class: 'evidence', text: `근거 · 교안 p.${p}` }))));
-
-    if (level === 'deep' && !batchSupported) {
-      parts.push(el('b', { text: '이 질문을 교수자에게 보낼까요?' }));
-      parts.push(el('div', { class: 'row' },
-        el('button', { class: 'btn primary', type: 'button', text: '교수자에게 보내기', onclick: submitCurrent }),
-        el('button', { class: 'btn', type: 'button', text: '더 다듬기', onclick: () => { $('q-input').value = st.current.text; updateComposer(); $('q-input').focus(); } })));
-      coachMsg(...parts);
-      return;
-    }
-    coachMsg(...parts);
-    renderQuestionGuide(guideFor(level, c), draft);
-    if (!draft) $('q-input').placeholder = '빈칸(___)을 내 생각으로 채워 다시 보내세요';
-  }
-
-  // Frames written from the student's own question come first; the fixed templates are the fallback.
-  function guideFor(level, c) {
-    const base = TEMPLATES[level];
-    if (!base) return base;
-    const frames = (c && Array.isArray(c.question_frames) ? c.question_frames : [])
-      .filter((f) => typeof f === 'string' && BLANK.test(f)).slice(0, 2);
-    if (!frames.length) return base;
-    return { next: base.next, items: frames.map((f, i) => [`내 질문에서 ${i + 1}`, f]) };
-  }
-
-  function renderQuestionGuide(guide, draft) {
-    if (guide) {
-      $('thread').append(el('div', { class: 'opts' },
-        el('span', { class: 'k', text: `↑ ${guide.next}` }),
-        el('span', {class: 'muted', text: '빈칸에 교안의 개념, 수업 사례, 판단 기준이나 근거를 넣어 보세요.'}),
-        ...guide.items.map(([k, tpl]) => el('button', { class: 'opt', type: 'button', onclick: () => {
-          if (draft) {
-            const latest = drafts.get(draft.id);
-            if (!latest || latest.revision_id !== draft.revision_id || !selectable(latest)) return;
-            if (selected.size > 1) $('question-disclosure').open = true;
-            if (!editDraft(latest)) return;
-          }
-          useTemplate(tpl);
-        } },
-          el('b', { text: k }), ` · ${tpl}`))));
-      scrollThread();
-    }
-  }
-
-  function useTemplate(tpl) {
-    const t = $('q-input');
-    t.value = tpl;
-    updateComposer();
-    t.focus();
-    const i = tpl.indexOf('___');
-    if (i >= 0) t.setSelectionRange(i, i + 3);
+    if (c && (c.status === 'judge_failed' || c.status === 'reply_failed' || (c.reply && typeof c.reply === 'object'))) return renderRide(c, draft);
+    statusBubble(rideCopy()?.noModel || NO_MODEL_TEXT);
   }
 
   $('send-now').addEventListener('click', submitCurrent);
