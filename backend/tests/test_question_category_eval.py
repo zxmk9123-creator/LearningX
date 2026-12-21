@@ -23,18 +23,18 @@ class InstructionTest(unittest.TestCase):
     def test_lists_all_twenty_codes_once(self):
         text = ev.build_instruction()
         self.assertEqual(len(ev.CATEGORIES), 20)
-        for code, (ko, _level) in ev.CATEGORIES.items():
-            self.assertEqual(text.count(f"- {code} {ko} — "), 1, code)
+        for code, category in ev.CATEGORIES.items():
+            self.assertEqual(text.count(f"- {code} {category.ko} — "), 1, code)
 
     def test_codes_match_the_evaluation_set(self):
         self.assertEqual({r["category"] for r in rows()}, set(ev.CATEGORIES))
         for r in rows():
-            self.assertEqual(r["category_ko"], ev.CATEGORIES[r["category"]][0], r["id"])
+            self.assertEqual(r["category_ko"], ev.CATEGORIES[r["category"]].ko, r["id"])
 
     def test_levels_match_the_evaluation_set(self):
         names = {"얕음": "shallow", "중간": "mid", "깊음": "deep", "없음": "unassessed"}
         for r in rows():
-            self.assertEqual(names[r["tier"]], ev.CATEGORIES[r["category"]][1], r["id"])
+            self.assertEqual(names[r["tier"]], ev.CATEGORIES[r["category"]].level, r["id"])
 
     def test_level_names_stay_out_of_the_instruction(self):
         text = ev.build_instruction()
@@ -52,10 +52,12 @@ class ParseTest(unittest.TestCase):
     def test_accepts_one_known_code(self):
         self.assertEqual(ev.parse_category('{"category": "example"}'), "example")
         self.assertEqual(ev.parse_category(' {"category":"off_topic"} \n'), "off_topic")
+        # one field is trusted; a model that adds more does not break the judgment
+        self.assertEqual(ev.parse_category('{"category": "example", "level": "mid"}'), "example")
 
     def test_rejects_everything_else(self):
         for bad in ("", "   ", None, 7, "example", "[]", '{"category": "unknown"}', '{"category": ""}',
-                    '{"category": 3}', '{"category": "example", "level": "mid"}', '{"level": "mid"}',
+                    '{"category": 3}', '{"level": "mid"}',
                     '{"category": "example"}\n{"category": "definition"}', '{"category": "example"',
                     'ok {"category": "example"}'):
             self.assertIsNone(ev.parse_category(bad), repr(bad))
@@ -131,7 +133,7 @@ class FixtureInstructionOverlapTest(unittest.TestCase):
     def test_examples_in_the_instruction_are_not_evaluation_questions(self):
         """An example the model has already been shown would measure memory, not judgment."""
         remarks = {r["text"].strip() for r in rows()}
-        shown = [ex for _guide, ex in ev._GUIDE.values() if ex]
+        shown = [ex for _guide, ex in ev.GUIDE.values() if ex]
         overlap = [ex for ex in shown if ex in remarks]
         self.assertEqual(overlap, [])
 
