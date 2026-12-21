@@ -41,7 +41,7 @@ for(const html of [entry,teacher,student]){
 const studentSrc=fs.readFileSync(path.join(root,'assets','qu-student.js'),'utf8');
 assert.match(studentSrc,/const SAVED = 'qu\.class\.v1'/,'one storage key for the class token');
 assert.match(studentSrc,/saved\.write\(joinTicket \? null :/,'a school-account (Google) join never stores its token');
-for(const file of ['qu-api.js','qu-entry.js','qu-teacher.js','qu-student.js','qu-plant.js','qu-live.js','qu-live-protocol.js','qu-objective.js','qu-google.js','qu-dashboard.js']){
+for(const file of ['qu-api.js','qu-entry.js','qu-teacher.js','qu-student.js','qu-plant.js','qu-live.js','qu-live-protocol.js','qu-objective.js','qu-google.js','qu-dashboard.js','qu-ride.js','qu-ride-copy.js']){
  const src=fs.readFileSync(path.join(root,'assets',file),'utf8');
  // Only the student page may keep one thing: the anonymous class token, in this tab's session storage.
  const stripped=file==='qu-student.js'?src.replaceAll('sessionStorage.getItem(SAVED','').replaceAll('sessionStorage.setItem(SAVED','').replaceAll('sessionStorage.removeItem(SAVED',''):src;
@@ -879,4 +879,216 @@ console.log('OK: API origin confinement protects invite codes and tokens');
  const teacherHtml = fs.readFileSync(path.join(root,'teacher.html'),'utf8');
  assert.ok(!teacherHtml.includes('lesson-model'), 'no lesson knowledge model panel on the objective step');
  console.log('OK: students see their thinking flow, not levels; the lesson knowledge model is retired');
+}
+
+{
+ // Ride engine (frontend design spec 3b): pure math, event decision, and the state machine with a fake clock.
+ const fixtures = JSON.parse(fs.readFileSync(path.join(root,'tests/fixtures/ride-responses.json'),'utf8'));
+ const warnings = [];
+ const consoleStub = {warn: (...a) => warnings.push(a.join(' ')), log(){}, error(){}};
+ const load = () => {
+  const win = {};
+  const ctx = vm.createContext({window: win, console: consoleStub, setTimeout, clearTimeout, performance: {now: () => 0},
+   CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init && init.detail; } },
+   document: {hidden: false, addEventListener(){}, removeEventListener(){}, createElement: () => makeEl()}});
+  vm.runInContext(fs.readFileSync(path.join(root,'assets/qu-ride-copy.js'),'utf8'), ctx);
+  vm.runInContext(fs.readFileSync(path.join(root,'assets/qu-ride.js'),'utf8'), ctx);
+  return win.QU;
+ };
+ function makeEl() {
+  const classes = new Set(); const attrs = {}; const events = [];
+  return {textContent: '', hidden: false, width: 0, height: 0, parentNode: null, events,
+   classList: {add: (c) => classes.add(c), remove: (c) => classes.delete(c), contains: (c) => classes.has(c)},
+   setAttribute(k, v) { attrs[k] = String(v); }, getAttribute: (k) => (k in attrs ? attrs[k] : null),
+   addEventListener(){}, removeEventListener(){}, dispatchEvent(e) { events.push(e); },
+   getBoundingClientRect: () => ({width: 360, height: 270}), getContext: null};
+ }
+ const fakeCtx = new Proxy({}, {get: (t, k) => (k in t ? t[k] : (k === 'createLinearGradient' || k === 'createRadialGradient' ? () => ({addColorStop(){}}) : () => {})),
+  set: (t, k, v) => { t[k] = v; return true; }});
+ function stage({canvas = true, reduced = false} = {}) {
+  const parts = {canvas: makeEl(), '#ride-odo': makeEl(), '#ride-gain': makeEl(), '#ride-notice': makeEl(), '#ride-live': makeEl()};
+  if (canvas) parts.canvas.getContext = () => fakeCtx;
+  const container = Object.assign(makeEl(), {querySelector: (sel) => parts[sel] || null});
+  let t = 0; const rafs = [];
+  const QU = load();
+  const ride = QU.ride.mount(container, {now: () => t, raf: (fn) => rafs.push(fn), caf(){}, reducedMotion: reduced});
+  const tick = () => { t += 16; rafs.splice(0).forEach((fn) => fn(t)); };
+  const run = async (promise, limit = 8000) => {
+   let done = false; promise.then(() => { done = true; });
+   for (let i = 0; i < limit / 16 && !done; i += 1) { tick(); await Promise.resolve(); }
+   assert.ok(done, 'the event finished in time');
+  };
+  return {QU, ride, container, parts, run, tick, odo: () => parts['#ride-odo'].textContent, state: () => container.getAttribute('data-state')};
+ }
+ const QU0 = load();
+ const core = QU0.ride.core;
+
+ // pure math: the speed profile integrates to exactly the meters gained
+ for (const [name, tier] of Object.entries(core.TIERS)) {
+  for (const vs of [0, 35]) {
+   const D = tier.ms / 1000; const vp = core.peakSpeed(tier.meters, D, vs);
+   assert.ok(Math.abs(core.posAt(D, D, vs, vp) - tier.meters) < 1e-6, `${name} ends exactly at +${tier.meters} m (vs=${vs})`);
+   let sum = 0; const n = 20000;
+   for (let i = 0; i < n; i += 1) sum += core.speedAt(((i + 0.5) / n) * D, D, vs, vp) * (D / n);
+   assert.ok(Math.abs(sum - tier.meters) < 0.5, `${name} speed integral ${sum.toFixed(2)} matches ${tier.meters} m`);
+  }
+ }
+ assert.deepEqual([100, 200, 300].map((m) => Math.round(core.peakSpeed(m, {100: 1.4, 200: 2.0, 300: 2.6}[m], m === 100 ? 35 : 35))), [93, 134, 156]);
+ assert.deepEqual([6, 7, 8, 9, 10].map(core.beaconSize), [0, 0.3, 0.45, 0.65, 1]);
+ assert.equal(core.formatMeters(1200), '1,200');
+ assert.equal(core.plainMeters(1200), '1200', 'screen-reader numbers carry no thousands comma');
+
+ // event decision (spec 3.1)
+ const D = QU0.ride.decide;
+ assert.deepEqual(JSON.parse(JSON.stringify(D(fixtures.judge_failed))), {type: 'fail', kind: 'judge'});
+ assert.deepEqual(JSON.parse(JSON.stringify(D(fixtures.reply_failed))), {type: 'fail', kind: 'reply'});
+ for (const [name, reason] of [['stall_statement', 'statement'], ['stall_gap', 'understanding_gap'], ['stall_request', 'request'], ['stall_off_topic', 'off_topic']])
+  assert.deepEqual(JSON.parse(JSON.stringify(D(fixtures[name]))), {type: 'stall', reason});
+ assert.deepEqual([D(fixtures.shallow).tier, D(fixtures.mid).tier, D(fixtures.deep).tier], ['shallow', 'mid', 'deep']);
+ assert.equal(D(fixtures.tenth).arrive, true);
+ assert.equal(D(fixtures.shallow).arrive, false);
+ assert.equal(D(fixtures.bad_meters).type, 'ignore', 'an out-of-range gain is ignored, never rounded');
+ assert.equal(D({}).type, 'ignore');
+ assert.equal(D(null).type, 'ignore');
+ assert.equal(D({advanced: false, reason: 'verification'}).type, 'ignore');
+ assert.equal(D({status: 'no_model'}).type, 'ignore');
+
+ // T1: one shallow event
+ {
+  const s = stage(); const seen = [];
+  s.container.addEventListener = (n, f) => seen.push(n);
+  const p = s.ride.advance(D(fixtures.shallow));
+  assert.equal(s.state(), 'advancing');
+  await s.run(p);
+  assert.equal(s.odo(), '100');
+  assert.equal(s.parts['#ride-gain'].textContent, '+100 m');
+  assert.ok(s.parts['#ride-gain'].classList.contains('is-on'));
+  assert.deepEqual(s.container.events.map((e) => [e.type, e.detail.meters]), [['ride:settled', 100]]);
+  assert.equal(s.state(), 'idle');
+  assert.equal(s.parts['#ride-live'].textContent, '질문이 이동 거리를 100미터 늘렸어요. 총 100미터예요.');
+  s.ride.destroy();
+ }
+ // T2: mid then deep add up, and no level words appear in the fixed UI
+ {
+  const s = stage();
+  await s.run(s.ride.advance(D(fixtures.shallow)));
+  await s.run(s.ride.advance(D(fixtures.mid)));
+  await s.run(s.ride.advance(D(fixtures.deep)));
+  assert.equal(s.odo(), '600');
+  const ui = Object.values(s.parts).map((n) => n.textContent).join('|');
+  for (const word of ['얕음', '중간', '깊음', '얕은', '깊은', '인과']) assert.ok(!ui.includes(word), `no level word in the fixed ride UI: ${word}`);
+  s.ride.destroy();
+ }
+ // T3: the four non-questions leave the odometer alone and show the copy
+ {
+  const s = stage();
+  await s.run(s.ride.advance({tier: 'deep', meters_gained: 300, journey: null}));
+  for (const name of ['stall_statement', 'stall_gap', 'stall_request', 'stall_off_topic']) {
+   const reason = D(fixtures[name]).reason;
+   await s.run(s.ride.stall(reason));
+   assert.equal(s.odo(), '300', name);
+   assert.equal(s.parts['#ride-notice'].textContent, QU0.rideCopy.notice[reason], name);
+   assert.ok(!s.parts['#ride-gain'].classList.contains('is-on'), 'no gain chip on a stall');
+   assert.equal(s.state(), 'idle');
+  }
+  assert.equal(s.parts['#ride-live'].textContent.includes('늘렸어요'), true, 'the earlier advance announcement stays; a stall writes nothing to #ride-live');
+  s.ride.destroy();
+ }
+ // T4 (engine part): failures keep the odometer and show the failed line
+ {
+  const s = stage();
+  await s.run(s.ride.advance(D(fixtures.shallow)));
+  await s.run(s.ride.fail('judge'));
+  assert.equal(s.odo(), '100');
+  assert.equal(s.parts['#ride-notice'].textContent, '잠시 응답이 늦어지고 있어요. 다시 시도해 주세요');
+  assert.equal(s.parts['#ride-notice'].getAttribute('data-kind'), 'fail');
+  s.ride.destroy();
+ }
+ // T5: the tenth question arrives
+ {
+  const s = stage();
+  s.ride.setJourney({meters: 1600, questions: 9, arrived: false});
+  await s.run(s.ride.advance(D(fixtures.tenth)));
+  assert.equal(s.state(), 'arrived');
+  assert.equal(s.odo(), '1,800');
+  assert.equal(s.parts['#ride-live'].textContent, '도착했어요. 총 1800미터예요.');
+  s.ride.destroy();
+ }
+ // T7: a bad gain is ignored by the screen and warned once by the engine
+ {
+  const s = stage(); warnings.length = 0;
+  await s.run(s.ride.advance({tier: 'mid', meters_gained: 150, journey: null}));
+  assert.equal(s.odo(), '0');
+  assert.equal(warnings.length, 1);
+  s.ride.destroy();
+ }
+ // server wins when the totals differ (spec 4.8)
+ {
+  const s = stage(); warnings.length = 0;
+  await s.run(s.ride.advance({tier: 'shallow', meters_gained: 100, journey: {meters: 130, questions: 1, arrived: false}}));
+  assert.equal(s.odo(), '130');
+  assert.equal(warnings.length, 1);
+  s.ride.destroy();
+ }
+ // T8: reduced motion updates at once, with no count-up
+ {
+  const s = stage({reduced: true});
+  const p = s.ride.advance({tier: 'deep', meters_gained: 300, journey: null});
+  await p;
+  assert.equal(s.odo(), '300', 'final value without ticking a frame');
+  assert.equal(s.state(), 'idle');
+  s.ride.destroy();
+ }
+ // T9 (engine part): waiting shows the reading line and clears it when the answer comes
+ {
+  const s = stage();
+  s.ride.waiting(true);
+  assert.equal(s.state(), 'waiting');
+  assert.equal(s.parts['#ride-notice'].textContent, '질문을 읽고 있어요');
+  s.ride.waiting(false);
+  assert.equal(s.parts['#ride-notice'].textContent, '');
+  s.ride.destroy();
+ }
+ // T10: no canvas context -> the static picture and the plain DOM updates keep working
+ {
+  const s = stage({canvas: false});
+  await s.run(s.ride.advance({tier: 'mid', meters_gained: 200, journey: null}));
+  assert.equal(s.odo(), '200');
+  assert.ok(s.parts.canvas.hidden, 'the canvas is hidden when it cannot draw');
+  s.ride.destroy();
+ }
+ // T11: overlapping events end at the sum of every gain
+ {
+  const s = stage();
+  const all = [s.ride.advance(D(fixtures.shallow)), s.ride.advance(D(fixtures.mid)), s.ride.advance(D(fixtures.deep))];
+  await s.run(Promise.all(all));
+  assert.equal(s.odo(), '600');
+  s.ride.destroy();
+ }
+ // restore without animation, and a stage without markup is refused
+ {
+  const s = stage();
+  s.ride.setJourney({meters: 1200, questions: 7, arrived: false});
+  assert.equal(s.odo(), '1,200');
+  assert.equal(s.ride.meters, 1200);
+  const bare = Object.assign(makeEl(), {querySelector: () => null});
+  assert.throws(() => QU0.ride.mount(bare, {}), /markup/);
+  s.ride.destroy();
+ }
+ // T13 (new files): the markup is in place but hidden until the screen code connects it
+ const stuHtml = fs.readFileSync(path.join(root,'student.html'),'utf8');
+ assert.match(stuHtml, /<div id="ride" class="ride" data-state="idle" role="group" aria-label="이동 거리" hidden>/);
+ for (const id of ['ride-canvas', 'ride-odo', 'ride-gain', 'ride-notice', 'ride-live', 'ride-chip']) assert.ok(stuHtml.includes(`id="${id}"`), id);
+ assert.ok(stuHtml.includes('id="panel-plant"') && stuHtml.includes('id="badge-level"'), 'the plant stays until the screen is connected');
+ const order = [...stuHtml.matchAll(/<script src="assets\/([^"]+)"/g)].map((m) => m[1]);
+ assert.ok(order.indexOf('qu-ride-copy.js') < order.indexOf('qu-ride.js') && order.indexOf('qu-ride.js') < order.indexOf('qu-student.js'), 'copy, engine, then the screen');
+ for (const file of ['qu-ride.js', 'qu-ride-copy.js']) {
+  const src = fs.readFileSync(path.join(root, 'assets', file), 'utf8');
+  assert.doesNotMatch(src, /https?:\/\//, `${file} names no external host`);
+  assert.doesNotMatch(src, /\.style\.[a-zA-Z]+\s*=|cssText/, `${file} sets no inline style`);
+ }
+ const copySrc = fs.readFileSync(path.join(root, 'assets/qu-ride-copy.js'), 'utf8');
+ for (const word of ['얕음', '중간', '깊음', '인과 선행']) assert.ok(!copySrc.includes(word), `the copy never names levels or categories: ${word}`);
+ assert.ok(fs.existsSync(path.join(root, 'assets/ride-fallback.svg')));
+ console.log('OK: ride engine — exact distance profile, event decision, state machine, reduced motion, fallback, overlap, hygiene');
 }

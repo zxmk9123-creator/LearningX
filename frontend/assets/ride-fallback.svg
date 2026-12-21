@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" role="img" aria-label="">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#EAF8EF"/><stop offset="1" stop-color="#FFFFFF"/></linearGradient>
+    <radialGradient id="sun" cx="0.64" cy="1" r="0.8"><stop offset="0" stop-color="#FFB98F" stop-opacity=".35"/><stop offset="1" stop-color="#FFB98F" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect width="400" height="132" fill="url(#sky)"/>
+  <rect width="400" height="132" fill="url(#sun)"/>
+  <path d="M0 132 L0 100 Q50 62 110 98 T230 92 T340 96 L400 88 L400 132Z" fill="#A6EBC0"/>
+  <path d="M0 132 L0 118 Q70 96 140 116 T290 112 L400 114 L400 132Z" fill="#3CC08A"/>
+  <rect y="132" width="400" height="168" fill="#3CC08A"/>
+  <path d="M168 132 L232 132 L372 300 L28 300Z" fill="#0B4F42"/>
+  <path d="M174 132 L226 132 L350 300 L50 300Z" fill="#163C2C"/>
+  <path d="M200 132 L200 300" stroke="#FFFFFF" stroke-width="3" stroke-dasharray="14 16" opacity=".9"/>
+  <path d="M0 300 L0 270 Q200 246 400 270 L400 300Z" fill="#0B4F42"/>
+  <path d="M120 300 A80 60 0 0 1 280 300Z" fill="#163C2C"/>
+</svg>

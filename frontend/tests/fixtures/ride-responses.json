@@ -1,0 +1,20 @@
+{
+  "shallow": {"advanced": true, "reason": null, "meters_gained": 100, "journey": {"meters": 100, "questions": 1, "goal": 10, "arrived": false},
+    "reply": {"gist": "빛과 식물의 관계가 궁금하시군요.", "answer": "빛이 세지면 일정한 세기까지 광합성이 빨라져요.", "follow_up": "그 뒤에도 계속 빨라질까요?"}},
+  "mid": {"advanced": true, "reason": null, "meters_gained": 200, "journey": {"meters": 300, "questions": 2, "goal": 10, "arrived": false},
+    "reply": {"gist": "원인을 따져 보려는 질문이에요.", "answer": "", "follow_up": "다른 조건은 그대로일 때 무엇이 달라질까요?"}},
+  "deep": {"advanced": true, "reason": null, "meters_gained": 300, "journey": {"meters": 600, "questions": 3, "goal": 10, "arrived": false},
+    "reply": {"gist": "두 방법을 견주어 보려 하시네요.", "answer": "기준에 따라 답이 달라질 수 있어요.", "follow_up": "어떤 기준을 세우면 비교할 수 있을까요?"}},
+  "stall_statement": {"advanced": false, "reason": "statement", "meters_gained": 0, "journey": {"meters": 600, "questions": 3, "goal": 10, "arrived": false}},
+  "stall_gap": {"advanced": false, "reason": "understanding_gap", "meters_gained": 0, "journey": {"meters": 600, "questions": 3, "goal": 10, "arrived": false}},
+  "stall_request": {"advanced": false, "reason": "request", "meters_gained": 0, "journey": {"meters": 600, "questions": 3, "goal": 10, "arrived": false}},
+  "stall_off_topic": {"advanced": false, "reason": "off_topic", "meters_gained": 0, "journey": {"meters": 600, "questions": 3, "goal": 10, "arrived": false},
+    "reply": {"gist": "그러셨군요.", "answer": "", "follow_up": "오늘 배운 내용에서 궁금한 점이 있나요?"}},
+  "judge_failed": {"status": "judge_failed"},
+  "reply_failed": {"status": "reply_failed"},
+  "tenth": {"advanced": true, "reason": null, "meters_gained": 200, "journey": {"meters": 1800, "questions": 10, "goal": 10, "arrived": true},
+    "reply": {"gist": "마지막 질문까지 왔어요.", "answer": "", "follow_up": "오늘 가장 궁금했던 것은 무엇인가요?"}},
+  "empty_slots": {"advanced": true, "reason": null, "meters_gained": 100, "journey": {"meters": 100, "questions": 1, "goal": 10, "arrived": false},
+    "reply": {"gist": "짚어 보았어요.", "answer": "", "follow_up": "이어서 무엇이 궁금한가요?"}},
+  "bad_meters": {"advanced": true, "reason": null, "meters_gained": 150, "journey": {"meters": 150, "questions": 1, "goal": 10, "arrived": false}}
+}

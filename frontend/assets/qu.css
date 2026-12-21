@@ -574,3 +574,36 @@ body.tab-ask:has(#screen-coach:not([hidden]):not(.is-chat-locked)){padding-botto
 .plant-tip ul{margin:0;padding-left:18px}
 .plant-tip .form{background:var(--primary-soft);border-radius:var(--radius-md);padding:6px 10px}
 .plant-tip .note{font-size:12px;color:var(--text-sub);margin-top:8px}
+
+/* ---------- ride: 1인칭 주행 무대 (P1: 아직 student.html에서 hidden, P2에서 연결) ---------- */
+.ride{position:relative;width:100%;aspect-ratio:4/3;border-radius:var(--radius-3xl);overflow:hidden;background:var(--sage-100);isolation:isolate}
+.ride canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.ride[data-state="idle"] canvas{animation:ride-idle .22s ease-in-out infinite alternate}
+@keyframes ride-idle{from{transform:translateY(0)}to{transform:translateY(.5px)}}
+.ride-fallback{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.ride-hud{position:absolute;left:12px;right:12px;top:12px;display:flex;align-items:center;gap:8px;pointer-events:none}
+.ride-odo{display:inline-flex;align-items:baseline;gap:.3rem;padding:.3rem .85rem;border-radius:var(--radius-pill);background:rgba(22,60,44,.72);color:var(--surface);font-variant-numeric:tabular-nums}
+.ride-odo b{font-size:1.5rem;line-height:1.1;font-weight:700}
+.ride-odo-label{font-size:.75rem}
+.ride-unit{font-size:.8rem}
+.ride-gain{padding:.2rem .65rem;border-radius:var(--radius-pill);background:var(--sage-600);color:var(--surface);font-size:.85rem;font-weight:700;font-variant-numeric:tabular-nums;opacity:0;transform:translateY(8px);transition:opacity .2s cubic-bezier(.2,.7,.2,1),transform .2s cubic-bezier(.2,.7,.2,1)}
+.ride-gain.is-on{opacity:1;transform:none}
+.ride-notice{position:absolute;left:12px;right:12px;top:52px;margin:0;padding:.45rem .8rem;border-radius:var(--radius-xl);font-size:.875rem;line-height:1.45;background:var(--primary-soft);color:var(--primary-strong);word-break:keep-all}
+.ride-notice[data-kind="fail"]{background:var(--warn-soft);color:var(--warn-strong)}
+.ride-chip{display:inline-flex;align-items:baseline;padding:.2rem .7rem;border-radius:var(--radius-pill);background:var(--primary-soft);color:var(--primary-strong);font-size:.875rem;font-weight:700;font-variant-numeric:tabular-nums}
+@media (min-width:960px){
+  .stu-body > .ride:not([hidden]){flex:0 0 360px;align-self:flex-start;position:sticky;top:96px}
+}
+@media (max-width:959px){
+  .stu-body:has(> .ride:not([hidden])){flex-direction:column;gap:0}
+  .stu-body > .ride:not([hidden]){position:sticky;top:60px;z-index:4;aspect-ratio:auto;height:clamp(148px,26vh,208px);border-radius:0;transition:height .2s cubic-bezier(.2,.7,.2,1)}
+  #screen-coach:has(#q-input:focus) .stu-body > .ride:not([hidden]){height:96px}
+}
+/* 코치 응답 세 칸: 짚기 · 답변 · 역질문. 칸은 차례로 나타나며(지연은 --slot-delay), 빈 칸은 그리지 않는다 */
+.coach-reply{display:flex;flex-direction:column;gap:10px}
+.coach-reply .slot{animation:slot-in .24s cubic-bezier(.2,.7,.2,1) both;animation-delay:var(--slot-delay,0ms);word-break:keep-all}
+.coach-reply .gist{font-weight:700}
+.coach-reply .follow-up{background:var(--primary-soft);color:var(--primary-strong);border-radius:var(--radius-md);padding:8px 12px}
+@keyframes slot-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+/* 실패 안내: 코치 말풍선과 모양을 달리해(모서리·테두리) 코치의 말로 보이지 않게 한다 */
+.coach-status{align-self:center;max-width:92%;padding:10px 16px;border:1px dashed var(--warn);border-radius:var(--radius-pill);background:var(--warn-soft);color:var(--warn-strong);font-size:14px;text-align:center}
