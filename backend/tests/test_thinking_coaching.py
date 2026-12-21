@@ -27,7 +27,10 @@ from learningx import engine_adapter as nit  # noqa: E402
 from learningx.api import app  # noqa: E402
 from learningx.security import issue_token  # noqa: E402
 from learningx.storage import Course, Material, Member, SessionLocal, User, uid  # noqa: E402
-from judge_stub import model_judges
+try:
+    from judge_stub import model_judges  # noqa: F401  (also installs the offline default judgment for the tests)
+except ImportError:  # run as tests.test_x (CI)
+    from tests.judge_stub import model_judges  # noqa: F401
 
 nit._modules()
 import runtime.coaching as engine  # noqa: E402
