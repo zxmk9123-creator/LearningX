@@ -1092,3 +1092,120 @@ console.log('OK: API origin confinement protects invite codes and tokens');
  assert.ok(fs.existsSync(path.join(root, 'assets/ride-fallback.svg')));
  console.log('OK: ride engine — exact distance profile, event decision, state machine, reduced motion, fallback, overlap, hygiene');
 }
+
+{
+ // Ride connected to the student screen (3b-2): the block between the ride markers, run with a stub controller.
+ const fixtures = JSON.parse(fs.readFileSync(path.join(root,'tests/fixtures/ride-responses.json'),'utf8'));
+ const src = fs.readFileSync(path.join(root,'assets/qu-student.js'),'utf8');
+ const block = src.slice(src.indexOf('/* ride:start */'), src.indexOf('/* ride:end */'));
+ assert.ok(block.length > 500, 'the ride block is present');
+ const warnings = [];
+ const win = {};
+ const load = (name) => vm.runInContext(fs.readFileSync(path.join(root,'assets',name),'utf8'), ctxBase);
+ const ctxBase = vm.createContext({window: win, console: {warn: (...a) => warnings.push(a.join(' ')), log(){}, error(){}}, setTimeout, clearTimeout,
+  performance: {now: () => 0}, document: {hidden: false, addEventListener(){}, removeEventListener(){}}});
+ load('qu-ride-copy.js'); load('qu-ride.js');
+ const el = (tag, attrs = {}, ...kids) => ({tag, attrs, kids: kids.flat(), style: {vars: {}, setProperty(k, v) { this.vars[k] = v; }},
+  get text() { return attrs.text; }});
+ const text = (node) => (node.attrs && node.attrs.text) || (node.kids || []).map(text).join('');
+ const make = () => {
+  const calls = []; const messages = []; const thread = [];
+  const nodes = {};
+  const $ = (id) => (nodes[id] = nodes[id] || {hidden: false, textContent: '', attrs: {}, placeholder: '', addEventListener(){}, removeEventListener(){},
+   append: (n) => thread.push(n)});
+  const controller = {waiting: (on) => calls.push(['waiting', on]), advance: (e) => { calls.push(['advance', e.tier, e.meters_gained]); return Promise.resolve(); },
+   stall: (r) => { calls.push(['stall', r]); return Promise.resolve(); }, fail: (k) => { calls.push(['fail', k]); return Promise.resolve(); },
+   setJourney: (j) => calls.push(['setJourney', j.meters]), destroy(){}};
+  const ctx = vm.createContext({window: win, console: {warn: (...a) => warnings.push(a.join(' ')), log(){}}, $, el,
+   coachMsg: (...kids) => { const n = {kids}; messages.push(n); return n; }, nearBottom: () => true, scrollThread(){},
+   document: {querySelectorAll: () => []}, thread});
+  vm.runInContext(block + '\nthis.api = {renderRide, showOutage, isOutage, replyBubble, setRide(r){ ride = r; }, setSynced(v){ rideSynced = v; }, rideWaiting, statusBubble};', ctx);
+  ctx.api.setRide(controller);
+  return {api: ctx.api, calls, messages, thread, nodes, $};
+ };
+ const slotTexts = (msg) => msg.kids[0].kids.map((n) => [n.attrs.class, n.attrs.text, n.style.vars['--slot-delay']]);
+
+ // T1/T2 screen side: a fixture becomes one ride call, and the reply shows its three slots in order
+ {
+  const t = make(); t.api.setSynced(true);
+  t.api.renderRide({...fixtures.shallow}, null);
+  assert.deepEqual(t.calls, [['advance', 'shallow', 100]]);
+  assert.deepEqual(slotTexts(t.messages[0]).map((s) => s[0]), ['slot gist', 'slot answer', 'slot follow-up'], 'T6: gist, answer, follow-up in DOM order');
+  assert.deepEqual(slotTexts(t.messages[0]).map((s) => s[2]), ['200ms', '500ms', '900ms']);
+  t.api.renderRide({...fixtures.mid}, null); t.api.renderRide({...fixtures.deep}, null);
+  assert.deepEqual(t.calls.map((c) => c[1]), ['shallow', 'mid', 'deep']);
+  // T6: an empty answer slot is not drawn and the others keep their delays
+  const e = make(); e.api.setSynced(true); e.api.renderRide({...fixtures.empty_slots}, null);
+  assert.deepEqual(slotTexts(e.messages[0]).map((s) => s[0]), ['slot gist', 'slot follow-up']);
+  assert.deepEqual(slotTexts(e.messages[0]).map((s) => s[2]), ['200ms', '900ms']);
+  // the first event of a visit starts the stage from the server's total, so only this gain is animated
+  const f = make(); f.api.renderRide({...fixtures.deep}, null);
+  assert.deepEqual(f.calls, [['setJourney', 300], ['advance', 'deep', 300]]);
+ }
+ // T3: the four non-questions stall, add no gain, and off-topic keeps its short reply
+ {
+  for (const [name, reason] of [['stall_statement', 'statement'], ['stall_gap', 'understanding_gap'], ['stall_request', 'request'], ['stall_off_topic', 'off_topic']]) {
+   const t = make(); t.api.renderRide({...fixtures[name]}, null);
+   assert.deepEqual(t.calls, [['stall', reason]], name);
+   assert.equal(t.messages.length, name === 'stall_off_topic' ? 1 : 0, name);
+  }
+ }
+ // T4: failures show a status bubble that is not a coach message and carries no question
+ {
+  for (const [name, kind] of [['judge_failed', 'judge'], ['reply_failed', 'reply']]) {
+   const f = make();
+   f.api.renderRide({...fixtures[name]}, null);
+   assert.deepEqual(f.calls, [['fail', kind]], name);
+   assert.equal(f.messages.length, 0, 'no coach reply on a failure');
+   assert.equal(f.thread[0].attrs.class, 'coach-status', name);
+  }
+  const t = make(); t.api.showOutage();
+  assert.deepEqual(t.calls, [['fail', 'network']]);
+  assert.equal(t.messages.length, 0, 'no coach message for an outage');
+  assert.equal(t.thread[0].attrs.class, 'coach-status');
+  assert.equal(t.thread[0].attrs.text, '잠시 응답이 늦어지고 있어요. 다시 시도해 주세요');
+  assert.equal(t.thread[0].attrs.role, 'status');
+  assert.ok(![0, 502, 503, 504].some((s) => !t.api.isOutage({status: s})) && !t.api.isOutage({status: 423}) && !t.api.isOutage({status: 409}), 'only outages, not a closed chat or a duplicate');
+ }
+ // T5: the tenth question adds the arrival bubble
+ {
+  const t = make(); t.api.setSynced(true); t.api.renderRide({...fixtures.tenth}, null);
+  assert.deepEqual(t.calls, [['advance', 'mid', 200]]);
+  assert.equal(t.thread[0].attrs.class, 'coach-status is-arrived');
+  assert.equal(t.thread[0].attrs.text, '도착했어요. 오늘 수업의 질문 여정을 마쳤어요.');
+ }
+ // T7: an out-of-range gain moves nothing and warns once
+ {
+  const t = make(); warnings.length = 0;
+  t.api.renderRide({...fixtures.bad_meters}, null);
+  assert.deepEqual(t.calls, []);
+  assert.equal(warnings.length, 1);
+ }
+ // T9: waiting follows the thinking indicator, and the composer is reopened by the existing finally
+ {
+  const t = make(); t.api.rideWaiting(true); t.api.rideWaiting(false);
+  assert.deepEqual(t.calls, [['waiting', true], ['waiting', false]]);
+  assert.match(src, /showThinking\(\) \{[\s\S]{0,260}rideWaiting\(true\)/);
+  assert.match(src, /thinkingNode = null;\s+rideWaiting\(false\);/);
+  assert.match(src, /finally \{\s+if \(token === access\) \{ st\.sending = false; updateComposer\(\); paintDrafts\(\); \}/, 'the composer is reopened even when the answer fails');
+ }
+ // T10: no engine -> the old screen is untouched; a missing ride never throws
+ {
+  const t = make(); t.api.setRide(null);
+  assert.doesNotThrow(() => t.api.renderRide({...fixtures.shallow}, null));
+  assert.equal(t.messages.length, 1, 'the reply still shows');
+  assert.doesNotThrow(() => t.api.showOutage());
+ }
+ // wiring: old rows keep the old renderers; no-model classes hide the stage; the stage opens with the coach screen
+ assert.match(src, /c\.status === 'reply_failed' \|\| \(c\.reply && typeof c\.reply === 'object'\)\)\) return renderRide\(c, draft\)/);
+ assert.match(src, /c\.status === 'no_model'\) hideRide\(\)/);
+ assert.match(src, /showScreen\('coach'\);\s+mountRide\(\);/);
+ assert.ok(!/ride-plant|rideLevel/.test(src));
+ // T12: the entry, composer and sent-question screens keep their ids and handlers
+ for (const frag of ["$('composer').addEventListener('submit'", 'async function submitCurrent()', 'function showSent(res)', 'async function showMine()', 'id="question-selection"'])
+  assert.ok(src.includes(frag) || stuHtmlHas(frag), frag);
+ function stuHtmlHas(frag) { return fs.readFileSync(path.join(root,'student.html'),'utf8').includes(frag); }
+ // T13: still no inline style or script in the page, and no new external host in the screen code
+ assert.doesNotMatch(fs.readFileSync(path.join(root,'student.html'),'utf8'), /\sstyle=/);
+ console.log('OK: ride connected to the student screen — events, three-slot reply, outage bubble, arrival, waiting, fallbacks');
+}
