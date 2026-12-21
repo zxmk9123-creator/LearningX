@@ -236,8 +236,13 @@ class GatewayTemperatureTest(unittest.TestCase):
         self.assertEqual((g.max_tokens, g.json_mode, g.patient, g.temperature), (jd.MAX_TOKENS, True, True, 0))
 
 
-class NobodyCallsItYetTest(unittest.TestCase):
-    def test_no_engine_or_app_file_imports_the_new_modules(self):
+class OnlyTheAdapterCallsItTest(unittest.TestCase):
+    """Stage 2: the judgment is reached through learningx/engine_adapter.py (which also reads categories.normalize
+    for the ledger key) and nowhere else, so the call settings live in one place."""
+
+    ALLOWED = {"learningx/engine_adapter.py"}
+
+    def test_only_the_adapter_imports_the_new_modules(self):
         pattern = re.compile(r"(?:runtime\.|from\s+\.|from\s+runtime\s+import\s+|import\s+)(?:judge|categories)\b")
         offenders = []
         roots = [BACKEND / "nit_engine", BACKEND / "learningx", BACKEND / "app.py"]
@@ -248,7 +253,8 @@ class NobodyCallsItYetTest(unittest.TestCase):
                     continue
                 if pattern.search(f.read_text(encoding="utf-8")):
                     offenders.append(str(f.relative_to(BACKEND)))
-        self.assertEqual(offenders, [])
+        self.assertEqual(sorted(set(offenders) - self.ALLOWED), [])
+        self.assertEqual(sorted(set(offenders) & self.ALLOWED), sorted(self.ALLOWED), "the adapter does use them")
 
 
 if __name__ == "__main__":

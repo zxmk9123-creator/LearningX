@@ -7,8 +7,9 @@ A format error (unknown code, empty, several lines, not JSON) is asked once more
 one, or a model error, raises JudgeFailed; the caller then treats the turn as judge_failed and saves nothing.
 Messages and codes of JudgeFailed never contain the student's words.
 
-Nothing calls this module yet. Stage 2 switches the coaching path to it.
+Stage 2: learningx.engine_adapter.judge_question calls this module for every student remark.
 """
+import hashlib
 import json
 import time
 from dataclasses import dataclass
@@ -105,6 +106,16 @@ def build_instruction():
         guide, example = GUIDE[code]
         lines.append(f'- {code} {category.ko} — {guide}' + (f' (예: "{example}")' if example else ''))
     return _HEAD + "\n" + "\n".join(lines) + "\n\n" + _TAIL
+
+
+JUDGE_PROMPT_VERSION = 'judge-prompt-v1'
+
+
+def policy_version():
+    """Key of everything a recorded judgment depends on: the category table, the prompt version, and a
+    fingerprint of the instruction text itself, so an edited prompt can never read an older prompt's record."""
+    fingerprint = hashlib.sha256(build_instruction().encode('utf-8')).hexdigest()[:10]
+    return f'{JUDGE_POLICY_VERSION}+{JUDGE_PROMPT_VERSION}+{fingerprint}'
 
 
 def _cut(text, limit):
