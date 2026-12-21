@@ -106,6 +106,13 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(jd.parse_category(says("example")), "example")
         self.assertEqual(jd.parse_category('{"category": "example", "level": "deep", "meters": 900}'), "example")
 
+    def test_one_object_over_several_lines_is_fine(self):
+        self.assertEqual(jd.parse_category('{\n  "category": "definition"\n}\n'), "definition")
+
+    def test_two_values_are_a_format_error_even_when_the_first_is_good(self):
+        self.assertIsNone(jd.parse_category('{"category": "definition"}\n{"category": "example"}'))
+        self.assertIsNone(jd.parse_category('{"category": "definition"} {"category": "example"}'))
+
     def test_format_errors(self):
         for bad in ("", "  ", None, 5, "example", "[]", "{}", '{"category": "unknown"}', '{"category": ""}',
                     '{"category": null}', '{"category": 3}', '{"category": ["example"]}', '{"category": "example"',
@@ -151,6 +158,19 @@ class JudgeTest(unittest.TestCase):
             jd.judge(gw, "질문")
         self.assertEqual((ctx.exception.code, ctx.exception.attempts), (jd.MODEL_TIMEOUT, 1))
         self.assertEqual(len(gw.calls), 1)
+
+    def test_an_empty_remark_is_a_caller_bug_and_never_reaches_the_model(self):
+        for blank in (None, "", "  \n "):
+            gw = Fake(says("definition"))
+            with self.assertRaises(ValueError):
+                jd.judge(gw, blank)
+            self.assertEqual(gw.calls, [])
+
+    def test_any_exception_from_the_gateway_is_a_model_error(self):
+        for exc in (RuntimeError("boom"), TypeError("x"), ConnectionResetError("reset")):
+            with self.assertRaises(jd.JudgeFailed) as ctx:
+                jd.judge(Fake(exc), "질문")
+            self.assertEqual((ctx.exception.code, ctx.exception.attempts), (jd.MODEL_ERROR, 1))
 
     def test_a_model_error_fails_at_once(self):
         gw = Fake(GatewayFailure("Provider HTTP status: 503"), says("definition"))
