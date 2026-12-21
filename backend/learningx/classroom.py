@@ -398,7 +398,7 @@ def _reply_fields(coaching: dict) -> dict:
         # The old before-and-after pair of a row stored before the category judgment, as it always was.
         journey.update(first=older.get("first"), final=older.get("final"))
     if ride:
-        journey.update({k: ride.get(k) for k in ("distance_m", "questions", "goal", "arrived")})
+        journey.update(meters=ride.get("distance_m"), **{k: ride.get(k) for k in ("questions", "goal", "arrived")})
     fields["journey"] = journey or None
     return fields
 
