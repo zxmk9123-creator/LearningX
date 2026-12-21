@@ -3,7 +3,7 @@
    익명 토큰은 메모리에만 둡니다. 탭을 닫으면 사라집니다. */
 (() => {
   'use strict';
-  const { el, client, levelText } = window.QU;
+  const { el, client } = window.QU;
   const $ = (id) => document.getElementById(id);
 
   document.addEventListener('copy', event => {
@@ -507,7 +507,7 @@
         el('span', {class: 'question-rejection-icon', 'aria-hidden': 'true', text: '!'}),
         el('span', {text: REJECTION_MESSAGE})));
     } else if (draft.suitability?.status === 'eligible') {
-      renderCoaching(draft.level, draft.coaching, draft);
+      renderCoaching(draft.coaching, draft);
     } else if (draft.suitability?.primary_reason === 'check_unavailable') {
       showDraftRetry(draft);
     }
@@ -837,7 +837,6 @@
       if (token !== access) { hideThinking(); return; }
       pendingAsk = null;
       if (!st.current) st.current = { id: res.id, original: text };
-      st.current.level = res.level;
       st.current.text = text;
       if (res.revision_id && res.starter && res.coaching) {
         // A starter (a definition, an unclear target, "이해가 안 돼요"): coach it and keep the
@@ -847,7 +846,7 @@
         batchSupported = true;
         drafts.delete(st.current.id);
         hideThinking();
-        renderCoaching(res.level, res.coaching, null);
+        renderCoaching(res.coaching, null);
         scheduleDraftPoll();
       } else if (res.revision_id) {
         draftRead++;
@@ -869,7 +868,7 @@
         scheduleDraftPoll();
       } else {
         hideThinking();
-        renderCoaching(res.level, res.coaching, null);
+        renderCoaching(res.coaching, null);
       }
     } catch (err) {
       hideThinking();
@@ -889,7 +888,7 @@
   const NO_MODEL_TEXT = '이번에는 질문을 살펴보지 못했어요. 교수자에게 보낼 질문을 골라 보내 주세요.';
   // A response is either a ride event (reply, advance, stall, failure) or, for a class without a model, a
   // plain status bubble. Old level/frame/plant responses are no longer drawn.
-  function renderCoaching(level, c, draft) {
+  function renderCoaching(c, draft) {
     if (c && c.status === 'no_model') {   // V8: no model means no judgment, so no stage and no distance
       hideRide();
       statusBubble(rideCopy()?.noModel || NO_MODEL_TEXT);
@@ -919,7 +918,6 @@
     showScreen('sent');
     const card = $('sent-card');
     card.replaceChildren(...[
-      res.level ? el('span', { class: `lv ${res.level}`, text: levelText(res.level) }) : null,
       el('b', { text: res.text }),
       res.original && res.original !== res.text ? el('span', { class: 'muted', text: `처음 질문: ${res.original}` }) : null].filter(Boolean));
     $('sent-mine').textContent = `내가 보낸 질문 ${st.sentCount}개`;
@@ -988,7 +986,7 @@
       return;
     }
     $('mine-list').replaceChildren(...sent.map((q) => el('div', { class: 'sent-card', id: 'my-indexed-' + q.id },
-      el('div', { class: 'row between' }, q.level ? el('span', { class: `lv ${q.level}`, text: levelText(q.level) }) : el('span', { class: 'muted', text: q.coaching?.growth_summary || '' }),
+      el('div', { class: 'row between' }, el('span', { class: 'muted', text: q.slide_page ? q.slide_page + '쪽' : '' }),
         el('span', { class: 'muted', text: q.submitted_at ? new Date(q.submitted_at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }) : '' })),
       el('span', {class: 'muted', text: [q.slide_page ? q.slide_page + '쪽' : '', q.submitted ? '전송됨' : '작성 중'].filter(Boolean).join(' · ')}),
       q.original !== q.text ? el('span' , { class: 'muted', text: `처음 질문 · ${q.original}` }) : null,
