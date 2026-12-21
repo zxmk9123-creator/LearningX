@@ -41,7 +41,7 @@ for(const html of [entry,teacher,student]){
 const studentSrc=fs.readFileSync(path.join(root,'assets','qu-student.js'),'utf8');
 assert.match(studentSrc,/const SAVED = 'qu\.class\.v1'/,'one storage key for the class token');
 assert.match(studentSrc,/saved\.write\(joinTicket \? null :/,'a school-account (Google) join never stores its token');
-for(const file of ['qu-api.js','qu-entry.js','qu-teacher.js','qu-student.js','qu-plant.js','qu-live.js','qu-live-protocol.js','qu-objective.js','qu-google.js','qu-dashboard.js','qu-ride.js','qu-ride-copy.js']){
+for(const file of ['qu-api.js','qu-entry.js','qu-teacher.js','qu-student.js','qu-live.js','qu-live-protocol.js','qu-objective.js','qu-google.js','qu-dashboard.js','qu-ride.js','qu-ride-copy.js']){
  const src=fs.readFileSync(path.join(root,'assets',file),'utf8');
  // Only the student page may keep one thing: the anonymous class token, in this tab's session storage.
  const stripped=file==='qu-student.js'?src.replaceAll('sessionStorage.getItem(SAVED','').replaceAll('sessionStorage.setItem(SAVED','').replaceAll('sessionStorage.removeItem(SAVED',''):src;
@@ -83,7 +83,7 @@ for (const [hostname, query, expected] of [
 console.log('OK: API origin confinement protects invite codes and tokens');
 
 {
- // A question whose judgment failed has no level: neutral label, own filter, no plant growth.
+ // A question whose judgment failed has no level: neutral label, own filter, no plant.
  const ctx = vm.createContext({window:{}, location:{hostname:'localhost', search:''}, URL, URLSearchParams,
   AbortController, setTimeout, clearTimeout, fetch: async () => { throw new Error('offline'); }, document:{}, Node:class {}});
  vm.runInContext(quApi, ctx);
@@ -92,30 +92,25 @@ console.log('OK: API origin confinement protects invite codes and tokens');
  assert.equal(levelText('deep'), '깊은 질문');
  assert.match(teacher, /data-level="unassessed"[^>]*>판정 보류 <span data-count="unassessed">/);
  assert.ok(quTeacher.includes("['all', 'deep', 'mid', 'shallow', 'unassessed']"), 'teacher paints the unassessed count');
+ // The student's coaching renderer no longer draws levels, plants or question frames (stage 4 cleanup).
  const start = quStudent.indexOf('  function renderCoaching(');
- const end = quStudent.indexOf('  function useTemplate(', start);
- const stages = [];
- const messages = [];
- const guideCards = [];
- const el = (tag, attrs = {}, ...kids) => ({tag, attrs, kids, append(...more){ kids.push(...more); }});
- const student = vm.createContext({el, levelText, LEVEL: ctx.window.QU.LEVEL, plant: stage => ({plant: stage}),
-  batchSupported: false, RANK: {seed: 0, shallow: 1, mid: 2, deep: 3}, GROWTH: {}, TEMPLATES: {shallow: {items: [['비교', '___와 ___는 무엇이 다른가요?']]}}, st: {stage: 'mid'},
-  setStage: stage => stages.push(stage), coachMsg: (...parts) => messages.push(parts), hideThinking(){}, showThinking(){}, thinkingNode: null,
-  $: id => ({append(card){ if (id === 'thread') guideCards.push(card); }}), scrollThread(){}, submitCurrent(){}, updateComposer(){}, useTemplate(){},
-  document: {createTextNode: text => ({text})}});
+ const end = quStudent.indexOf("  $('send-now').addEventListener", start);
+ const hidden = [];
+ const bubbles = [];
+ const rendered = [];
+ const student = vm.createContext({NO_MODEL_TEXT: '판정 보류 안내', hideRide(){ hidden.push(true); }, rideCopy: () => ({noModel: '판정 보류 안내'}),
+  statusBubble: (text, kind) => bubbles.push([text, kind]), renderRide: (c) => rendered.push(c)});
  vm.runInContext(quStudent.slice(start, end) + '\nthis.renderCoaching = renderCoaching;', student);
- student.renderCoaching('unassessed', {follow_up_question: '어떤 기준으로 구별할 수 있을까요?', feedback: '고정 문구'});
- assert.deepEqual(stages, [], 'an unassessed answer never moves the plant');
- assert.equal(guideCards[0].attrs.class, 'opts');
- assert.match(guideCards[0].kids[0].attrs.text, /질문을 한 단계 발전시키기/);
- assert.match(guideCards[0].kids[1].attrs.text, /교안의 개념/);
- assert.equal(guideCards[0].kids[2].tag, 'button');
- const texts = JSON.stringify(messages);
- assert.ok(texts.includes('수준 판정 보류') && texts.includes('어떤 기준으로 구별할 수 있을까요?'));
- assert.ok(!texts.includes('얕은') && !texts.includes('중간') && !texts.includes('깊은'), 'no level words for an unassessed answer');
- student.renderCoaching('deep', {follow_up_question: '다른 해석은 무엇일까요?'});
- assert.deepEqual(stages, ['deep'], 'validated levels still move the plant');
- console.log('OK: unassessed questions show no level, keep their own filter and never grow the plant');
+ student.renderCoaching('unassessed', {status: 'no_model'});
+ assert.equal(hidden.length, 1, 'a class without a model hides the stage');
+ assert.deepEqual(bubbles, [['판정 보류 안내', undefined]], 'and shows one plain status bubble');
+ assert.ok(!JSON.stringify(bubbles).includes('얕은') && !JSON.stringify(bubbles).includes('깊은'), 'no level words');
+ student.renderCoaching('deep', {follow_up_question: '옛 필드', level_visible: true});
+ assert.equal(bubbles.length, 2, 'an old-shape response only gets the status bubble: no plant, level badge or frame');
+ assert.equal(rendered.length, 0);
+ student.renderCoaching('mid', {reply: {gist: 'a', answer: 'b', follow_up: 'c'}, advanced: true, meters_gained: 200});
+ assert.equal(rendered.length, 1, 'a ride response goes to the ride renderer');
+ console.log('OK: unassessed questions show no level, keep their own filter; the student renderer shows only ride replies or a status bubble');
 }
 
 {
@@ -805,15 +800,8 @@ console.log('OK: API origin confinement protects invite codes and tokens');
 {
  // Starter questions (definitions, unclear targets, statements) are coached and the thread stays on them.
  assert.ok(quStudent.includes('if (res.revision_id && res.starter && res.coaching) {'), 'starter responses show coaching');
- assert.ok(quStudent.includes("좋은 출발이에요. 아래 질문을 참고해 내 질문으로 다듬으면 교수자에게 보낼 수 있어요."), 'starter note');
+ assert.ok(!quStudent.includes('아래 질문을 참고해'), 'the old frame-pointing starter note is gone with the frames');
  console.log('OK: starter questions get coaching and continue as the same question');
-}
-{
- // AI question frames from the student's own question come first; the level reason replaces the generic feedback.
- assert.ok(quStudent.includes('function guideFor(level, c)') && quStudent.includes('renderQuestionGuide(guideFor(level, c), draft);'), 'AI frames are used when present');
- assert.ok(quStudent.includes(".filter((f) => typeof f === 'string' && BLANK.test(f)).slice(0, 2)"), 'only frames with a blank, at most two');
- assert.ok(quStudent.includes('const why = c && (c.level_reason || c.feedback);'), 'level reason shown');
- console.log('OK: coaching shows the level reason and frames written from the student question');
 }
 {
  // While the AI answers, an animated status replaces the old one-line "살펴보는 중" text.
@@ -846,27 +834,18 @@ console.log('OK: API origin confinement protects invite codes and tokens');
  console.log('OK: QR entry links to the student page with the code; 헷갈려요 is gone');
 }
 {
- // Thinking-development coaching (spec v2 §10): no level on the student screen; reflection, one
- // question and the thinking flow instead; frames only when the student stayed stuck.
- assert.ok(quStudent.includes('if (c && c.level_visible === false) return renderThinking(c, draft);'), 'hidden levels use the thinking view');
- assert.ok(quStudent.includes('if (c.reflection)') && quStudent.includes("$('panel-flow').replaceChildren("), 'feedback in the chat, flow beside it');
- // Dialogue sprint: the chat has no stage label, growth line or growth chip; support and reframe are shown.
- const thinkingView = quStudent.slice(quStudent.indexOf('function renderThinking('), quStudent.indexOf('function renderCoaching('));
- assert.ok(!thinkingView.includes('내 생각의 흐름 · ') && !thinkingView.includes('생각해 볼 질문 · ') && !quStudent.includes('생각이 자랐어요 · '), 'chat carries no repeated stage text');
- assert.ok(thinkingView.includes('supportBubble(c.support)') && thinkingView.includes('처음 질문 다시 쓰기'), 'support bubble and reframe button');
- assert.ok(fs.readFileSync(path.join(root,'student.html'),'utf8').includes('id="panel-flow"'), 'flow area on the page');
- assert.ok(quStudent.includes("'질문을 키워 볼 틀 (처음 질문에서만)'"), 'frames only with the first question');
- assert.ok(quStudent.includes('res.level ? el(') && quStudent.includes('q.level ? el('), 'no level badge when levels are hidden');
- const quPlant = fs.readFileSync(path.join(root,'assets/qu-plant.js'),'utf8');
- assert.ok(quPlant.includes('opt.marks ||'), 'plant marks can show thinking stages');
-{ const stu = fs.readFileSync(path.join(root,'assets/qu-student.js'),'utf8');
-  assert.ok(quPlant.includes("role: 'tooltip'")||quPlant.includes("setAttribute('role', 'tooltip')"), 'guide tip is a tooltip');
-  assert.ok(quPlant.includes("'focus'")&&quPlant.includes("'pointerenter'")&&quPlant.includes("'Escape'"), 'guide tips open on hover and focus and close on Escape');
-  assert.ok(!quPlant.includes('innerHTML'), 'guide tip text is never parsed as markup');
-  for (const m of ['이유','가설·반례','적용·질문','얕은','중간','깊은']) assert.ok(stu.includes(`'${m}': {`), `${m} has a guide tip`);
-  assert.ok(stu.includes('LEVEL_MARKS')&&stu.includes('THINK_MARKS'), 'both mark sets carry tips');
-  assert.ok(student.includes('id="panel-tiphint"'), 'the panel says the marks can be hovered');
-  console.log('OK: plant marks show a guide tip on hover or focus, in thinking and level modes'); }
+ // Stage 4 cleanup: the student screen carries no plant, level marks, thinking-flow panel or question frames.
+ // (Replaces the old cases for the thinking view, support bubble, reframe button, flow panel, frames and plant guide tips.)
+ const studentHtml = fs.readFileSync(path.join(root,'student.html'),'utf8');
+ assert.ok(!fs.existsSync(path.join(root,'assets/qu-plant.js')), 'qu-plant.js is deleted');
+ for (const gone of ['qu-plant.js','plant-badge','plant-panel','panel-plant','panel-flow','panel-cap','panel-change','panel-tiphint','badge-plant','badge-level'])
+  assert.ok(!studentHtml.includes(gone), `student.html has no ${gone}`);
+ for (const gone of ['plant(', 'setStage', 'setThinkingStage', 'renderThinking', 'renderQuestionGuide', 'guideFor', 'useTemplate', 'supportBubble',
+  'LEVEL_MARKS', 'THINK_MARKS', 'TEMPLATES', 'BLANK', 'question_frames', 'c.reframe', '처음 질문 다시 쓰기', 'c.reflection', 'level_visible', 'levelsVisible'])
+  assert.ok(!quStudent.includes(gone), `qu-student.js no longer has ${gone}`);
+ assert.ok(!/\.plant-|\.growth\b|\.opts?\b|\.flow\b|\.support\b/.test(fs.readFileSync(path.join(root,'assets/qu.css'),'utf8')), 'no plant, growth, option or flow CSS');
+ assert.ok(quStudent.includes('res.level ? el(') && quStudent.includes('q.level ? el('), 'the sent and mine screens keep their own level badge until the backend drops levels');
+ console.log('OK: the student screen carries no plant, level marks, flow panel or question frames');
 { const stu = fs.readFileSync(path.join(root,'assets/qu-student.js'),'utf8');
   const html = fs.readFileSync(path.join(root,'student.html'),'utf8');
   const nav = html.indexOf('id="stu-tabs"'), box = html.indexOf('id="objective-box"'), slide = html.indexOf('id="student-slide"'), browse = html.indexOf('id="student-browse"');
@@ -1079,7 +1058,6 @@ console.log('OK: API origin confinement protects invite codes and tokens');
  const stuHtml = fs.readFileSync(path.join(root,'student.html'),'utf8');
  assert.match(stuHtml, /<div id="ride" class="ride" data-state="idle" role="group" aria-label="이동 거리" hidden>/);
  for (const id of ['ride-canvas', 'ride-odo', 'ride-gain', 'ride-notice', 'ride-live', 'ride-chip']) assert.ok(stuHtml.includes(`id="${id}"`), id);
- assert.ok(stuHtml.includes('id="panel-plant"') && stuHtml.includes('id="badge-level"'), 'the plant stays until the screen is connected');
  const order = [...stuHtml.matchAll(/<script src="assets\/([^"]+)"/g)].map((m) => m[1]);
  assert.ok(order.indexOf('qu-ride-copy.js') < order.indexOf('qu-ride.js') && order.indexOf('qu-ride.js') < order.indexOf('qu-student.js'), 'copy, engine, then the screen');
  for (const file of ['qu-ride.js', 'qu-ride-copy.js']) {
@@ -1196,9 +1174,9 @@ console.log('OK: API origin confinement protects invite codes and tokens');
   assert.equal(t.messages.length, 1, 'the reply still shows');
   assert.doesNotThrow(() => t.api.showOutage());
  }
- // wiring: old rows keep the old renderers; no-model classes hide the stage; the stage opens with the coach screen
+ // wiring: old-shape rows get only a status bubble; no-model classes hide the stage; the stage opens with the coach screen
  assert.match(src, /c\.status === 'reply_failed' \|\| \(c\.reply && typeof c\.reply === 'object'\)\)\) return renderRide\(c, draft\)/);
- assert.match(src, /c\.status === 'no_model'\) hideRide\(\)/);
+ assert.match(src, /c\.status === 'no_model'\) \{[^}]*hideRide\(\)/);
  assert.match(src, /showScreen\('coach'\);\s+mountRide\(\);/);
  assert.ok(!/ride-plant|rideLevel/.test(src));
  // T12: the entry, composer and sent-question screens keep their ids and handlers
