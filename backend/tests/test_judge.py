@@ -75,6 +75,16 @@ class CategoryTableTest(unittest.TestCase):
 
 
 class InstructionAndInputTest(unittest.TestCase):
+    def test_the_answer_format_line_has_no_placeholder_for_a_model_to_copy(self):
+        """A model on the FreeLLMAPI router answered {"category": "<code>"} word for word (213 of 300 calls
+        failed in the first real run), so the format line describes the answer and shows no template."""
+        text = jd.build_instruction()
+        self.assertNotIn("<", text)
+        self.assertNotIn(">", text)
+        self.assertNotIn('{"category"', text)
+        self.assertIn('"category"의 값은 아래 목록에 있는 영문 코드 하나', text)
+        self.assertEqual(jd.JUDGE_PROMPT_VERSION, "judge-prompt-v2")
+
     def test_instruction_lists_every_code_once_and_no_level_names(self):
         text = jd.build_instruction()
         for code, c in cat.CATEGORIES.items():
