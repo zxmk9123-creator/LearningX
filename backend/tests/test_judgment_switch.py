@@ -24,10 +24,13 @@ from learningx.api import app
 from learningx.classroom import SessionQuestion
 from learningx.security import issue_token
 from learningx.storage import Course, Material, Member, SessionLocal, User, uid
+try:
+    from judge_stub import REAL_JUDGE_QUESTION  # the real function; the stub module replaces it by an offline default
+except ImportError:  # run as tests.test_x (CI)
+    from tests.judge_stub import REAL_JUDGE_QUESTION
 from nit_engine.runtime import categories, judge as judge_module
 
 SECRET = "비밀스러운학생문장"
-REAL_JUDGE_QUESTION = nit.judge_question  # the conftest stand-in is only installed while a test runs
 
 
 def decision(code):

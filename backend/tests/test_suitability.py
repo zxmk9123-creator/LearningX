@@ -17,6 +17,10 @@ from fastapi.testclient import TestClient
 from learningx import engine_adapter as nit
 from learningx import suitability as fit
 from learningx.api import app
+try:
+    from judge_stub import model_judges  # noqa: F401  (also installs the offline default judgment for the tests)
+except ImportError:  # run as tests.test_x (CI)
+    from tests.judge_stub import model_judges  # noqa: F401
 from learningx.classroom import SessionQuestion
 from learningx.security import issue_token
 from learningx.storage import Course, Material, Member, Question, SessionLocal, User, uid

@@ -30,7 +30,10 @@ from learningx import judgments
 from learningx.api import app
 from learningx.security import issue_token
 from learningx.storage import Course, Material, Member, SessionLocal, User, uid
-from judge_stub import model_judges
+try:
+    from judge_stub import model_judges  # noqa: F401  (also installs the offline default judgment for the tests)
+except ImportError:  # run as tests.test_x (CI)
+    from tests.judge_stub import model_judges  # noqa: F401
 
 nit._modules()
 import runtime.coaching as engine  # noqa: E402
