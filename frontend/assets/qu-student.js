@@ -277,6 +277,7 @@
     hideThinking();
     thinkingNode = QU.thinking();
     $('thread').append(thinkingNode);
+    rideWaiting(true);
     scrollThread();
     // Never leave it spinning: a check that never resolves on screen ends the wait after 90 s.
     thinkingGuard = setTimeout(() => hideThinking(), ASK_WAIT_MS);
@@ -288,19 +289,151 @@
     thinkingNode.stop();
     thinkingNode.remove();
     thinkingNode = null;
+    rideWaiting(false);
   }
 
+  // Only a student who is looking at the end of the thread is scrolled down with it (spec 4.4): someone who
+  // scrolled up to read is not pulled away.
+  function nearBottom() {
+    return window.innerHeight + window.scrollY >= document.body.scrollHeight - 120;
+  }
   function coachMsg(...children) {
     const node = el('div', { class: 'msg' }, el('span', { class: 'av', 'aria-hidden': 'true', text: 'Q' }), el('div', { class: 'bubble' }, ...children));
+    const stick = nearBottom();
     if (thinkingNode && thinkingNode.parentNode === $('thread')) $('thread').insertBefore(node, thinkingNode);
     else $('thread').append(node);
-    scrollThread();
+    if (stick) scrollThread();
     return node;
   }
   function meMsg(text) {
     $('thread').append(el('div', { class: 'msg me' }, el('div', { class: 'bubble', text })));
     scrollThread();
   }
+
+  /* ---------- 주행 화면(질문 → 이동 거리) ---------- */
+  /* ride:start */
+  // The ride engine only draws; this block decides which event a response is, writes the three-slot reply
+  // and the failure bubble, and never lets a drawing error keep the student from typing (spec 5.5).
+  let ride = null;
+  let rideSynced = false;   // false until the first event after a mount: the server's total is then taken as the start
+  const RIDE_SLOTS = [['gist', 'gist', 200], ['answer', 'answer', 500], ['follow_up', 'follow-up', 900]];
+  const rideCopy = () => window.QU.rideCopy;
+
+  function rideSafe(fn) {
+    try { return fn(); } catch (err) { console.warn('[ride]', err && err.message); return undefined; }
+  }
+  function rideWaiting(on) {
+    if (ride) rideSafe(() => ride.waiting(on));
+  }
+  function paintChip(meters) {
+    const chip = $('ride-chip');
+    if (!chip || !window.QU.ride) return;
+    chip.textContent = `${window.QU.ride.core.formatMeters(meters)} ${rideCopy().unit}`;
+    chip.hidden = false;
+  }
+  function onRideSettled(event) {
+    paintChip(event.detail.meters);
+  }
+  function setRidePlants(hidden) {
+    for (const node of document.querySelectorAll('.plant-panel, .plant-badge')) node.hidden = hidden;
+  }
+  function unmountRide() {
+    if (!ride) return;
+    $('ride').removeEventListener('ride:settled', onRideSettled);
+    rideSafe(() => ride.destroy());
+    ride = null;
+  }
+  // The stage replaces the plant. Without a working engine the old screen stays as it was.
+  function mountRide() {
+    unmountRide();
+    const box = $('ride');
+    if (!box || !window.QU.ride || !window.QU.rideCopy) return;
+    try {
+      box.hidden = false;
+      ride = window.QU.ride.mount(box, {});
+    } catch (err) {
+      console.warn('[ride] not mounted', err && err.message);
+      box.hidden = true;
+      ride = null;
+      return;
+    }
+    rideSynced = false;
+    box.addEventListener('ride:settled', onRideSettled);
+    setRidePlants(true);
+    paintChip(0);
+    // TODO(V5): restore the total after a refresh from the question list API once the team decides where it
+    // comes from (design spec 5.6). Until then the first response of a visit sets the starting point.
+  }
+  function hideRide() {
+    unmountRide();
+    $('ride').hidden = true;
+    $('ride-chip').hidden = true;
+    setRidePlants(false);
+  }
+
+  // Response -> one ride event; the reply bubble does not wait for it.
+  function playRide(event) {
+    if (!ride) return;
+    rideSafe(() => {
+      if (event.type === 'advance') {
+        const j = event.journey;
+        if (!rideSynced && j && Number.isFinite(j.meters)) {
+          // First event after a refresh or join: start from the server's total, animate only this gain.
+          ride.setJourney({ meters: j.meters - event.meters_gained, questions: Math.max(0, (j.questions || 1) - 1), arrived: false });
+        }
+        rideSynced = true;
+        ride.advance(event);
+      } else if (event.type === 'stall') {
+        rideSynced = true;
+        ride.stall(event.reason);
+      } else if (event.type === 'fail') {
+        ride.fail(event.kind);
+      } else {
+        console.warn('[ride] response ignored:', event.why);
+      }
+    });
+  }
+
+  function replyBubble(reply, refs) {
+    if (!reply || typeof reply !== 'object') return null;
+    const slots = RIDE_SLOTS
+      .filter(([key]) => typeof reply[key] === 'string' && reply[key].trim())
+      .map(([key, cls, delay]) => {
+        const node = el('div', { class: `slot ${cls}`, text: reply[key].trim() });
+        node.style.setProperty('--slot-delay', `${delay}ms`);
+        return node;
+      });
+    if (!slots.length) return null;
+    const parts = [el('div', { class: 'coach-reply' }, ...slots)];
+    const pages = Array.isArray(refs) ? [...new Set(refs.map((r) => r && r.page).filter(Boolean))] : [];
+    if (pages.length) parts.push(el('div', { class: 'row' }, ...pages.slice(0, 4).map((p) => el('span', { class: 'evidence', text: `근거 · 교안 p.${p}` }))));
+    return coachMsg(...parts);
+  }
+  // A status bubble is shaped unlike the coach's, and has no question in it (F8).
+  function statusBubble(text, kind) {
+    const node = el('div', { class: `coach-status${kind ? ` is-${kind}` : ''}`, role: 'status', text });
+    $('thread').append(node);
+    if (nearBottom()) scrollThread();
+    return node;
+  }
+
+  // The new reply format (stage 3a): three slots and a judgment. Old rows without `reply` use the old renderers.
+  function renderRide(c, draft) {
+    const event = window.QU.ride ? window.QU.ride.decide(c) : { type: 'ignore', why: 'engine' };
+    if (event.type === 'fail') return showOutage(event.kind);   // a failure the server reports as a status
+    playRide(event);
+    replyBubble(c.reply, c.evidence_refs);
+    if (event.type === 'advance' && event.arrive && rideCopy()) statusBubble(rideCopy().arrived, 'arrived');
+    if (!draft) $('q-input').placeholder = '내 생각을 이어서 적어 보세요';
+  }
+  // The server could not answer (judge or reply failed, offline, timed out): status only, nothing made up.
+  const OUTAGE = new Set([0, 502, 503, 504]);
+  const isOutage = (err) => !!err && OUTAGE.has(err.status);
+  function showOutage(kind) {
+    playRide({ type: 'fail', kind: kind || 'network' });
+    statusBubble(rideCopy() ? rideCopy().failed : '잠시 응답이 늦어지고 있어요. 다시 시도해 주세요');
+  }
+  /* ride:end */
 
   /* ---------- 교수자에게 보낼 질문 ---------- */
   const DRAFT_LIMIT = 20;
@@ -648,6 +781,7 @@
   /* ---------- 질문 코치 ---------- */
   function startCoach(initial) {
     showScreen('coach');
+    mountRide();
     $('course-title').textContent = st.session.course_title || '오늘 수업';
     batchSupported = batchSending = st.sending = false;
     pendingBatch = pendingAsk = null;
@@ -818,7 +952,8 @@
       hideThinking();
       if (token !== access) return;
       if (err.status === 423) { await pollStatus(); }
-      coachMsg(el('span', { text: err.status === 423 ? '지금은 질문을 받지 않는 중이에요. 교수자가 다시 열면 이어서 보낼 수 있어요.'
+      if (isOutage(err)) showOutage();
+      else coachMsg(el('span', { text: err.status === 423 ? '지금은 질문을 받지 않는 중이에요. 교수자가 다시 열면 이어서 보낼 수 있어요.'
         : err.status === 409 ? '이미 교수자에게 보낸 질문이에요. 새 질문을 써 주세요.' : `${err.message} 다시 보내 볼까요?` }));
       if (err.status === 423 && err.detail === 'CHAT_LOCKED') applyChat(false);
       if (err.status === 409) st.current = null;
@@ -895,6 +1030,8 @@
   }
 
   function renderCoaching(level, c, draft) {
+    if (c && c.status === 'no_model') hideRide();   // V8: a class without a model keeps the old flow
+    else if (c && (c.status === 'judge_failed' || c.status === 'reply_failed' || (c.reply && typeof c.reply === 'object'))) return renderRide(c, draft);
     if (c && c.level_visible === false) return renderThinking(c, draft);
     if (c && c.level_visible) st.levelsVisible = true;
     if (level === 'unassessed') {
