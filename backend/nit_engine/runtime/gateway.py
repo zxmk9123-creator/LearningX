@@ -69,7 +69,7 @@ class OpenAICompatibleGateway:
     URL/model/key are explicit server configuration, not defaults inferred from a brand.
     """
     def __init__(self, base_url=None, api_key=None, model=None, timeout=None, opener=None,
-                 max_tokens=650, json_mode=True, seed=None, budget=None, patient=False):
+                 max_tokens=650, json_mode=True, seed=None, budget=None, patient=False, temperature=0):
         self.base_url = base_url or os.environ.get('NIT_LLM_BASE_URL')
         self.api_key = api_key or os.environ.get('NIT_LLM_API_KEY')
         self.model = model or os.environ.get('NIT_LLM_MODEL')
@@ -81,6 +81,11 @@ class OpenAICompatibleGateway:
         self.ceiling = _seconds('NIT_LLM_COACH_CEILING', COACH_CEILING_S)
         self.opener = opener or urllib.request.urlopen
         self.max_tokens = int(max_tokens)
+        # 0 (the default) keeps every existing call identical: greedy decoding and a fixed seed. A free
+        # temperature is for text that should vary; a seed is only sent with temperature 0.
+        self.temperature = float(temperature)
+        if not (0 <= self.temperature <= 2):
+            raise GatewayFailure('temperature must be between 0 and 2')
         self.json_mode = bool(json_mode)
         seed = os.environ.get('NIT_LLM_SEED', '7') if seed is None else seed
         self.seed = None if str(seed).strip().lower() in ('', 'off', 'none') else int(seed)
@@ -130,8 +135,8 @@ class OpenAICompatibleGateway:
         # Judgments must be reproducible: greedy decoding and a fixed seed where supported.
         payload = {'model': self.model, 'messages': [
             {'role':'system','content':system}, {'role':'user','content':user}],
-            'temperature': 0, 'max_tokens': self.max_tokens}
-        if self.seed is not None:
+            'temperature': 0 if self.temperature == 0 else self.temperature, 'max_tokens': self.max_tokens}
+        if self.seed is not None and self.temperature == 0:
             payload['seed'] = self.seed
         if self.json_mode:
             payload['response_format'] = {'type': 'json_object'}
