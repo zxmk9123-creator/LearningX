@@ -29,8 +29,7 @@ SECRET = "고유한학생문장XYZ"
 def made(n=1):
     return {"mode": "MODEL_VALIDATED", "path": "model",
             "reply": {"gist": f"짚기 {n}", "answer": "", "follow_up": f"역질문 {n}?"},
-            "reflection": f"짚기 {n}", "follow_up_question": f"역질문 {n}?",
-            "support": None, "evidence_refs": [], "soft_flags": []}
+            "evidence_refs": [], "soft_flags": []}
 
 
 class Flow(unittest.TestCase):
@@ -91,14 +90,17 @@ class Flow(unittest.TestCase):
             return self.client.post(f"/v1/sessions/{self.sid}/questions", json={"question": text},
                                     headers=self.h(self.student))
 
-    def test_the_new_fields_and_the_old_ones_both_arrive(self):
+    def test_the_reply_fields_arrive_and_no_old_field_does(self):
         r = self.ask("빛이 세면 광합성이 왜 빨라지나요?", "causal_antecedent")
         self.assertEqual(r.status_code, 201, r.text)
         c = r.json()["coaching"]
         self.assertEqual(c["reply"], {"gist": "짚기 1", "answer": "", "follow_up": "역질문 1?"})
         self.assertEqual((c["category"], c["advanced"], c["meters_gained"]), ("causal_antecedent", True, 200))
         self.assertEqual(c["journey"], {"meters": 200, "questions": 1, "goal": 10, "arrived": False})
-        self.assertEqual((c["reflection"], c["follow_up_question"]), ("짚기 1", "역질문 1?"))
+        old = {"reflection", "follow_up_question", "support", "thread", "growth_summary", "reframe", "final_proposal",
+               "question_frames", "question_level", "level", "level_visible", "level_reason", "feedback"}
+        self.assertTrue(old.isdisjoint(c), sorted(old & set(c)))
+        self.assertNotIn("level", r.json())
 
     def test_the_same_question_again_reuses_the_judgment_but_not_the_reply(self):
         text = "빛이 세면 광합성이 왜 빨라지나요?"
@@ -125,6 +127,13 @@ class Flow(unittest.TestCase):
         said = self.ask("잘 모르겠어요", "lack_of_understanding", revise=first["id"]).json()["coaching"]
         self.assertEqual((said["advanced"], said["meters_gained"]), (False, 0))
         self.assertEqual((said["journey"]["questions"], said["journey"]["meters"]), (1, 200))
+
+    def test_earlier_turns_reach_the_reply_input_as_student_and_coach_pairs(self):
+        first = self.ask("광합성이 뭔가요?", "definition").json()
+        self.ask("빛이 세면 왜 빨라지나요?", "causal_antecedent", revise=first["id"])
+        turns = (self.coached[1].get("history") or {}).get("turns")
+        # The turn being answered is the question itself; the history holds the turns before it.
+        self.assertEqual(turns, [{"student": "광합성이 뭔가요?", "coach": "역질문 1?"}])
 
     def test_lack_of_understanding_streak_reaches_the_reply_input(self):
         first = self.ask("광합성이 뭔가요?", "definition").json()

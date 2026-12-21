@@ -67,17 +67,6 @@ _log = logging.getLogger(__name__)
 LEVEL_LABEL = {"shallow": "얕은", "mid": "중간", "deep": "깊은", UNASSESSED: "판정 보류"}
 
 
-def thinking_enabled() -> bool:
-    """Thinking-development coaching (spec v2) is the default; 'legacy' keeps the v5 flow."""
-    return os.getenv("NIT_COACHING_MODE", "thinking").strip().lower() != "legacy"
-
-
-def level_visible() -> bool:
-    """Question levels are internal (faculty board filter only). NIT_STUDENT_LEVEL_VISIBLE=1 shows
-    them to students again during the transition (spec §10)."""
-    return os.getenv("NIT_STUDENT_LEVEL_VISIBLE", "0") == "1"
-
-
 def now():
     return datetime.now(timezone.utc)
 
@@ -349,37 +338,11 @@ def _level(coaching: dict) -> str:
     return LEVEL_MAP.get(str(coaching.get("question_level", "")), UNASSESSED)
 
 
-def _student_thread(thread):
-    return nit.thinking_module().student_thread(thread)
-
-
-def _student_support(coaching):
-    """A short support message with the lesson pages it rests on; never IDs or model metadata."""
-    support = coaching.get("support")
-    if coaching.get("mode") != "MODEL_VALIDATED" or not isinstance(support, dict):
-        return None
-    kind = support.get("type")
-    text = support.get("text")
-    if kind not in ("hint", "compare", "example", "explain") or not isinstance(text, str):
-        return None
-    pages = sorted({r.get("page") for r in support.get("evidence_refs") or [] if isinstance(r, dict)
-                    and isinstance(r.get("page"), int)})
-    return {"type": kind, "text": text, "pages": pages}
-
-
-def _student_reframe(coaching):
-    reframe = coaching.get("reframe")
-    if not isinstance(reframe, dict) or not reframe.get("asked"):
-        return None
-    first = reframe.get("first")
-    return {"asked": True, "first": first if isinstance(first, str) else None}
-
-
 def _reply_fields(coaching: dict) -> dict:
     """What the screen gets of the category judgment and the three-slot reply (rebuild spec 4.5): the reply slots
     (an empty slot is an empty string), the category, whether the turn moved, why not, the meters gained this turn,
-    the ride so far in this class, and a status (None when all is well). The older fields stay beside these until
-    stage 4. Only codes and numbers are added, never model metadata."""
+    the ride so far in this class, and a status (None when all is well). Only codes and numbers are added, never
+    model metadata."""
     reply = coaching.get("reply") if isinstance(coaching.get("reply"), dict) else None
     judgment = coaching.get("judgment") if isinstance(coaching.get("judgment"), dict) else None
     ride = coaching.get("ride") if isinstance(coaching.get("ride"), dict) else None
@@ -404,50 +367,13 @@ def _reply_fields(coaching: dict) -> dict:
 
 
 def _student_coaching(coaching: dict) -> dict:
-    """Only fields a student screen needs; never model metadata, never knowledge-model content.
-
-    Spec §10: levels, level reasons and default question frames are hidden; the student sees the
-    reflection on what they said, one question, and how their thinking moved.
-    """
-    if not level_visible():
-        validated = coaching.get("mode") == "MODEL_VALIDATED"
-        return {
-            **_reply_fields(coaching),
-            "mode": coaching.get("mode"),
-            "question_level": None, "level": None, "level_visible": False, "level_reason": None,
-            "follow_up_question": coaching.get("follow_up_question"),
-            "feedback": None,
-            "reflection": coaching.get("reflection") if validated else None,
-            "thread": _student_thread(coaching.get("thread")) if validated else None,
-            "growth_summary": coaching.get("growth_summary"),
-            "support": _student_support(coaching), "reframe": _student_reframe(coaching),
-            "final_proposal": bool(validated and coaching.get("final_proposal")),
-            # The engine adds frames only to the first question of a conversation.
-            "question_frames": [f for f in coaching.get("question_frames") or [] if isinstance(f, str)][:2],
-            "evidence_refs": [{"page": r.get("page")} for r in coaching.get("evidence_refs", []) if isinstance(r, dict)],
-        }
-    level = _level(coaching)
+    """Only fields a student screen needs: the reply slots and the ride (see _reply_fields), the lesson pages the
+    reply rests on, and the mode. Never model metadata, never a question level, never knowledge-model content."""
     return {
         **_reply_fields(coaching),
         "mode": coaching.get("mode"),
-        "question_level": None if level == UNASSESSED else coaching.get("question_level"),
-        "level": level,
-        "follow_up_question": coaching.get("follow_up_question"),
-        "feedback": coaching.get("feedback"),
-        # Why the level, and fill-in frames for the next question: only from a validated model
-        # decision (an unassessed question has no level to explain).
-        "level_reason": coaching.get("level_reason") if level != UNASSESSED else None,
-        "question_frames": [f for f in coaching.get("question_frames") or [] if isinstance(f, str)][:2]
-                           if level != UNASSESSED else [],
         "evidence_refs": [{"page": r.get("page")} for r in coaching.get("evidence_refs", []) if isinstance(r, dict)],
-        "level_visible": True,
-        "reflection": coaching.get("reflection"), "thread": _student_thread(coaching.get("thread")),
-        "growth_summary": coaching.get("growth_summary"),
     }
-
-
-def _student_level(level):
-    return level if level_visible() else None
 
 
 def _coaching_history(db, row: SessionQuestion) -> dict:
@@ -467,11 +393,7 @@ def _coaching_history(db, row: SessionQuestion) -> dict:
     first, turns = texts[0], len(texts) - 1
     history = {"first_question": first or row.latest_text, "previous_question": row.latest_text,
                "turn": turns + 2}
-    if isinstance(before, dict) and before.get("mode") == "MODEL_VALIDATED":
-        history["previous_follow_up"] = before.get("follow_up_question")
-        history["previous_level"] = before.get("question_level")
-    if thinking_enabled():
-        history.update(_thinking_history(texts, before))
+    history.update(_turn_history(texts, before))
     # Turns in a row, up to now, that the judgment read as "lack of understanding" (the reply may help more each time).
     lack = 0
     for entry in reversed(_turn_log(before)):
@@ -490,36 +412,30 @@ def _turn_log(coaching) -> list:
     return [t for t in log if isinstance(t, dict)][-TURN_LOG_LIMIT:] if isinstance(log, list) else []
 
 
-def _thinking_history(texts: list[str], latest: dict) -> dict:
-    """Spec §11: the whole conversation as turns (student words, coach question), from the
-    server's own records only: questions/revisions for the student's words and the turn log kept
-    in the stored coaching for what the coach did. Older rows without a log still get their texts."""
+def _coach_follow_up(coaching):
+    """The question the coach asked in a stored turn: the reply's third slot, or the old field of an older row."""
+    if not isinstance(coaching, dict):
+        return None
+    reply = coaching.get("reply")
+    if isinstance(reply, dict) and isinstance(reply.get("follow_up"), str) and reply["follow_up"].strip():
+        return reply["follow_up"]
+    return coaching.get("follow_up_question")
+
+
+def _turn_history(texts: list[str], latest: dict) -> dict:
+    """The whole conversation of this question as turns (student words, coach question), from the server's own
+    records only: questions/revisions for the student's words and the turn log kept in the stored coaching for
+    what the coach asked. Older rows without a log still get their texts."""
     log = _turn_log(latest)
     offset = len(texts) - len(log)  # log entries belong to the latest turns
-    turns, stages, activities = [], [], []
-    reframed = False
+    turns = []
     for index, text in enumerate(texts):
         entry = log[index - offset] if 0 <= index - offset < len(log) else {}
         coach = entry.get("follow_up")
-        if coach is None and index == len(texts) - 1 and isinstance(latest, dict):
-            coach = latest.get("follow_up_question")
+        if coach is None and index == len(texts) - 1:
+            coach = _coach_follow_up(latest)
         turns.append({"student": text, **({"coach": coach} if coach else {})})
-        if entry.get("stage"):
-            stages.append(entry["stage"])
-        activities.extend(a for a in entry.get("act") or [] if isinstance(a, str))
-        reframed = reframed or bool(entry.get("reframe"))
-    streak = 0
-    for entry in reversed(log):
-        if not entry.get("stuck"):
-            break
-        streak += 1
-    concern = 0  # trailing turns in which the coach flagged a misconception
-    for entry in reversed(log):
-        if entry.get("concern") != "misconception":
-            break
-        concern += 1
-    return {"turns": turns, "stages": stages, "stuck_streak": streak,
-            "activities": activities, "concern_streak": concern, "reframed": reframed}
+    return {"turns": turns}
 
 
 def _with_journey(db, s: ClassSession, coaching: dict, student_id: str | None, row_id: str | None) -> dict:
@@ -553,20 +469,12 @@ def _with_journey(db, s: ClassSession, coaching: dict, student_id: str | None, r
 def _with_turn(db, s: ClassSession, coaching: dict, previous: dict | None, student_id: str | None = None,
                row_id: str | None = None) -> dict:
     """Append this turn to the coach's turn log (stored with the coaching, one query for the ride).
-    Only stages and the coach's own question are kept."""
+    Only codes, numbers and the coach's own question are kept."""
     coaching = _with_judged_turn(coaching, previous)
     coaching = _with_journey(db, s, coaching, student_id, row_id)
-    if not thinking_enabled():
-        return coaching
     log = _turn_log(previous)
-    validated = coaching.get("mode") == "MODEL_VALIDATED"
-    thread = coaching.get("thread") if validated and isinstance(coaching.get("thread"), dict) else None
-    entry = {"follow_up": coaching.get("follow_up_question"), "stage": (thread or {}).get("stage"),
-             "stuck": bool(coaching.get("stuck_support")),
-             # How this turn's answer came about: model / model_retry / fallback / ledger, and why it fell back.
-             "path": coaching.get("path"),
-             "ground": coaching.get("grounding_state"), "fail": coaching.get("fail"),
-             "ctx": bool(coaching.get("contextual"))}
+    # How this turn's answer came about: model / model_retry.
+    entry = {"follow_up": _coach_follow_up(coaching), "path": coaching.get("path")}
     # What the category judgment said and where it came from: codes and numbers only (spec 4.7).
     judgment = coaching.get("judgment")
     if isinstance(judgment, dict):
@@ -603,15 +511,6 @@ def _with_turn(db, s: ClassSession, coaching: dict, previous: dict | None, stude
             entry["calls"] = min(seen["calls"], 999)   # the model was called again after a timeout or a transient error
         if isinstance(seen.get("model"), str) and seen["model"] not in ("", "unknown"):
             entry["mdl"] = seen["model"][:40]
-    if validated and thread:
-        progress = thread.get("progress") if isinstance(thread.get("progress"), dict) else {}
-        support = coaching.get("support") if isinstance(coaching.get("support"), dict) else {}
-        entry.update({"act": thread.get("activities"), "concern": thread.get("concern"),
-                      "chg": progress.get("change"), "reframe": bool(thread.get("reframe")),
-                      "sup": support.get("type"), "sup_no": coaching.get("support_dropped"),
-                      "drift": bool(coaching.get("drift")), "soft": coaching.get("soft_flags")})
-    elif coaching.get("reframe") or coaching.get("drift"):  # a fallback still closes / returns to the first question
-        entry.update({"reframe": bool(coaching.get("reframe")), "drift": bool(coaching.get("drift"))})
     return {**coaching, "turn_log": (log + [{k: v for k, v in entry.items() if v}])[-TURN_LOG_LIMIT:]}
 
 
@@ -707,8 +606,6 @@ def _coach(db, s: ClassSession, user: User, text: str, history: dict | None = No
             options = {"objective": objective} if objective else {}
             if history:
                 options["history"] = history
-            if thinking_enabled():
-                options["thinking"] = True
             if anchor and anchor.get("quote"):
                 options["anchor"] = anchor
             coaching = nit.coach_question(out, user.id, text, c.policy, c.teacher_approved, use_model=use_model,
@@ -721,7 +618,7 @@ def _coach(db, s: ClassSession, user: User, text: str, history: dict | None = No
                 raise HTTPException(503, REPLY_FAILED_MESSAGE) from None
             # No model (a guest class, or a deployment without one): no reply is made up. The turn carries a status
             # and no sentence of the coach; the screen words it (spec 4.6 and 8.3, U4 assumed).
-            coaching = {"mode": "NO_MODEL", "status": "no_model", "reply": None, "follow_up_question": None}
+            coaching = {"mode": "NO_MODEL", "status": "no_model", "reply": None}
     coaching = {**coaching, "judgment": verdict, "judge_policy": judge_policy,
                 "judge_source": judge_source, "judge_seen": judge_seen, "reply_policy": nit.reply_policy_version()}
     if profile:
@@ -1166,7 +1063,7 @@ def _snapshot(db, current, user, faculty, version, cursor=None):
     else:
         query = query.filter(SessionQuestion.student_id == user.id)
     order_time = SessionQuestion.submitted_at if faculty else SessionQuestion.created_at
-    index = [{"id": row.id, "level": row.level if faculty or level_visible() else None,
+    index = [{"id": row.id, "level": row.level if faculty else None,
               "page": row.page, "text": row.latest_text,
               "anchor": json.loads(row.location) if row.location else None}
              for row in query.order_by(order_time, SessionQuestion.id).limit(500)]
@@ -1894,7 +1791,7 @@ def _question_response(db, row):
     starter = fit.is_starter(state, coaching)
     blocked = state and state["status"] == "needs_revision" and not starter
     waiting = state and state["status"] == "pending"
-    return {"id": row.id, "level": None if blocked or waiting else _student_level(row.level),
+    return {"id": row.id,
             "coaching": None if blocked or waiting else _student_coaching(coaching),
             "message": fit.REJECTION_MESSAGE if blocked else None, "starter": starter,
             "revision_id": head.revision_id if head else None, "suitability": state}
@@ -1978,7 +1875,7 @@ def session_revise(row_id: str, data: SessionRevise, background_tasks: Backgroun
         raise HTTPException(423, CHAT_LOCKED)
     if row.submitted:
         raise HTTPException(409, "Question already submitted")
-    route = fit.coaching_route(data.text, anchored=fit.has_anchor(db, row.id), dialogue=thinking_enabled())
+    route = fit.coaching_route(data.text, anchored=fit.has_anchor(db, row.id), dialogue=True)
     history = None if route == "block" else _coaching_history(db, row)
     coaching = ({"mode": "suitability_blocked"} if route == "block"
                 else _coach(db, s, user, data.text, history=history, anchor=_stored_anchor(db, row)))
@@ -2071,7 +1968,7 @@ def session_submit(row_id: str, data: SingleSubmit | None = None,
         db.commit()
         notify(s.id)
     head, _ = fit.current(db, row.id)
-    return {"id": row.id, "submitted": True, "level": _student_level(row.level), "text": row.latest_text,
+    return {"id": row.id, "submitted": True, "text": row.latest_text,
             "original": _original_text(db, row), "revision_id": head.revision_id if head else None,
             "submitted_at": _iso(row.submitted_at)}
 
@@ -2133,8 +2030,6 @@ def mine(session_id: str, db: Session = Depends(session), user: User = Depends(a
         show_coaching = not (blocked or waiting)
         items.append({
             "id": row.id, "slide_page": pages.get(row.id),
-            "level": _student_level(row.level) if show_coaching else None,
-            "level_label": LEVEL_LABEL[row.level] if show_coaching and level_visible() else None,
             "text": row.latest_text if not blocked else None,
             "original": originals[row.question_id] if not blocked else None,
             "submitted": row.submitted, "submitted_at": _iso(row.submitted_at),
