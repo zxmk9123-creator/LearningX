@@ -46,19 +46,29 @@ def load_rows(path):
     return rows
 
 
-def run(rows, call, repeats=3):
+def run(rows, call, repeats=3, stats=None, progress=None):
     """call(system, user) -> raw model text. Returns {item id: [code or None, ...]} with one entry per try.
-    None marks a call that failed or answered in a form the parser does not accept."""
+    None marks a call that failed or answered in a form the parser does not accept.
+    stats (a Counter) gets 'model_error' and 'format_error' counts; progress(done, total) is called per item."""
     system = build_instruction()
     results = {}
-    for row in rows:
+    for done, row in enumerate(rows, 1):
         tries = []
         for _ in range(repeats):
             try:
-                tries.append(parse_category(call(system, build_user_message(row["text"]))))
+                raw = call(system, build_user_message(row["text"]))
             except Exception:  # a failed call counts as "no answer"; its text is never kept
                 tries.append(None)
+                if stats is not None:
+                    stats["model_error"] += 1
+                continue
+            code = parse_category(raw)
+            tries.append(code)
+            if code is None and stats is not None:
+                stats["format_error"] += 1
         results[row["id"]] = tries
+        if progress:
+            progress(done, len(rows))
     return results
 
 
@@ -121,7 +131,9 @@ def format_summary(m):
         return "n/a" if v is None else f"{v * 100:.1f}%"
 
     out = [
-        f"items {m['items']}, calls {m['calls']}, calls without a valid answer {m['invalid_calls']}",
+        f"items {m['items']}, calls {m['calls']}, calls without a valid answer {m['invalid_calls']}"
+        + (f" (model errors {m['model_error_calls']}, format errors {m['format_error_calls']})"
+           if "model_error_calls" in m else ""),
         f"category match                      {pct(m['category_match'])}",
         f"category match, items quoted in the instruction left out ({len(m['prompt_overlap_item_ids'])}) "
         f"{pct(m['category_match_without_prompt_overlap'])}",
@@ -166,8 +178,16 @@ def main(argv=None):
     rows = load_rows(args.fixture)
     if args.limit:
         rows = rows[: args.limit]
-    results = run(rows, lambda system, user: gateway.generate(system, user).text, args.repeats)
+    stats = Counter()
+
+    def progress(done, total):
+        if done % 10 == 0 or done == total:
+            print(f"  {done}/{total} items", file=sys.stderr, flush=True)
+
+    results = run(rows, lambda system, user: gateway.generate(system, user).text, args.repeats, stats, progress)
     m = measure(rows, results)
+    m["model_error_calls"] = stats["model_error"]
+    m["format_error_calls"] = stats["format_error"]
     print(format_summary(m))
     if args.json_out:
         Path(args.json_out).write_text(json.dumps(m, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

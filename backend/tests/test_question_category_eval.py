@@ -123,6 +123,21 @@ class RunAndMeasureTest(unittest.TestCase):
         for r in self.rows:
             self.assertNotIn(r["text"], blob)
 
+    def test_error_kinds_are_counted_apart_and_progress_is_reported(self):
+        from collections import Counter
+        replies = iter(['{"category": "definition"}', "garbage", RuntimeError("down"), '{"category": "definition"}'])
+
+        def call(_s, _u):
+            r = next(replies)
+            if isinstance(r, Exception):
+                raise r
+            return r
+
+        stats, seen = Counter(), []
+        ev.run(self.rows[:2], call, repeats=2, stats=stats, progress=lambda d, t: seen.append((d, t)))
+        self.assertEqual((stats["model_error"], stats["format_error"]), (1, 1))
+        self.assertEqual(seen, [(1, 2), (2, 2)])
+
     def test_repeat_count_is_honoured(self):
         calls = []
         ev.run(self.rows[:1], lambda s, u: calls.append(1) or '{"category": "definition"}', repeats=5)

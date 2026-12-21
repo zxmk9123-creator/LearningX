@@ -14,7 +14,7 @@ import time
 from dataclasses import dataclass
 
 from .categories import CATEGORIES, JUDGE_POLICY_VERSION, is_category
-from .gateway import GatewayFailure, GatewayTimeout, OpenAICompatibleGateway
+from .gateway import GatewayTimeout, OpenAICompatibleGateway
 
 MAX_TOKENS = 128          # assumed (spec 4.2): the model only answers {"category": "<code>"}
 HISTORY_TURNS = 3         # assumed: recent turns shown, only to read a short follow-up like "예를 들면요?"
@@ -118,6 +118,8 @@ def build_user_message(question, history=(), quote=None):
     history is a sequence of (speaker, text) pairs, oldest first; speaker is "학생" or "코치".
     The question is not normalized: spacing and endings are part of what the student wrote.
     """
+    if not str(question or "").strip():
+        raise ValueError("question is empty")  # a caller bug: an empty remark is never sent to the model
     parts = []
     turns = [(who, text) for who, text in list(history)[-HISTORY_TURNS:] if str(text or "").strip()]
     if turns:
@@ -129,12 +131,13 @@ def build_user_message(question, history=(), quote=None):
 
 
 def parse_category(raw):
-    """Trust one field only: the category. Other fields are ignored. Unknown code, empty, several lines or
-    not JSON is a format error (None)."""
+    """Trust one field only: the category. Other fields are ignored. Unknown code, empty, not JSON, or more
+    than one JSON value (two lines, two objects) is a format error (None). One object spread over several
+    lines is fine: JSON-mode models often pretty-print."""
     if not isinstance(raw, str):
         return None
     body = raw.strip()
-    if not body or "\n" in body:
+    if not body:
         return None
     try:
         data = json.loads(body)
@@ -180,7 +183,7 @@ def judge(gateway, question, history=(), quote=None):
             raw = gateway.generate(system, user).text
         except GatewayTimeout:
             raise JudgeFailed(MODEL_TIMEOUT, attempts, _ms(started)) from None
-        except GatewayFailure:
+        except Exception:  # GatewayFailure, or anything else a gateway raises: the turn has no judgment
             raise JudgeFailed(MODEL_ERROR, attempts, _ms(started)) from None
         code = parse_category(raw)
         if code is not None:
