@@ -39,6 +39,15 @@ def model_judges(question_level):
         yield
 
 
+@contextmanager
+def judged_as(category):
+    """A configured model whose category judgment answers `category` (the dashboard tests feed categories)."""
+    with patch.object(nit, "model_gateway", return_value=object()), \
+            patch("learningx.suitability.uses_model", return_value=False), \
+            patch.object(nit, "judge_question", lambda *a, **k: (decision(category), {"ms": 0, "calls": 1})):
+        yield
+
+
 def offline_judge(question, history=(), quote=None, *, gateway=None):
     """Default for every test: no model is called. A remark is sorted by the old level cues (the regex rubric)
     into a category of the matching tier. A test that cares patches `judge_question` itself (or uses

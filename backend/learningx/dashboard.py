@@ -1,9 +1,9 @@
 """Dashboards on the v3 question judgment: one for the student after submitting, one for faculty.
 
 Data contract (v3 rebuild plan, steps 2~3a):
-- Each coach turn is in the turn log of session_questions.latest_coaching_json. The v3 judgment
-  adds the category code as "cat" (question_categories.turn_log_fields); the coach's closing
-  question stays under "follow_up". Nothing else is needed and no student text is logged.
+- Each coach turn is in the turn log of session_questions.latest_coaching_json. The category judgment
+  (classroom._with_turn) adds its category code as "cat"; the coach's closing question stays under
+  "follow_up". Nothing else is needed and no student text is logged.
 - The student's own words come from questions / revisions, as the coach history already does.
 - Rows written before the v3 judgment have no category. They are reported as legacy and never
   given a distance, an arrival or highlights they did not earn.

@@ -1,8 +1,8 @@
 """Dashboards on the v3 question judgment (20 categories, distance m, reason codes).
 
-The v3 judgment is not wired into the coach yet (rebuild plan step 2), so these tests feed the
-coach's answer with a "category" the way the new judgment will, and check what the student and
-faculty dashboards build from the stored turn log.
+The category judgment (rebuild stage 2) writes each turn's category into the stored turn log. These tests
+feed it through a stand-in judgment (`judged_as`) and check what the student and faculty dashboards build
+from that log.
 """
 import json
 import os
@@ -24,14 +24,19 @@ from learningx.api import app
 from learningx.classroom import SessionQuestion
 from learningx.security import issue_token
 from learningx.storage import Course, Material, Member, SessionLocal, User, uid
+try:
+    from judge_stub import judged_as
+except ImportError:  # run as tests.test_x (CI)
+    from tests.judge_stub import judged_as
+from nit_engine.runtime import categories as engine_categories
 
 FIXTURE = Path(__file__).parent / "fixtures" / "question_category_eval.jsonl"
 TIER = {"얕음": "shallow", "중간": "mid", "깊음": "deep", "없음": None}
 
 
-def coached(category, follow_up="그럼 그 이유는 무엇일까요?"):
-    # What the coach returns once the v3 judgment is in place: the category beside the answer.
-    return {"mode": "MODEL_VALIDATED", "question_level": "analyze", "category": category,
+def coached(follow_up="그럼 그 이유는 무엇일까요?"):
+    # The coach's own answer; the category comes from the judgment, not from here.
+    return {"mode": "MODEL_VALIDATED", "question_level": "analyze",
             "follow_up_question": follow_up, "evidence_refs": [{"id": "p1:b1", "page": 1}]}
 
 
@@ -84,10 +89,18 @@ class CategoryTableTests(unittest.TestCase):
         tips += [c["tip"] for c in guide["outside"]["categories"]]
         self.assertTrue(all(tip and len(tip) <= 30 and "\n" not in tip for tip in tips))
 
-    def test_turn_log_keeps_known_codes_only(self):
-        self.assertEqual(qc.turn_log_fields({"category": "comparison"}), {"cat": "comparison"})
-        self.assertEqual(qc.turn_log_fields({"category": "비교"}), {})
-        self.assertEqual(qc.turn_log_fields({"question_level": "analyze"}), {})
+    def test_the_dashboards_table_is_the_judgments_table(self):
+        """Two copies of one table: codes, order, levels, distances and no-advance reasons must not drift."""
+        engine = engine_categories.CATEGORIES
+        self.assertEqual(list(qc.CATEGORIES), list(engine))
+        for code, (_, level) in qc.CATEGORIES.items():
+            tier = engine[code].level
+            self.assertEqual(qc.stored_level(code), tier, code)
+            self.assertEqual(qc.judge_turn(code)["advanced"], engine[code].advances, code)
+            self.assertEqual(qc.judge_turn(code)["gain_m"], engine[code].meters, code)
+            self.assertEqual(qc.REASON_OF.get(code), engine[code].reason, code)
+        self.assertEqual(qc.STRIDE_M, {k: v for k, v in engine_categories.METERS.items() if v})
+        self.assertEqual(qc.UNASSESSED, "unassessed")
 
 
 class DashboardApiTests(unittest.TestCase):
@@ -135,12 +148,12 @@ class DashboardApiTests(unittest.TestCase):
     def converse(self, student, turns):
         """turns: [(text, category)], first one asks, the rest revise the same question."""
         (text, category), *rest = turns
-        with patch.object(nit, "coach_question", return_value=coached(category)):
+        with judged_as(category), patch.object(nit, "coach_question", return_value=coached()):
             asked = self.req("POST", f"/v1/sessions/{self.session_id}/questions", student, json={"question": text})
         self.assertEqual(asked.status_code, 201, asked.text)
         row_id = asked.json()["id"]
         for text, category in rest:
-            with patch.object(nit, "coach_question", return_value=coached(category)):
+            with judged_as(category), patch.object(nit, "coach_question", return_value=coached()):
                 revised = self.req("POST", f"/v1/session-questions/{row_id}/revisions", student, json={"text": text})
             self.assertEqual(revised.status_code, 201, revised.text)
         return row_id

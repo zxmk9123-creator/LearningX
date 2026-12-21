@@ -1,7 +1,9 @@
 # 대시보드 API (v3 판정 기준)
 
-v3 문서 12장의 20개 범주와 거리 m 위에서 학생·교수자 대시보드를 만든다. 판정 교체(재구축 2단계)가 범주를
-`coaching["category"]`에 담아 주면, 턴 기록(`turn_log`)에 범주 코드 `cat`만 남고 대시보드는 그것으로 계산한다.
+v3 문서 12장의 20개 범주와 거리 m 위에서 학생·교수자 대시보드를 만든다. 범주 판정(재구축 2단계, `classroom._with_turn`)이 턴마다
+범주 코드를 `turn_log`의 `cat`에 남기고 대시보드는 그것으로 계산한다. 모델이 없거나 판정 보류인 턴과 판정 이전에 쌓인 행에는 `cat`이 없어
+"예전 기준(legacy)"으로 다룬다. 대시보드의 범주 표(`question_categories.py`)는 판정의 표(`nit_engine/runtime/categories.py`)와 같아야 하며,
+테스트가 코드·순서·수준·거리·사유를 비교한다.
 범주·수준·거리 표는 `backend/learningx/question_categories.py` 한 곳에 있고, 범주 코드는 정답지(PR #130)와 같다.
 
 ## 계산 규칙

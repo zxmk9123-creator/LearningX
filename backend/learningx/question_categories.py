@@ -1,6 +1,7 @@
 """Question categories (v3 ch.12) and the distance they earn (v3 ch.5).
 
-One table, read by the judgment (step 1~2 of the v3 rebuild plan) and by the dashboards.
+The dashboards' own copy of the table. The judgment reads nit_engine/runtime/categories.py; a test
+(test_dashboard.CategoryTableTests) keeps the two identical in codes, order, levels, distances and reasons.
 The model picks one of 20 categories; the server derives everything else from it:
 
 - level: shallow / mid / deep for the 16 question categories, none for the 4 non-question ones
@@ -85,16 +86,6 @@ def judge_turn(category: str | None) -> dict:
     known = category in CATEGORIES
     return {"category": category if known else None, "level": None, "advanced": False, "gain_m": 0,
             "reason_code": REASON_OF.get(category or "", UNJUDGED)}
-
-
-def turn_log_fields(coaching: dict) -> dict:
-    """Compact fields the turn log keeps for the dashboards: the category code only (never text).
-
-    The v3 judgment puts its category in coaching["category"]; older coaching has none and
-    adds nothing, so the log stays as it was.
-    """
-    category = coaching.get("category") if isinstance(coaching, dict) else None
-    return {"cat": category} if isinstance(category, str) and category in CATEGORIES else {}
 
 
 def walk(categories: list[str | None]) -> dict:
