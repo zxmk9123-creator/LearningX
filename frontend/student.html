@@ -82,7 +82,6 @@
     <div class="row">
       <button class="linkbtn" type="button" id="to-mine" hidden>내 질문</button>
       <span class="ride-chip" id="ride-chip" hidden></span>
-      <div class="plant-badge" aria-live="polite"><span id="badge-plant"></span><div><div class="k">내 질문의 키</div><div class="v" id="badge-level">아직 씨앗</div></div></div>
     </div>
   </header>
   <p class="banner" id="status-banner" role="status" hidden></p>
@@ -101,13 +100,6 @@
       <p class="ride-notice" id="ride-notice" role="status" hidden></p>
       <p class="sr-only" id="ride-live" aria-live="polite"></p>
     </div>
-    <aside class="plant-panel" aria-label="내 질문의 키">
-      <span id="panel-plant"></span>
-      <p class="cap" id="panel-cap">질문을 쓰면 콩나무가 자라요. 구름 위까지 키워 보세요.</p>
-      <p class="cap tip-hint" id="panel-tiphint">단계 이름에 마우스를 올리면 질문 가이드가 나와요.</p>
-      <ol class="flow" id="panel-flow" aria-label="내 생각의 흐름"></ol>
-      <p class="cap change" id="panel-change" aria-live="polite"></p>
-    </aside>
     <main class="thread" id="thread" aria-live="polite"></main>
   </div>
   <section id="question-selection" class="card question-selection" aria-labelledby="question-selection-title" hidden>
@@ -172,7 +164,6 @@
 
 <script src="assets/qu-api.js"></script>
 <script src="assets/qu-google.js"></script>
-<script src="assets/qu-plant.js"></script>
 <script src="assets/qu-ride-copy.js"></script>
 <script src="assets/qu-ride.js"></script>
 <script src="assets/qu-live-protocol.js"></script>
