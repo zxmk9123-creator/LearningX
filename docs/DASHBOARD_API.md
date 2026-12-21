@@ -1,0 +1,93 @@
+# 대시보드 API (v3 판정 기준)
+
+v3 문서 12장의 20개 범주와 거리 m 위에서 학생·교수자 대시보드를 만든다. 판정 교체(재구축 2단계)가 범주를
+`coaching["category"]`에 담아 주면, 턴 기록(`turn_log`)에 범주 코드 `cat`만 남고 대시보드는 그것으로 계산한다.
+범주·수준·거리 표는 `backend/learningx/question_categories.py` 한 곳에 있고, 범주 코드는 정답지(PR #130)와 같다.
+
+## 계산 규칙
+
+| 항목 | 규칙 |
+| --- | --- |
+| 수준 | 범주에서 서버가 파생한다. 얕음 6, 중간 4, 깊음 6. 질문이 아닌 4개는 수준 없음 |
+| 거리 | 얕음 +100m, 중간 +200m, 깊음 +300m. 질문이 아닌 말과 판정 못 한 턴은 0m |
+| 도착 | 전진한 질문 10개째에서 도착. 도착 뒤 질문은 기록만 하고 거리를 더하지 않는다 |
+| 사유 코드 | 진술 `statement`, 요청 `request`, 이해 부족 `understanding_gap`, 해당 없음 `off_topic`, 판정 못 함 `unjudged` |
+| 안내 문구 | 전진하지 않은 턴은 모두 "질문으로 판정되지 않아 전진하지 못했습니다" (결정 ③) |
+| `level` 컬럼 | 파생 수준, 전진하지 않으면 기존 값 `unassessed` (결정 ①) |
+| 옛 기록 | 범주가 하나도 없는 대화는 `legacy: true`. 거리·도착·잘된 점을 만들지 않는다 |
+
+## 학생
+
+학생 입장 토큰으로 부른다. 자기 질문만 열리고, 제출 전에는 `409 {"code": "not_submitted"}`.
+질문 여정은 몇 m 전진했는지 대신 **어떤 근거로 이동했는지**를 보여 준다(`basis`): 질문 종류(수준 안내의
+칩과 같은 이름·색), 학생이 한 일, 근거 한 줄. 전진하지 않은 턴도 같은 방식으로 이유를 보여 준다.
+`gain_m`·`distance_m`은 그대로 내려 주지만 화면에는 쓰지 않아도 된다.
+
+`GET /v1/session-questions/{row_id}/dashboard`
+
+```json
+{
+  "id": "…", "submitted_at": "…", "legacy": false,
+  "growth": {"first": "처음 질문", "final": "제출한 질문", "change": "deeper|same|shallower|unknown",
+             "message": "처음 질문보다 한 걸음 더 깊이 들어갔어요."},
+  "journey": [{"turn": 1, "text": "학생 말", "coach": "코치 역질문", "advanced": true,
+               "gain_m": 100, "distance_m": 100, "notice": null, "reason_code": null,
+               "basis": {"label": "정의", "level": "shallow", "did": "뜻을 물었어요",
+                         "why": "뜻 한 문장으로 답이 정해져요"}}],
+  "ride": {"stops": [{"turn": 1, "advanced": true, "label": "정의", "level": "shallow", "from": 0, "to": 0.1667},
+                     {"turn": 2, "advanced": false, "label": "진술", "level": null, "from": 0.1667, "to": 0.1667}]},
+  "arrival": {"arrived": false, "questions": 3, "goal": 10, "distance_m": 600, "arrived_at_turn": null},
+  "highlights": [{"criterion": "grew|beyond_understanding|own_thinking", "quote": "40자 이내 인용", "message": "…"}]
+}
+```
+
+- `ride`는 "오늘의 라이딩" 그림용이다. 위치는 오늘 달린 길 전체에 대한 비율(0=출발, 1=오토바이가 멈춘 곳)이라
+  화면에 거리 숫자가 필요 없다. 깊은 질문일수록 구간이 길고, 전진하지 않은 말은 그 자리의 `멈춤`이다.
+- `arrival`(도착까지 남은 개수)은 학생 화면에 쓰지 않는다(제출 뒤 화면이라 "남았어요"가 실패처럼 읽힘). 값은 남겨 둔다.
+- `highlights`는 좋은 질문 기준마다 최대 1개, 해당이 없으면 빠진다(빈 배열이면 칸을 숨긴다).
+  - `grew`: 마지막 질문이 처음 질문보다 깊다
+  - `beyond_understanding`: 중간·깊음 질문이 있다(가장 깊은 것을 인용)
+  - `own_thinking`: 기대 불일치 질문, 또는 자기 생각(진술)을 말한 뒤 이어서 한 질문
+- 화면에서 거리 숫자를 보여 줄지는 프런트가 정한다(값은 내려 준다).
+
+`GET /v1/sessions/{session_id}/dashboard/me` — 이 수업에서 제출한 질문마다 처음·마지막 질문, 변화, 도착, 잘된 점 개수.
+
+## 교수자
+
+`GET /v1/sessions/{session_id}/dashboard` — 집계만. 학생 글과 신원은 없다(질문 글은 기존 보드에서 본다).
+
+- `students`: 입장·질문·제출한 학생 수
+- `turns`: 수업의 모든 코칭 턴(제출 전 포함) — 20개 범주별 건수, 수준별 건수, 전진하지 않은 사유별 건수,
+  대화별 "연속으로 전진하지 않은 턴" 최장 길이 분포(0, 1, 2, 3+)
+- `questions`: 제출되고 숨기지 않은 질문 — 처음·마지막 수준 분포, 깊어짐·같음·얕아짐, 도착 수, 거리 중앙값·p90
+- `legacy_rows`: v3 이전 판정이라 계산에서 뺀 대화 수
+
+## 질문 수준 안내 (학생 대시보드의 작은 곁 카드)
+
+학생 질문 대시보드 응답에 `guide`로 함께 내려간다(한 번 불러 한 페이지를 채운다). 교수자 화면용으로
+`GET /v1/sessions/{session_id}/dashboard/guide`도 있다. 내용은 `question_categories.level_guide()` 한 곳에서 나온다.
+
+작은 벤다이어그램(원 세 개: 얕음·중간·깊음, 원 밖: 질문이 아닌 말)에 범주 칩만 놓고,
+칩이나 수준 이름에 마우스를 올리면 근거 한 줄(`tip`, 30자 이내)을 보여 준다.
+
+```json
+"guide": {
+  "version": "v3-ch12",
+  "levels": [{"level": "shallow", "label": "얕음", "gain_m": 100, "tip": "답이 하나로 정해진 질문",
+              "categories": [{"code": "verification", "label": "확인", "tip": "맞다·아니다로 답이 끝나요"}]}],
+  "center_tip": "질문이 여러 개 섞이면 가장 깊은 쪽으로 봐요",
+  "outside": {"tip": "질문이 아니라서 전진하지 않아요", "categories": [ … ]}
+}
+```
+
+예시 화면(한 페이지 학생 대시보드): `docs/images/student-dashboard-example.png`.
+
+## 프런트엔드
+
+- `frontend/assets/qu-dashboard.js`: `QU.dashboard.render(container, data, {course})` — 위 응답 하나로 한 페이지를 그린다.
+  CSP 규칙(인라인 스타일·HTML 문자열 금지)을 지키고 SVG 속성과 클래스만 쓴다.
+- `frontend/assets/qu-dashboard.css`: 수준 색(`--qd-shallow/mid/deep`), 900px 이하에서 한 열.
+- `student.html`·`qu-student.js`: 제출 화면의 "오늘의 질문 여정 보기", 여러 개 보내기 뒤 코치 메시지의 같은 버튼,
+  "내 질문"의 보낸 질문마다 "여정 보기" → `screen-dashboard`.
+- 미리보기: `frontend/tools/dashboard-preview/index.html`(백엔드 없이 `sample.json`으로 그림). 로컬에서
+  `cd frontend && python3 -m http.server` 후 `/tools/dashboard-preview/` 열기.

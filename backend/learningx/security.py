@@ -112,6 +112,10 @@ def _restrict_classroom_actor(request, claims, db, user):
         ("POST", "/v1/session-questions/{row_id}/submit"),
         ("POST", "/v1/session-questions/{row_id}/suitability/check"),
         ("POST", "/v1/sessions/{session_id}/questions/submit-batch"),
+        # The student's own dashboards (after submitting); the faculty dashboard is not on this list.
+        ("GET", "/v1/session-questions/{row_id}/dashboard"),
+        ("GET", "/v1/sessions/{session_id}/dashboard/me"),
+        ("GET", "/v1/sessions/{session_id}/dashboard/guide"),
     }
     if (request.method,route) not in allowed:
         raise HTTPException(403,"Session token cannot access this endpoint")

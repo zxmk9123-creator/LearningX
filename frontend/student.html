@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/noto-sans-kr@5/400.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/noto-sans-kr@5/700.css">
 <link rel="stylesheet" href="assets/qu.css">
+<link rel="stylesheet" href="assets/qu-dashboard.css">
 </head>
 <body class="stu">
 
@@ -136,7 +137,17 @@
   <p class="sub">수업에서 다뤄질 수 있어요.</p>
   <div class="sent-card" id="sent-card"></div>
   <button class="btn lg block" type="button" id="ask-another">질문 하나 더 쓰기</button>
+  <button class="btn lg block" type="button" id="sent-dashboard" hidden>오늘의 질문 여정 보기</button>
   <button class="btn block" type="button" id="sent-mine">내가 보낸 질문</button>
+</section>
+
+<!-- 질문 여정 대시보드 (최종 질문 제출 뒤) -->
+<section id="screen-dashboard" class="qd-screen" data-screen hidden>
+  <div id="dashboard-view"></div>
+  <div class="qd-actions">
+    <button class="btn" type="button" id="dashboard-mine">내가 보낸 질문</button>
+    <button class="btn" type="button" id="dashboard-back">질문 쓰러 가기</button>
+  </div>
 </section>
 
 <!-- 내 질문 -->
@@ -154,6 +165,7 @@
 <script src="assets/qu-plant.js"></script>
 <script src="assets/qu-live-protocol.js"></script>
 <script src="assets/qu-live.js"></script>
+<script src="assets/qu-dashboard.js"></script>
 <script src="assets/qu-student.js"></script>
 </body>
 </html>

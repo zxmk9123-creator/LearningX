@@ -23,6 +23,7 @@ from .guest import router as guest_router, is_guest
 from .classroom import router as classroom_router
 from .objectives import router as objectives_router
 from .neon_identity import router as neon_identity_router
+from .dashboard import router as dashboard_router
 
 app=FastAPI(title="LearningX NIT Backend",version="0.1.0",docs_url=None,redoc_url=None)
 # Frontend origins must be explicitly configured; no wildcard CORS with bearer tokens.
@@ -327,5 +328,8 @@ app.include_router(guest_router)
 
 # Unit learning objective profiles (faculty review/approval step).
 app.include_router(objectives_router)
+
+# Student and faculty dashboards on the v3 question judgment (counts and the student's own words only).
+app.include_router(dashboard_router)
 
 # Lesson knowledge models: build, faculty review and feedback (thinking-development coaching).
