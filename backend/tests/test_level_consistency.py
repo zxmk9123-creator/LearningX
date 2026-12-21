@@ -179,25 +179,26 @@ class RootLedgerTests(unittest.TestCase):
             stored = json.loads(db.get(SessionQuestion, res.json()["id"]).latest_coaching_json)
         return res.json(), stored, engine_call.call_count
 
-    def test_any_model_after_the_first_decision_is_not_asked(self):
+    def test_the_first_judgment_decides_and_the_reply_is_made_again_every_time(self):
+        """Stage 3a: the recorded judgment is replayed (a later judge model is not asked and cannot change the
+        level); the reply sentence is not stored, so the coach answers each time."""
         code, sid = self.open_class()
         text = "광고 모델 이야기를 조금 더 들을 수 있을까요?"
         first, stored, calls = self.ask(code, sid, text, validated("apply", "어떤 사례에 먼저 적용해 볼까요?"))
-        self.assertEqual((first["level"], calls, stored["decision_source"]), ("mid", 1, "model_proposal_accepted"))
+        self.assertEqual((first["level"], calls, stored["judge_source"]), ("mid", 1, "model"))
         for drift in ("clarify", "evaluate", "create"):
             again, stored, calls = self.ask(code, sid, text + " ", validated(drift, "다른 역질문이 나올까요?"))
-            self.assertEqual(calls, 0, "a decided question never reaches a model")
-            self.assertEqual((again["level"], again["coaching"]["follow_up_question"], stored["decision_source"]),
-                             ("mid", "어떤 사례에 먼저 적용해 볼까요?", "ledger"))
-            self.assertNotIn("model_observability", stored)
+            self.assertEqual(calls, 1, "the reply is not replayed: the coach is asked again")
+            self.assertEqual((again["level"], again["coaching"]["follow_up_question"], stored["judge_source"]),
+                             ("mid", "다른 역질문이 나올까요?", "ledger"))
 
-    def test_a_provider_outage_still_replays_the_decision(self):
+    def test_a_provider_outage_still_keeps_the_recorded_judgment(self):
         code, sid = self.open_class()
         text = "광고 모델 사례를 하나 더 볼 수 있을까요?"
         self.ask(code, sid, text, validated("analyze"))
         outage = {"mode": "DETERMINISTIC_FALLBACK", "question_level": "analyze", "reason": "model_timeout"}
-        again, _, calls = self.ask(code, sid, text, outage)
-        self.assertEqual((again["level"], calls), ("mid", 0))
+        again, stored, calls = self.ask(code, sid, text, outage)
+        self.assertEqual((again["level"], calls, stored["judge_source"]), ("mid", 1, "ledger"))
 
     def test_fallbacks_are_not_decisions(self):
         code, sid = self.open_class()

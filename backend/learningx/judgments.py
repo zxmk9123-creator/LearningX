@@ -21,19 +21,10 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from .storage import Base
 
-COACHING = "coaching"
 SUITABILITY = "suitability"
 JUDGMENT = "judgment"
 # A recorded judgment holds these values only (rebuild spec 4.3); never a reply sentence.
 JUDGMENT_FIELDS = ("category", "tier", "advance", "reason", "meters")
-# Fields of a coaching decision replayed to later identical questions. Model
-# observability is per call and is not replayed.
-COACHING_FIELDS = ("mode", "question_level", "follow_up_question", "feedback", "evidence_refs",
-                   "student_must_write_revision", "validation", "goal_relevance", "level_basis", "level_rubric",
-                   "level_reason", "question_frames", "evidence_mode",
-                   # Thinking-development dialogue (spec v2 §9).
-                   "thinking", "thread", "reflection", "growth_summary", "stuck_support", "final_proposal",
-                   "journey", "support", "reframe", "drift", "soft_flags", "support_dropped")
 
 
 def now():
@@ -65,11 +56,6 @@ def judgment_decision(decision) -> dict | None:
     if not isinstance(decision, dict) or any(f not in decision for f in JUDGMENT_FIELDS):
         return None
     return {f: decision[f] for f in JUDGMENT_FIELDS}
-
-
-def coaching_policy() -> str:
-    from .engine_adapter import coaching_policy_version  # noqa: PLC0415
-    return coaching_policy_version()
 
 
 def key_for(kind: str, policy: str, context: dict, question: str) -> str:
@@ -112,10 +98,3 @@ def record(db, key: str, kind: str, policy: str, decision: dict) -> dict:
     except IntegrityError:
         return recall(db, key) or decision
     return decision
-
-
-def coaching_decision(coaching: dict) -> dict | None:
-    """The replayable part of a coaching answer, or None when it is not a root decision."""
-    if coaching.get("mode") != "MODEL_VALIDATED" or not coaching.get("question_level"):
-        return None
-    return {k: coaching[k] for k in COACHING_FIELDS if k in coaching}

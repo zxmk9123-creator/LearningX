@@ -426,7 +426,7 @@ class EndpointTests(unittest.TestCase):
         calls = []
 
         def coach(out, student, text, policy, approved, *, use_model=True, objective=None, history=None,
-                  thinking=False):
+                  thinking=False, **_):
             calls.append({"history": history, "thinking": thinking})
             # The scripted model answers whenever it has answers left (the suitability check is
             # left without a model so it decides by its rules).
@@ -529,7 +529,7 @@ class EndpointTests(unittest.TestCase):
         g = gateway_of(answer(follow_up_question="부모가 되기 전에 나를 이해해야 하는 이유는 무엇일까요?"), answer())
 
         def coach(out, student, text, policy, approved, *, use_model=True, objective=None, history=None,
-                  thinking=False):
+                  thinking=False, **_):
             return run(g, text, history=history)
         with patch.object(nit, "coach_question", side_effect=coach), patch.object(nit, "model_gateway", return_value=object()):
             body = self.client.post(f"/v1/sessions/{self.sid}/questions", json={"question": question},
@@ -550,7 +550,7 @@ class EndpointTests(unittest.TestCase):
         g = gateway_of(wrapped)
 
         def coach(out, student, text, policy, approved, *, use_model=True, objective=None, history=None,
-                  thinking=False):
+                  thinking=False, **_):
             return run(g, text, history=history)
         with patch.object(nit, "coach_question", side_effect=coach), patch.object(nit, "model_gateway", return_value=object()):
             body = self.client.post(f"/v1/sessions/{self.sid}/questions",
@@ -573,7 +573,7 @@ class EndpointTests(unittest.TestCase):
         g = gateway_of(waited)
 
         def coach(out, student, text, policy, approved, *, use_model=True, objective=None, history=None,
-                  thinking=False):
+                  thinking=False, **_):
             return run(g, text, history=history)
         with patch.object(nit, "coach_question", side_effect=coach), patch.object(nit, "model_gateway", return_value=object()):
             body = self.client.post(f"/v1/sessions/{self.sid}/questions",

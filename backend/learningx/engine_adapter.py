@@ -5,6 +5,7 @@ under NIT_ENGINE_ROOT. It provides scripts/ingest.py, scripts/verified_coaching.
 runtime/coaching.py, runtime/gateway.py. No engine = ingestion/approval/coaching 503.
 """
 import hashlib
+import re
 import json
 import os
 from pathlib import Path
@@ -38,12 +39,6 @@ def level_rubric():
     _modules()
     from runtime.categories import JUDGE_POLICY_VERSION, normalize
     return JUDGE_POLICY_VERSION,normalize
-
-def coaching_policy_version():
-    """Version of every root rule a coaching decision depends on (prompt, rubric, guardrails)."""
-    _modules()
-    from runtime.coaching import ROOT_POLICY_VERSION
-    return ROOT_POLICY_VERSION
 
 class JudgeUnavailable(Exception):
     """The remark could not be judged (format error twice, timeout, model error). `code` is a log code only."""
@@ -168,28 +163,76 @@ def approve_material(out:Path, reviewer:str, selection:list[dict]):
     try:return approve(out,review,reviewer,signing)
     except (ValueError,PermissionError,KeyError) as exc:raise HTTPException(422,"Evidence approval rejected") from exc
 
+class ReplyUnavailable(Exception):
+    """The coach could not answer (format or invariant failure twice, timeout, model error). `code` is a log code
+    only: never a sentence of the student or of the model."""
+
+    def __init__(self,code,attempts=0,elapsed_ms=0):
+        super().__init__(code)
+        self.code=code
+        self.attempts=attempts
+        self.elapsed_ms=elapsed_ms
+
+def reply_policy_version():
+    _modules()
+    from runtime.reply import policy_version
+    return policy_version()
+
+def _lesson_evidence(out:Path, question:str, policy:str, teacher_approved:bool, signing:str, student:str):
+    """Excerpts of the faculty-signed lesson the reply may rest on. Verified before any model call; no signed
+    evidence, or a course policy that denies coaching, raises PermissionError."""
+    from verified_coaching import coach as signed_evidence_coach, verify as verify_signed_evidence
+    from runtime.coaching import _explicit_source_pages
+    context=signed_evidence_coach(out,question,policy,teacher_approved,signing,student)
+    items=context['evidence']
+    cited=_explicit_source_pages(question)
+    if not items:
+        # Korean postpositions change lexical endings: recheck only the same signed pool with a conservative prefix match.
+        def roots(text):
+            return {t[:min(6,len(t))] for t in re.findall(r'[가-힣A-Za-z0-9]{4,}',text.lower())}
+        wanted=roots(question)
+        items=[ev for ev in verify_signed_evidence(out,signing) if wanted.intersection(roots(ev['text']))][:5]
+    if cited:
+        # A page the student names is answered from that page only; if it has no approved text, from none.
+        items=[item for item in items if int(item['page']) in cited]
+    return items
+
 def coach_question(out:Path, student:str, question:str, policy:str, teacher_approved:bool, *, use_model=True, objective=None, history=None,
-                   thinking=False, anchor=None):
-    *_,run_coaching,Gateway=_modules()
+                   thinking=False, anchor=None, judgment=None, spent_ms=0):
+    """The coach's reply to one remark (rebuild stage 3a): three slots written by the model from the judgment that
+    was already made. Returns the reply together with the old fields the screen still reads (reflection, support,
+    follow_up_question); the old fields are removed in stage 4. Raises ReplyUnavailable when no reply came."""
+    _modules()
+    from runtime import reply as reply_module
+    from runtime.gateway import GatewayFailure
     signing=os.getenv("NIT_REVIEW_SIGNING_KEY","")
+    if not use_model:raise ReplyUnavailable("reply_no_model")
     if len(signing)<32:raise HTTPException(503,"Approval verification key not configured")
     try:
-        # A student is waiting: keep calling until an answer comes (bounded only by the safety ceiling).
-        gateway=Gateway(patient=True) if use_model else None
-        options={}
-        if objective is not None:options["objective"]=objective
-        if history:options["history"]=history
-        if thinking:
-            options["thinking"]=True
-            if anchor:options["anchor"]=anchor
-        return run_coaching(out,question,policy,teacher_approved,signing,student,gateway,**options)
+        items=_lesson_evidence(out,question,policy,teacher_approved,signing,student)
+        history=history or {}
+        try:
+            gateway=reply_module.make_gateway()
+        except GatewayFailure as exc:
+            raise HTTPException(503,"Model provider is not configured") from exc
+        if gateway.ceiling:
+            # The judgment and the reply share one waiting ceiling for the turn (spec 5.1, assumed).
+            gateway.ceiling=max(30,gateway.ceiling-int(spent_ms or 0)//1000)
+        evidence=[{"page":int(item["page"]),"text":str(item["text"])} for item in items]
+        made=reply_module.reply(gateway,question,judgment=judgment,turns=history.get("turns") or [],evidence=evidence,
+                                quote=anchor if anchor and anchor.get("quote") else None,
+                                objective=(objective or {}).get("objective"),lack_streak=history.get("lack_streak") or 0)
     except PermissionError as exc:raise HTTPException(409,"No usable faculty-signed evidence or course policy denies coaching") from exc
     except ValueError as exc:raise HTTPException(422,"Invalid question") from exc
-    except Exception as exc:
-        # Configuration failures should not be confused with coaching fallback.
-        if exc.__class__.__name__=="GatewayFailure":
-            raise HTTPException(503,"Model provider is not configured") from exc
-        raise
+    except reply_module.ReplyFailed as exc:raise ReplyUnavailable(exc.code,exc.attempts,exc.elapsed_ms) from None
+    pages=sorted({e["page"] for e in evidence})
+    return {"mode":"MODEL_VALIDATED","reply":{"gist":made.gist,"answer":made.answer,"follow_up":made.follow_up},
+            # Old fields (the screen reads these until stage 3b): the gist is the reflection, the answer a support bubble.
+            "reflection":made.gist or None,"follow_up_question":made.follow_up or None,
+            "support":{"type":"explain","text":made.answer,"evidence_refs":[]} if made.answer else None,
+            "evidence_refs":[{"page":p} for p in pages],"evidence_mode":"matched" if evidence else "none",
+            "soft_flags":made.soft_flags,"path":"model_retry" if made.regenerated else "model",
+            "model_observability":{"ms":made.elapsed_ms,"calls":made.attempts,"model":made.model}}
 
 
 def signed_evidence(out:Path):

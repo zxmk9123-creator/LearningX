@@ -250,7 +250,8 @@ class OnlyTheAdapterCallsItTest(unittest.TestCase):
     """Stage 2: the judgment is reached through learningx/engine_adapter.py (which also reads categories.normalize
     for the ledger key) and nowhere else, so the call settings live in one place."""
 
-    ALLOWED = {"learningx/engine_adapter.py"}
+    # The reply call (stage 3a) reads the category table to name the category and its hint in its input.
+    ALLOWED = {"learningx/engine_adapter.py", "nit_engine/runtime/reply.py"}
 
     def test_only_the_adapter_imports_the_new_modules(self):
         pattern = re.compile(r"(?:runtime\.|from\s+\.|from\s+runtime\s+import\s+|import\s+)(?:judge|categories)\b")

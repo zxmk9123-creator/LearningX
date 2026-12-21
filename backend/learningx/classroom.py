@@ -40,6 +40,7 @@ from .live_timing import LiveTimingRoute, record_phase
 from .objectives import ObjectiveProfile, SessionObjectiveProfile, coaching_payload, link_latest_profile, session_profile
 from . import suitability as fit
 from . import judgments
+from . import question_categories as qc
 from .security import ANCHORS, CHAT_HINT, PARTICIPANT, actor, decode_token, issue_token, keep, require_course, scheme, session
 from .storage import Audit, Base, Course, CourseDeletion, Material, Member, Question, Revision, LiveReadSession, PublishSession, User, publish_engine, uid
 
@@ -61,6 +62,7 @@ TIERS = ("shallow", "mid", "deep")
 # Spec 4.6 (v3 draft wording, the team decides the final sentence): the remark could not be judged, so
 # nothing is stored and nothing is added to the student's distance; the student sends it again.
 JUDGE_FAILED_MESSAGE = "잠시 응답이 늦어지고 있어요."
+REPLY_FAILED_MESSAGE = JUDGE_FAILED_MESSAGE  # one wording for both failures until the team decides (spec 11, U8)
 _log = logging.getLogger(__name__)
 LEVEL_LABEL = {"shallow": "얕은", "mid": "중간", "deep": "깊은", UNASSESSED: "판정 보류"}
 
@@ -373,6 +375,34 @@ def _student_reframe(coaching):
     return {"asked": True, "first": first if isinstance(first, str) else None}
 
 
+def _reply_fields(coaching: dict) -> dict:
+    """What the screen gets of the category judgment and the three-slot reply (rebuild spec 4.5): the reply slots
+    (an empty slot is an empty string), the category, whether the turn moved, why not, the meters gained this turn,
+    the ride so far in this class, and a status (None when all is well). The older fields stay beside these until
+    stage 4. Only codes and numbers are added, never model metadata."""
+    reply = coaching.get("reply") if isinstance(coaching.get("reply"), dict) else None
+    judgment = coaching.get("judgment") if isinstance(coaching.get("judgment"), dict) else None
+    ride = coaching.get("ride") if isinstance(coaching.get("ride"), dict) else None
+    older = coaching.get("journey") if isinstance(coaching.get("journey"), dict) else None
+    fields = {
+        "reply": {slot: reply[slot] if isinstance(reply.get(slot), str) else ""
+                  for slot in ("gist", "answer", "follow_up")} if reply else None,
+        "category": judgment.get("category") if judgment else None,
+        "advanced": bool(judgment.get("advance")) if judgment else None,
+        "reason": judgment.get("reason") if judgment else None,
+        "meters_gained": int(coaching.get("gained_m") or 0) if judgment else None,
+        "status": coaching.get("status"),
+    }
+    journey = {}
+    if older and coaching.get("mode") == "MODEL_VALIDATED":
+        # The old before-and-after pair of a row stored before the category judgment, as it always was.
+        journey.update(first=older.get("first"), final=older.get("final"))
+    if ride:
+        journey.update({k: ride.get(k) for k in ("distance_m", "questions", "goal", "arrived")})
+    fields["journey"] = journey or None
+    return fields
+
+
 def _student_coaching(coaching: dict) -> dict:
     """Only fields a student screen needs; never model metadata, never knowledge-model content.
 
@@ -381,8 +411,8 @@ def _student_coaching(coaching: dict) -> dict:
     """
     if not level_visible():
         validated = coaching.get("mode") == "MODEL_VALIDATED"
-        journey = coaching.get("journey") if isinstance(coaching.get("journey"), dict) else None
         return {
+            **_reply_fields(coaching),
             "mode": coaching.get("mode"),
             "question_level": None, "level": None, "level_visible": False, "level_reason": None,
             "follow_up_question": coaching.get("follow_up_question"),
@@ -392,13 +422,13 @@ def _student_coaching(coaching: dict) -> dict:
             "growth_summary": coaching.get("growth_summary"),
             "support": _student_support(coaching), "reframe": _student_reframe(coaching),
             "final_proposal": bool(validated and coaching.get("final_proposal")),
-            "journey": {"first": journey.get("first"), "final": journey.get("final")} if validated and journey else None,
             # The engine adds frames only to the first question of a conversation.
             "question_frames": [f for f in coaching.get("question_frames") or [] if isinstance(f, str)][:2],
             "evidence_refs": [{"page": r.get("page")} for r in coaching.get("evidence_refs", []) if isinstance(r, dict)],
         }
     level = _level(coaching)
     return {
+        **_reply_fields(coaching),
         "mode": coaching.get("mode"),
         "question_level": None if level == UNASSESSED else coaching.get("question_level"),
         "level": level,
@@ -442,6 +472,13 @@ def _coaching_history(db, row: SessionQuestion) -> dict:
         history["previous_level"] = before.get("question_level")
     if thinking_enabled():
         history.update(_thinking_history(texts, before))
+    # Turns in a row, up to now, that the judgment read as "lack of understanding" (the reply may help more each time).
+    lack = 0
+    for entry in reversed(_turn_log(before)):
+        if entry.get("cat") != "lack_of_understanding":
+            break
+        lack += 1
+    history["lack_streak"] = lack
     return {k: v for k, v in history.items() if v}
 
 
@@ -485,10 +522,40 @@ def _thinking_history(texts: list[str], latest: dict) -> dict:
             "activities": activities, "concern_streak": concern, "reframed": reframed}
 
 
-def _with_turn(db, s: ClassSession, coaching: dict, previous: dict | None) -> dict:
-    """Append this turn to the coach's turn log (stored with the coaching, no extra query).
+def _with_journey(db, s: ClassSession, coaching: dict, student_id: str | None, row_id: str | None) -> dict:
+    """The ride of this student in this class so far, with this turn on it (spec 4.5): every turn of every one of
+    their questions in this class, in the order they were asked, walked turn by turn. A question turn adds its
+    meters and one to the question count; a non-question turn adds nothing; after the 10th question nothing is
+    added. Turns are read from the stored `turns` lists, so no column is needed. One query for the other rows.
+    A turn without a judgment has no ride and adds nothing."""
+    turns = coaching.get("turns")
+    if not isinstance(coaching.get("judgment"), dict) or not turns or student_id is None:
+        return coaching
+    others = db.query(SessionQuestion.latest_coaching_json).filter(
+        SessionQuestion.session_id == s.id, SessionQuestion.student_id == student_id)
+    if row_id is not None:
+        others = others.filter(SessionQuestion.id != row_id)
+    categories = []
+    for (raw,) in others.order_by(SessionQuestion.created_at, SessionQuestion.id):
+        try:
+            stored = json.loads(raw or "{}")
+        except ValueError:
+            continue
+        earlier = stored.get("turns") if isinstance(stored, dict) else None
+        if isinstance(earlier, list):
+            categories += [t.get("category") for t in earlier if isinstance(t, dict)]
+    ride = qc.walk(categories + [t.get("category") for t in turns])
+    return {**coaching, "gained_m": ride["turns"][-1]["gain_m"],
+            "ride": {"distance_m": ride["distance_m"], "questions": ride["questions"], "goal": ride["goal"],
+                     "arrived": ride["arrived"]}}
+
+
+def _with_turn(db, s: ClassSession, coaching: dict, previous: dict | None, student_id: str | None = None,
+               row_id: str | None = None) -> dict:
+    """Append this turn to the coach's turn log (stored with the coaching, one query for the ride).
     Only stages and the coach's own question are kept."""
     coaching = _with_judged_turn(coaching, previous)
+    coaching = _with_journey(db, s, coaching, student_id, row_id)
     if not thinking_enabled():
         return coaching
     log = _turn_log(previous)
@@ -497,7 +564,7 @@ def _with_turn(db, s: ClassSession, coaching: dict, previous: dict | None) -> di
     entry = {"follow_up": coaching.get("follow_up_question"), "stage": (thread or {}).get("stage"),
              "stuck": bool(coaching.get("stuck_support")),
              # How this turn's answer came about: model / model_retry / fallback / ledger, and why it fell back.
-             "path": "ledger" if coaching.get("decision_source") == "ledger" else coaching.get("path"),
+             "path": coaching.get("path"),
              "ground": coaching.get("grounding_state"), "fail": coaching.get("fail"),
              "ctx": bool(coaching.get("contextual"))}
     # What the category judgment said and where it came from: codes and numbers only (spec 4.7).
@@ -509,6 +576,12 @@ def _with_turn(db, s: ClassSession, coaching: dict, previous: dict | None) -> di
         if isinstance(spent, dict) and isinstance(spent.get("ms"), int):
             entry["jms"] = min(max(spent["ms"], 0), 600_000)
             entry["jcalls"] = min(max(int(spent.get("calls") or 0), 0), 9)
+    # The reply call (spec 4.7): its time, calls and model are the model_observability keys below; here its
+    # soft-flag codes and a status when the turn has no reply. Codes and numbers only.
+    if isinstance(coaching.get("soft_flags"), list):
+        entry["sf"] = [f for f in coaching["soft_flags"] if isinstance(f, str)][:8]
+    if isinstance(coaching.get("status"), str):
+        entry["status"] = coaching["status"][:24]
     # Every rule that turned an attempt away this turn, also when the retry passed (a replayed decision
     # carries the original turn's codes, so it is not counted again).
     # Form slips that were repaired, and the names of keys the model left out or added (never values).
@@ -597,19 +670,9 @@ def _coach(db, s: ClassSession, user: User, text: str, history: dict | None = No
     keep(db, m, c, owner)
     profile = session_profile(db, s.id)
     objective = coaching_payload(profile) if profile else None
-    thinking = thinking_enabled()
     with private_store.material_workspace(m) as out:
-        # Root decision ledger first: an identical question in the same context gets the
-        # decision already made, without a model call (docs/ROOT_GUARDRAILS.md).
-        policy = judgments.coaching_policy()
         fingerprint = nit.evidence_fingerprint(out)
-        context = {"material": m.id, "material_sha256": m.sha256, "evidence": fingerprint,
-                   "course_policy": c.policy, "teacher_approved": bool(c.teacher_approved),
-                   "profile": f"{profile.id}:{profile.version}" if profile else None}
-        if thinking:
-            # The lesson knowledge model is retired: coaching works from the student's words and the
-            # signed lesson evidence only.
-            context["mode"] = "thinking"
+        context = {"material": m.id, "material_sha256": m.sha256, "evidence": fingerprint}
         if anchor and anchor.get("quote"):
             # Same words, different selected passage: a different decision.
             context["passage"] = hashlib.sha256(f"{anchor.get('page')}|{anchor['quote']}".encode()).hexdigest()[:24]
@@ -625,15 +688,12 @@ def _coach(db, s: ClassSession, user: User, text: str, history: dict | None = No
         judge_policy = judgments.judgment_policy()
         # Context of a judgment (spec 4.3): the lesson (material and its signed evidence), the passage the student
         # picked, and the conversation. Course policy and objective profile do not change which category it is.
-        judge_context = {k: context[k] for k in ("material", "material_sha256", "evidence", "passage", "conversation")
-                         if k in context}
-        judge_key = judgments.key_for(judgments.JUDGMENT, judge_policy, judge_context, text)
-        key = judgments.key_for(judgments.COACHING, policy, context, text)
-        found = judgments.recall_many(db, (judge_key, key))  # both ledgers in one round trip
-        verdict = found.get(judge_key)
+        judge_key = judgments.key_for(judgments.JUDGMENT, judge_policy, context, text)
+        verdict = judgments.recall(db, judge_key)
         judge_source = "ledger" if verdict is not None else None
         judge_seen = None
-        if verdict is None and not guest_class and nit.model_gateway() is not None:
+        use_model = not guest_class and nit.model_gateway() is not None
+        if verdict is None and use_model:
             try:
                 decision, judge_seen = nit.judge_question(text, _judge_history(history), anchor.get("quote") if anchor else None)
             except nit.JudgeUnavailable as exc:
@@ -643,30 +703,27 @@ def _coach(db, s: ClassSession, user: User, text: str, history: dict | None = No
             proposal = judgments.judgment_decision(decision)
             verdict = judgments.record(db, judge_key, judgments.JUDGMENT, judge_policy, proposal)
             judge_source = "model" if verdict == proposal else "ledger"
-        decided = found.get(key)
-        if decided is None:
+        try:
             options = {"objective": objective} if objective else {}
             if history:
                 options["history"] = history
-            if thinking:
+            if thinking_enabled():
                 options["thinking"] = True
-                if anchor and anchor.get("quote"):
-                    options["anchor"] = anchor
-            # Guest classes and deployments without a configured model use the deterministic coaching
-            # (recorded as unassessed) instead of failing the student's question with a 503.
-            use_model = not guest_class and nit.model_gateway() is not None
-            coaching = nit.coach_question(out, user.id, text, c.policy, c.teacher_approved, use_model=use_model, **options)
-            proposal = judgments.coaching_decision(coaching)
-            if proposal is not None:
-                decided = judgments.record(db, key, judgments.COACHING, policy, proposal)
-                if decided != proposal:  # a concurrent identical question was decided first
-                    coaching = {**decided, "decision_source": "ledger"}
-                else:
-                    coaching = {**coaching, "decision_source": "model_proposal_accepted"}
-        else:
-            coaching = {**decided, "decision_source": "ledger"}
-    coaching = {**coaching, "root_policy": policy, "judgment": verdict, "judge_policy": judge_policy,
-                "judge_source": judge_source, "judge_seen": judge_seen}
+            if anchor and anchor.get("quote"):
+                options["anchor"] = anchor
+            coaching = nit.coach_question(out, user.id, text, c.policy, c.teacher_approved, use_model=use_model,
+                                          judgment=verdict, spent_ms=(judge_seen or {}).get("ms", 0), **options)
+        except nit.ReplyUnavailable as exc:
+            if exc.code != "reply_no_model":
+                # The judgment above is already recorded (it holds whatever happens to the reply), but this turn
+                # moves nothing: the student sends it again. Codes and counts only (invariant 3).
+                _log.warning("reply_failed code=%s calls=%s ms=%s", exc.code, exc.attempts, exc.elapsed_ms)
+                raise HTTPException(503, REPLY_FAILED_MESSAGE) from None
+            # No model (a guest class, or a deployment without one): no reply is made up. The turn carries a status
+            # and no sentence of the coach; the screen words it (spec 4.6 and 8.3, U4 assumed).
+            coaching = {"mode": "NO_MODEL", "status": "no_model", "reply": None, "follow_up_question": None}
+    coaching = {**coaching, "judgment": verdict, "judge_policy": judge_policy,
+                "judge_source": judge_source, "judge_seen": judge_seen, "reply_policy": nit.reply_policy_version()}
     if profile:
         # Coaching logs record the profile version so results can be reviewed with the same settings.
         coaching = {**coaching, "objective_profile": {"id": profile.id, "version": profile.version}}
@@ -1867,7 +1924,7 @@ def session_ask(session_id: str, data: SessionAsk, background_tasks: BackgroundT
                 else _coach(db, s, user, data.question,
                             anchor={"page": page, "quote": data.anchor.quote.strip()} if anchored else None))
     _lock_open(db, s)
-    coaching = _with_turn(db, s, coaching, None)
+    coaching = _with_turn(db, s, coaching, None, user.id)
     q = Question(course_id=s.course_id, material_id=s.material_id, student_id=user.id,
                  text=data.question, feedback_json=json.dumps(coaching, ensure_ascii=False))
     db.add(q)
@@ -1930,7 +1987,7 @@ def session_revise(row_id: str, data: SessionRevise, background_tasks: Backgroun
     if row.submitted:
         raise HTTPException(409, "Question already submitted")
     db.add(Revision(question_id=row.question_id, student_id=user.id, text=data.text))
-    coaching = _with_turn(db, s, coaching, json.loads(row.latest_coaching_json or "{}"))
+    coaching = _with_turn(db, s, coaching, json.loads(row.latest_coaching_json or "{}"), row.student_id, row.id)
     row.latest_text = data.text
     row.level = _level(coaching)
     if row.first_level == UNASSESSED and row.level != UNASSESSED:
