@@ -59,7 +59,8 @@ class ClaudePrimaryTests(unittest.TestCase):
         self.assertEqual(request.get_header("X-api-key"), CLAUDE_KEY)
         self.assertEqual(request.get_header("Anthropic-version"), "2026-10-21")
         self.assertEqual(json.loads(request.data), {
-            "model": "claude-haiku-5-5", "max_tokens": 650, "system": "시스템",
+            "model": "claude-haiku-5-5", "max_tokens": 650,
+            "system": [{"type": "text", "text": "시스템", "cache_control": {"type": "ephemeral"}}],
             "messages": [{"role": "user", "content": "질문"}], "thinking": {"type": "disabled"}})
 
     def test_every_kind_of_failure_goes_to_the_fallback(self):
@@ -126,6 +127,72 @@ class ClaudePrimaryTests(unittest.TestCase):
         self.assertEqual(result.text, "답")
         self.assertNotIn("thinking", payload)
         self.assertEqual((payload["output_config"], payload["max_tokens"]), ({"effort": "low"}, 128 + 2048))
+
+    def test_nothing_the_compatible_api_would_reject_is_sent(self):
+        for temperature in (0, 0.7):
+            opener = Mock(return_value=claude())
+            self.make(opener, temperature=temperature, seed=7).generate("s", "u")
+            payload = json.loads(opener.call_args.args[0].data)
+            for name in ("temperature", "top_p", "seed", "response_format"):
+                self.assertNotIn(name, payload)
+
+    def test_the_judge_and_the_suitability_check_hold_claude_to_a_schema(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from runtime import judge
+        from learningx import suitability
+        opener = Mock(return_value=claude('{"category":"definition"}'))
+        with patch.dict(os.environ, BOTH, clear=True):
+            judge.make_gateway(opener=opener).generate("s", "u")
+        sent = json.loads(opener.call_args.args[0].data)["output_config"]["format"]
+        self.assertEqual(sent, {"type": "json_schema", "schema": judge.CATEGORY_SCHEMA})
+        self.assertEqual(set(judge.CATEGORY_SCHEMA["properties"]["category"]["enum"]), set(judge.CATEGORIES))
+        self.assertEqual(suitability.MODEL_SCHEMA["properties"]["reason_codes"]["items"]["enum"],
+                         list(suitability.MODEL_REASONS))
+
+    def test_a_rejected_schema_gets_one_call_without_it(self):
+        opener = Mock(side_effect=[http_error(400), claude()])
+        with self.assertLogs("uvicorn.error", "WARNING"):
+            result = self.make(opener, schema={"type": "object"}).generate("s", "u")
+        self.assertEqual(result.provider, "anthropic")
+        self.assertNotIn("output_config", json.loads(opener.call_args.args[0].data))
+
+    def test_the_fallback_never_sees_the_schema(self):
+        opener = Mock(side_effect=[http_error(529), free()])
+        with self.assertLogs("uvicorn.error", "WARNING"):
+            self.make(opener, schema={"type": "object"}).generate("s", "u")
+        payload = json.loads(opener.call_args.args[0].data)
+        self.assertEqual(payload["response_format"], {"type": "json_object"})
+        self.assertNotIn("output_config", payload)
+
+    def test_claude_in_the_compatible_settings_is_called_natively(self):
+        wrong = [
+            {**FREE, "NIT_LLM_BASE_URL": "https://api.anthropic.com/v1", "NIT_LLM_API_KEY": "sk-ant-x"},
+            {**FREE, "NIT_LLM_API_KEY": "sk-ant-x"},      # a Claude key next to another provider's address
+        ]
+        for env in wrong:
+            for failing in (False, True):
+                with self.subTest(env=env["NIT_LLM_BASE_URL"], failing=failing):
+                    opener = Mock(side_effect=[http_error(500)] if failing else [claude()])
+                    with self.assertLogs("uvicorn.error", "WARNING") as logs:
+                        g = self.make(opener, env=env)
+                        if failing:
+                            with self.assertRaises(GatewayFailure):
+                                g.generate("s", "u")
+                        else:
+                            g.generate("s", "u")
+                    self.assertEqual([c.args[0].full_url for c in opener.call_args_list], [gw.CLAUDE_URL])
+                    self.assertNotIn("sk-ant-x", "".join(logs.output))
+        with self.assertRaises(GatewayFailure):
+            self.make(Mock(), base_url="https://api.anthropic.com/v1", api_key="k", model="m")
+
+    def test_token_counts_are_logged_without_any_text(self):
+        body = claude("답", usage={"input_tokens": 9, "cache_read_input_tokens": 1800, "output_tokens": 5})
+        with self.assertLogs("uvicorn.error", "INFO") as logs:
+            self.make(Mock(return_value=body), json_mode=False).generate("s", "학생의 말")
+        line = "".join(logs.output)
+        self.assertIn("cache_read=1800", line)
+        for secret in ("학생의 말", "답", CLAUDE_KEY):
+            self.assertNotIn(secret, line)
 
     def test_without_the_key_nothing_changes(self):
         opener = Mock(return_value=free())

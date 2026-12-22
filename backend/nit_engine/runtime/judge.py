@@ -207,10 +207,15 @@ def _ms(started):
     return int((time.monotonic() - started) * 1000)
 
 
+CATEGORY_SCHEMA = {"type": "object", "properties": {"category": {"type": "string", "enum": list(CATEGORIES)}},
+                   "required": ["category"], "additionalProperties": False}
+
+
 def make_gateway(**kwargs):
     """A gateway set up for judging: greedy decoding, JSON mode, a small answer, patient about timeouts."""
     kwargs.setdefault("max_tokens", MAX_TOKENS)
     kwargs.setdefault("json_mode", True)
+    kwargs.setdefault("schema", CATEGORY_SCHEMA)
     kwargs.setdefault("patient", True)
     kwargs.setdefault("temperature", 0)
     return OpenAICompatibleGateway(**kwargs)
