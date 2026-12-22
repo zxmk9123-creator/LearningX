@@ -164,6 +164,13 @@
 <!-- 내 질문 전체 분석 대시보드 (내 질문 목록 화면 없이 바로 열립니다) -->
 <section id="screen-dashboard" class="qd-screen" data-screen hidden>
   <p class="notice qd-closed" id="dashboard-closed" hidden>수업이 끝나 더 이상 질문을 보낼 수 없어요. 이 화면을 닫으면 다시 볼 수 없으니 필요하면 지금 옮겨 적어 두세요.</p>
+  <div class="qd-toolbar">
+    <p class="qd-capture-note" id="dashboard-capture-note" role="status" aria-live="polite"></p>
+    <button class="btn sm qd-capture" type="button" id="dashboard-capture" aria-label="내 질문 분석 화면을 이미지로 저장" title="화면을 이미지로 저장" disabled>
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.2a1 1 0 0 0 .8-.4l.9-1.2A1.5 1.5 0 0 1 10.6 4h2.8a1.5 1.5 0 0 1 1.2.4l.9 1.2a1 1 0 0 0 .8.4h1.2A2.5 2.5 0 0 1 20 8.5v8A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="12.5" r="3.3" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+      <span>화면 저장</span>
+    </button>
+  </div>
   <div id="dashboard-view"></div>
   <div class="qd-actions">
     <button class="btn lg" type="button" id="dashboard-back">질문 쓰러 가기</button>
@@ -180,6 +187,7 @@
 <script src="assets/qu-live-protocol.js"></script>
 <script src="assets/qu-live.js"></script>
 <script src="assets/qu-dashboard.js"></script>
+<script src="assets/qu-capture.js"></script>
 <script src="assets/qu-student.js"></script>
 </body>
 </html>
