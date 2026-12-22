@@ -950,7 +950,10 @@
     }
   }
   $('dashboard-mine').addEventListener('click', showMine);
-  $('dashboard-back').addEventListener('click', () => { showScreen('coach'); updateComposer(); });
+  $('dashboard-back').addEventListener('click', () => {
+    if (st.session?.status === 'CLOSED') { showMine(); return; }
+    showScreen('coach'); updateComposer();
+  });
   $('sent-mine').addEventListener('click', showMine);
   $('to-mine').addEventListener('click', showMine);
 
@@ -980,7 +983,8 @@
     $('mine-closed').hidden = !closed;
     $('mine-back').hidden = closed;
     $('mine-rejoin').hidden = !closed;
-    const sent = items.filter(q => q.submitted || q.suitability?.status === 'eligible');
+    // After the class ends, a question with a journey stays listed even if it was never sent: its dashboard still opens.
+    const sent = items.filter(q => q.submitted || q.suitability?.status === 'eligible' || (closed && withJourney.has(q.id)));
     if (!sent.length) {
       $('mine-list').replaceChildren(el('div', { class: 'empty', text: '아직 작성한 질문이 없어요.' }));
       return;
@@ -988,10 +992,10 @@
     $('mine-list').replaceChildren(...sent.map((q) => el('div', { class: 'sent-card', id: 'my-indexed-' + q.id },
       el('div', { class: 'row between' }, el('span', { class: 'muted', text: q.slide_page ? q.slide_page + '쪽' : '' }),
         el('span', { class: 'muted', text: q.submitted_at ? new Date(q.submitted_at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }) : '' })),
-      el('span', {class: 'muted', text: [q.slide_page ? q.slide_page + '쪽' : '', q.submitted ? '전송됨' : '작성 중'].filter(Boolean).join(' · ')}),
+      el('span', {class: 'muted', text: [q.slide_page ? q.slide_page + '쪽' : '', q.submitted ? '전송됨' : closed ? '수업 종료로 보내지 못함' : '작성 중'].filter(Boolean).join(' · ')}),
       q.original !== q.text ? el('span' , { class: 'muted', text: `처음 질문 · ${q.original}` }) : null,
       el('b', { text: q.original !== q.text ? `다시 쓴 질문 · ${q.text}` : q.text }),
-      q.submitted && withJourney.has(q.id)
+      (q.submitted || closed) && withJourney.has(q.id)
         ? el('button', { class: 'btn sm', type: 'button', text: '여정 보기', onclick: () => showDashboard(q.id) }) : null)));
   }
   $('mine-back').addEventListener('click', () => { showScreen('coach'); updateComposer(); });
@@ -1120,6 +1124,7 @@
     updateComposer();
     paintDrafts();
     scheduleDraftPoll();
+    $('dashboard-back').hidden = status === 'CLOSED';   // nothing more to write once the class has ended
     if (status === 'CLOSED') {
       stopPoll();
       if (!$('screen-coach').hidden || !$('screen-sent').hidden) showMine();

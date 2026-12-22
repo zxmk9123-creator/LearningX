@@ -211,6 +211,49 @@ class DashboardApiTests(unittest.TestCase):
         self.assertEqual(len(mine["items"]), 1)
         self.assertEqual(mine["items"][0]["arrival"]["distance_m"], 600)
 
+    def close_class(self):
+        done = self.req("PUT", f"/v1/sessions/{self.session_id}/state", self.faculty, json={"status": "CLOSED"})
+        self.assertEqual(done.status_code, 200, done.text)
+
+    def test_a_class_that_ends_midway_keeps_every_students_dashboard(self):
+        sent, unsent = self.student(), self.student()
+        sent_id = self.converse(sent, [("광합성이 무슨 뜻인가요?", "definition"),
+                                       ("광합성과 호흡은 무엇이 다른가요?", "comparison")])
+        self.submit(sent, sent_id)
+        unsent_id = self.converse(unsent, [("광합성이 무슨 뜻인가요?", "definition"),
+                                           ("빛이 세지면 광합성 속도는 왜 더 이상 빨라지지 않나요?", "causal_antecedent")])
+        self.assertEqual(self.req("GET", f"/v1/session-questions/{unsent_id}/dashboard", unsent).status_code, 409,
+                         "while the class is open, only a sent question has a dashboard")
+        self.assertEqual(self.req("GET", f"/v1/sessions/{self.session_id}/dashboard/me", unsent).json()["items"], [])
+
+        self.close_class()
+
+        # Sending is over, but the journey the student already made is theirs to see.
+        late = self.req("POST", f"/v1/session-questions/{unsent_id}/submit", unsent)
+        self.assertEqual(late.status_code, 423)
+        body = self.req("GET", f"/v1/session-questions/{unsent_id}/dashboard", unsent).json()
+        self.assertFalse(body["submitted"])
+        self.assertIsNone(body["submitted_at"])
+        self.assertEqual([t["gain_m"] for t in body["journey"]], [100, 200])
+        self.assertEqual(body["growth"]["change"], "deeper")
+        mine = self.req("GET", f"/v1/sessions/{self.session_id}/dashboard/me", unsent).json()
+        self.assertEqual([(i["id"], i["submitted"]) for i in mine["items"]], [(unsent_id, False)])
+        self.assertEqual(mine["items"][0]["arrival"]["distance_m"], 300)
+        # A question sent before the class ended is unchanged.
+        done = self.req("GET", f"/v1/session-questions/{sent_id}/dashboard", sent).json()
+        self.assertTrue(done["submitted"])
+        self.assertEqual(done["arrival"]["distance_m"], 300)
+        # Nobody else's.
+        self.assertEqual(self.req("GET", f"/v1/session-questions/{unsent_id}/dashboard", sent).status_code, 404)
+
+        faculty = self.req("GET", f"/v1/sessions/{self.session_id}/dashboard", self.faculty)
+        self.assertEqual(faculty.status_code, 200)
+        counts = faculty.json()
+        self.assertEqual(counts["session"]["status"], "CLOSED")
+        self.assertEqual((counts["questions"]["submitted"], counts["questions"]["unsent"]), (1, 1))
+        self.assertEqual(counts["turns"]["total"], 4, "every coached turn counts, sent or not")
+        self.assertNotIn("광합성", json.dumps(counts, ensure_ascii=False))
+
     def test_no_praise_that_was_not_earned(self):
         student = self.student()
         row_id = self.converse(student, [("광합성의 정의가 뭐예요?", "definition"),

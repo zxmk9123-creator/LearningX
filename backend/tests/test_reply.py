@@ -195,6 +195,38 @@ class CallTests(unittest.TestCase):
         self.assertEqual((caught.exception.code, caught.exception.attempts), (inv.FORMAT_ERROR, 2))
         self.assertNotIn(SECRET, repr(caught.exception) + str(caught.exception))
 
+    GIST_ONLY = "<짚기>빛의 세기와 속도를 연결해 보려는 질문이군요.</짚기>"
+
+    def test_a_gist_alone_is_asked_once_more_and_the_complete_reply_is_sent(self):
+        gw = Fake(self.GIST_ONLY, GOOD)
+        made = ask(gw)
+        self.assertEqual((made.attempts, made.regenerated, made.soft_flags), (2, True, []))
+        self.assertEqual(made.follow_up, "그 뒤에는 무엇이 속도를 막을까요?")
+
+    def test_a_missing_closing_question_is_asked_once_more(self):
+        no_follow_up = "<짚기>빛과 속도를 잇는 질문이군요.</짚기><답변>어느 지점까지는 빨라집니다.</답변>"
+        self.assertTrue(ask(Fake(no_follow_up, GOOD)).regenerated)
+
+    def test_an_empty_answer_slot_needs_no_second_call(self):
+        gw = Fake("<짚기>빛과 속도를 잇는 질문이군요.</짚기><역질문>그 뒤에는 무엇이 속도를 막을까요?</역질문>")
+        self.assertEqual(ask(gw).attempts, 1)
+
+    def test_a_second_incomplete_reply_is_sent_with_the_flag(self):
+        made = ask(Fake(self.GIST_ONLY, self.GIST_ONLY))
+        self.assertEqual((made.attempts, made.soft_flags), (2, ["missing_slot"]))
+        self.assertEqual(made.follow_up, "")
+
+    def test_when_the_second_call_cannot_do_better_the_first_incomplete_reply_is_sent(self):
+        for second in (GatewayTimeout("x"), GatewayFailure("boom"), "태그가 없는 답",
+                       "<짚기>English only reply that is long enough.</짚기>"):
+            made = ask(Fake(self.GIST_ONLY, second))
+            self.assertEqual(made.gist, "빛의 세기와 속도를 연결해 보려는 질문이군요.", second)
+            self.assertEqual(made.soft_flags, ["missing_slot"])
+
+    def test_a_refused_first_reply_is_not_kept_as_a_fallback(self):
+        with self.assertRaises(rp.ReplyFailed):
+            ask(Fake("<짚기>As an AI language model I cannot say.</짚기>", GatewayFailure("boom")))
+
     def test_a_timeout_is_not_asked_again(self):
         gw = Fake(GatewayTimeout("x"))
         with self.assertRaises(rp.ReplyFailed) as caught:

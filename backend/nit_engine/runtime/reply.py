@@ -2,9 +2,10 @@
 
 The call receives the judgment (its category, level and a direction hint) and never judges again. The model
 writes three tagged slots, the parser takes them apart, and three fixed invariants decide whether the reply may
-be sent (invariants.py). A reply that breaks one, or has no usable slot, is asked once more with the same input.
-A second failure, or a model error, raises ReplyFailed; the caller then sends no coach sentence at all. There is
-no fixed sentence to fall back on.
+be sent (invariants.py). A reply that breaks one, has no usable slot, or lacks its gist or closing question is
+asked once more with the same input. A second failure, or a model error, raises ReplyFailed; the caller then sends
+no coach sentence at all, unless the first reply held the hard rules and only missed a slot: that one is sent
+rather than nothing. There is no fixed sentence to fall back on.
 
 The instruction below is the draft of spec 5.3, word for word. Wording is changed by the team, not here.
 Three slips of spelling in the draft were corrected (물으면, 이끕니다, 넉넉하게); the PR lists them.
@@ -139,19 +140,36 @@ def _internal_codes():
 
 
 def reply(gateway, question, *, judgment, turns=(), evidence=(), quote=None, objective=None, lack_streak=0):
-    """Ask for the reply. gateway needs generate(system, user) -> object with .text and .model."""
+    """Ask for the reply. gateway needs generate(system, user) -> object with .text and .model.
+
+    A reply that breaks a hard rule, or has no slot at all, is asked once more. So is a reply that keeps the
+    hard rules but leaves the gist or the closing question empty (a gist alone must not reach the student). That
+    reply is kept as a fallback: if the second call cannot do better (a timeout, a model error, a refusal), the
+    student gets the first, incomplete reply rather than nothing. A second incomplete reply is sent as it is,
+    with the missing_slot flag.
+    """
     user = build_user_message(question, judgment=judgment, turns=turns, evidence=evidence, quote=quote,
                               objective=objective, lack_streak=lack_streak)
     earlier = [t.get("coach") for t in turns if isinstance(t, dict)]
     started = time.monotonic()
     attempts, code, model = 0, FORMAT_ERROR, "unknown"
+    fallback = None   # (slots, model) of a reply that holds the hard rules but misses a slot
+
+    def made(slots, used_model):
+        return Reply(slots["gist"], slots["answer"], slots["follow_up"], soft_flags(slots, question, earlier),
+                     attempts, attempts > 1, _ms(started), used_model)
+
     for _ in range(2):
         attempts += 1
         try:
             result = gateway.generate(INSTRUCTION, user)
         except GatewayTimeout:
+            if fallback:
+                return made(*fallback)
             raise ReplyFailed(MODEL_TIMEOUT, attempts, _ms(started)) from None
         except Exception:  # GatewayFailure, or anything else a gateway raises: no reply this turn
+            if fallback:
+                return made(*fallback)
             raise ReplyFailed(MODEL_ERROR, attempts, _ms(started)) from None
         model = getattr(result, "model", "unknown") or "unknown"
         slots = parse_slots(result.text)
@@ -162,8 +180,12 @@ def reply(gateway, question, *, judgment, turns=(), evidence=(), quote=None, obj
         if broken:
             code = broken[0]
             continue
-        return Reply(slots["gist"], slots["answer"], slots["follow_up"], soft_flags(slots, question, earlier),
-                     attempts, attempts > 1, _ms(started), model)
+        if attempts == 1 and (not slots["gist"] or not slots["follow_up"]):
+            fallback = (slots, model)
+            continue
+        return made(slots, model)
+    if fallback:
+        return made(*fallback)
     raise ReplyFailed(code, attempts, _ms(started))
 
 

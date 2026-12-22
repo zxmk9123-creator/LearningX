@@ -168,7 +168,8 @@ def _ride(journey) -> dict:
 def _student_view(row, texts: list[str]) -> dict:
     texts = texts or [row.latest_text]
     categories, coach, legacy = _log_categories(row, len(texts))
-    base = {"id": row.id, "submitted_at": room._iso(row.submitted_at), "legacy": legacy}
+    base = {"id": row.id, "submitted": bool(row.submitted), "submitted_at": room._iso(row.submitted_at),
+            "legacy": legacy}
     if legacy:
         # Judged before v3: show the words only, never a distance it did not earn.
         return {**base, "growth": {"first": texts[0], "final": texts[-1], "change": "unknown", "message": None},
@@ -199,9 +200,11 @@ def _student_view(row, texts: list[str]) -> dict:
 @router.get("/session-questions/{row_id}/dashboard")
 def question_dashboard(row_id: str, response: Response, db: Session = Depends(session),
                        user: User = Depends(actor)):
-    """The student's own dashboard for one question, once it is submitted."""
-    row, _ = room._own_row(db, row_id, user)
-    if not row.submitted:
+    """The student's own dashboard for one question, once it is submitted. When the teacher ends the class
+    first, a question that could no longer be sent keeps its dashboard: it is the student's own journey, built
+    from the turns already coached, and nothing more is sent to the teacher ("submitted" says which it is)."""
+    row, s = room._own_row(db, row_id, user)
+    if not row.submitted and s.status != "CLOSED":
         raise HTTPException(409, {"code": "not_submitted"})
     response.headers["Cache-Control"] = "no-store"
     texts = _texts_by_question(db, [row.question_id]).get(row.question_id)
@@ -211,16 +214,21 @@ def question_dashboard(row_id: str, response: Response, db: Session = Depends(se
 @router.get("/sessions/{session_id}/dashboard/me")
 def my_class_dashboard(session_id: str, response: Response, db: Session = Depends(session),
                        user: User = Depends(actor)):
-    """The student's submitted questions of this class, each with its journey summary."""
+    """The student's submitted questions of this class, each with its journey summary. Once the class is
+    closed, questions that were not sent in time are listed too (submitted: false)."""
     s = room._participant_session(db, session_id, user)
     response.headers["Cache-Control"] = "no-store"
-    rows = (db.query(SessionQuestion).filter_by(session_id=s.id, student_id=user.id, submitted=True)
-            .order_by(SessionQuestion.submitted_at, SessionQuestion.id).all())
+    query = db.query(SessionQuestion).filter_by(session_id=s.id, student_id=user.id)
+    if s.status != "CLOSED":
+        query = query.filter_by(submitted=True)
+    rows = query.order_by(func.coalesce(SessionQuestion.submitted_at, SessionQuestion.created_at),
+                          SessionQuestion.id).all()
     texts = _texts_by_question(db, [r.question_id for r in rows])
     items = []
     for row in rows:
         view = _student_view(row, texts.get(row.question_id))
-        items.append({"id": view["id"], "submitted_at": view["submitted_at"], "legacy": view["legacy"],
+        items.append({"id": view["id"], "submitted": view["submitted"], "submitted_at": view["submitted_at"],
+                      "legacy": view["legacy"],
                       "first": view["growth"]["first"], "final": view["growth"]["final"],
                       "change": view["growth"]["change"], "arrival": view["arrival"],
                       "highlights": len(view["highlights"])})
@@ -267,7 +275,7 @@ def class_dashboard(session_id: str, response: Response, db: Session = Depends(s
     longest_runs = Counter()
     turns_total = judged = legacy_rows = 0
     asked, submitted_by = set(), set()
-    submitted = 0
+    submitted = unsent = 0
     for row in rows:
         asked.add(row.student_id)
         cats, _, legacy = _log_categories(row, 1 + counts.get(row.question_id, 0))
@@ -283,6 +291,8 @@ def class_dashboard(session_id: str, response: Response, db: Session = Depends(s
             if not turn["advanced"]:
                 reasons[turn["reason_code"]] += 1
         longest_runs[min(ride["longest_no_advance"], 3)] += 1
+        if not row.submitted:
+            unsent += 1   # asked and coached, never sent (a class that ends mid-way leaves some)
         if not row.submitted or row.hidden:
             continue
         submitted += 1
@@ -312,7 +322,7 @@ def class_dashboard(session_id: str, response: Response, db: Session = Depends(s
                   # Conversations by their longest run of turns that did not move (3 = three or more).
                   "longest_no_advance_run": {str(k) if k < 3 else "3+": longest_runs.get(k, 0) for k in range(4)}},
         # Submitted questions that are not hidden from the board.
-        "questions": {"submitted": submitted, "arrived": arrivals,
+        "questions": {"submitted": submitted, "unsent": unsent, "arrived": arrivals,
                       "first_level": levels(first_levels), "final_level": levels(final_levels),
                       "movement": {key: movement.get(key, 0) for key in ("deeper", "same", "shallower", "unknown")},
                       "distance_m": room._percentiles(distances)},

@@ -201,7 +201,7 @@
     }
     container.replaceChildren(el('div', { class: 'qd' },
       el('header', { class: 'qd-head' }, el('h1', { text: title }),
-        el('span', { text: [course, '최종 질문 제출 완료'].filter(Boolean).join(' · ') })),
+        el('span', { text: [course, data.submitted === false ? '수업이 끝나 보내지 못한 질문' : '최종 질문 제출 완료'].filter(Boolean).join(' · ') })),
       el('div', { class: 'qd-grid' },
         el('div', { class: 'qd-col' }, growth(data.growth), journey(data.journey)),
         el('div', { class: 'qd-col' }, ride(data.ride), highlights(data.highlights || []), guide(data.guide)))));
