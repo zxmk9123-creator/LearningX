@@ -967,6 +967,8 @@
     showScreen('dashboard');
     const read = ++dashboardRead;
     const view = $('dashboard-view');
+    $('dashboard-capture').disabled = true;   // nothing to save until the analysis is drawn
+    captureNote('');
     view.replaceChildren(el('div', { class: 'progress indeterminate' }, el('span')));
     try {
       const data = await api(`/v1/sessions/${st.session.id}/dashboard/me/overview`);
@@ -977,11 +979,38 @@
       $('dashboard-back').hidden = closed;
       $('dashboard-rejoin').hidden = !closed;
       window.QU.dashboard.renderOverview(view, data, { course: st.session.course_title || '' });
+      $('dashboard-capture').disabled = false;
     } catch (err) {
       if (read !== dashboardRead) return;
       view.replaceChildren(el('p', { class: 'error', text: err.message }));
     }
   }
+  /* 화면 저장: the whole analysis page as one PNG, made and kept on this device only (nothing is sent anywhere). */
+  let captureTimer = 0;
+  function captureNote(text, isError) {
+    const note = $('dashboard-capture-note');
+    note.textContent = text || '';
+    note.classList.toggle('is-error', !!isError);
+    clearTimeout(captureTimer);
+    if (text) captureTimer = setTimeout(() => { note.textContent = ''; note.classList.remove('is-error'); }, 6000);
+  }
+  let capturing = false;
+  $('dashboard-capture').addEventListener('click', async () => {
+    if (capturing || !window.QU.capture) return;
+    capturing = true;
+    const btn = $('dashboard-capture');
+    btn.disabled = true; btn.setAttribute('aria-busy', 'true');
+    captureNote('이미지로 만드는 중이에요…');
+    try {
+      const done = await window.QU.capture.save($('dashboard-view'));
+      captureNote(done.how === 'cancel' ? '' : done.how === 'share' ? '공유 창에서 이미지를 저장하거나 보낼 수 있어요.' : '이미지를 내려받았어요. 이 기기에만 저장돼요.');
+    } catch (err) {
+      captureNote('이 브라우저에서는 이미지를 만들지 못했어요. 화면 캡처 기능을 이용해 주세요.', true);
+    } finally {
+      capturing = false; btn.removeAttribute('aria-busy');
+      btn.disabled = false;
+    }
+  });
   $('dashboard-back').addEventListener('click', () => {
     showScreen('coach'); showTabs(); updateComposer();
   });

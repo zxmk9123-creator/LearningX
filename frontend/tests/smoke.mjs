@@ -42,7 +42,7 @@ for(const html of [entry,teacher,student]){
 const studentSrc=fs.readFileSync(path.join(root,'assets','qu-student.js'),'utf8');
 assert.match(studentSrc,/const SAVED = 'qu\.class\.v1'/,'one storage key for the class token');
 assert.match(studentSrc,/saved\.write\(joinTicket \? null :/,'a school-account (Google) join never stores its token');
-for(const file of ['qu-api.js','qu-entry.js','qu-teacher.js','qu-student.js','qu-live.js','qu-live-protocol.js','qu-objective.js','qu-google.js','qu-dashboard.js','qu-ride.js','qu-ride-copy.js','qu-ride-terrain.js','qu-ride-scene.js']){
+for(const file of ['qu-api.js','qu-entry.js','qu-teacher.js','qu-student.js','qu-live.js','qu-live-protocol.js','qu-objective.js','qu-google.js','qu-dashboard.js','qu-ride.js','qu-ride-copy.js','qu-ride-terrain.js','qu-ride-scene.js','qu-capture.js']){
  const src=fs.readFileSync(path.join(root,'assets',file),'utf8');
  // Only the student page may keep one thing: the anonymous class token, in this tab's session storage.
  const stripped=file==='qu-student.js'?src.replaceAll('sessionStorage.getItem(SAVED','').replaceAll('sessionStorage.setItem(SAVED','').replaceAll('sessionStorage.removeItem(SAVED',''):src;
@@ -66,6 +66,46 @@ assert.doesNotMatch(quStudent,/showMine|paintMine|withJourney|'mine'\)/,'no midd
 assert.match(quStudent,/if \(st\.session\.status === 'CLOSED'\) showDashboard\(\); else startCoach/,'a returning student of a closed class lands on the dashboard');
 assert.match(quStudent,/!\$\('screen-dashboard'\)\.hidden\) showDashboard\(\)/,'the class ending refreshes the dashboard so unsent questions appear');
 console.log('OK: 내 질문 goes straight to the whole-class dashboard; no middle list screen');
+// 화면 저장: a real, working button on the dashboard that saves the whole analysis as a PNG on this device only
+{
+ const btn = student.match(/<button[^>]*id="dashboard-capture"[^>]*>/);
+ assert.ok(btn, 'the dashboard has a capture button');
+ assert.match(btn[0], /type="button"/); assert.match(btn[0], /aria-label="[^"]*이미지[^"]*"/); assert.match(btn[0], /\sdisabled(\s|>)/, 'disabled until the analysis is drawn');
+ assert.ok(student.indexOf('id="dashboard-capture"') > student.indexOf('id="screen-dashboard"') && student.indexOf('id="dashboard-capture"') < student.indexOf('id="dashboard-view"'), 'the button sits above the analysis, outside what is captured');
+ assert.match(student, /<svg[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg>\s*<span>화면 저장<\/span>/, 'icon plus a short label');
+ assert.match(student, /id="dashboard-capture-note"[^>]*role="status"/, 'the result is announced');
+ const order = [...student.matchAll(/<script src="assets\/([^"]+)"/g)].map((m) => m[1]);
+ assert.ok(order.indexOf('qu-capture.js') > order.indexOf('qu-dashboard.js') && order.indexOf('qu-capture.js') < order.indexOf('qu-student.js'), 'the capture module loads before the screen code');
+ assert.match(quStudent, /\$\('dashboard-capture'\)\.disabled = true;[\s\S]{0,80}captureNote\(''\)/, 'a new load disables the button and clears the note');
+ assert.match(quStudent, /renderOverview\(view, data[^)]*\);\s*\$\('dashboard-capture'\)\.disabled = false;/, 'the button turns on once the analysis is drawn');
+ assert.match(quStudent, /QU\.capture\.save\(\$\('dashboard-view'\)\)/, 'it saves the whole analysis view');
+ assert.match(quStudent, /if \(capturing \|\| !window\.QU\.capture\) return;/, 'a second click while working is ignored');
+ const capSrc = fs.readFileSync(path.join(root, 'assets/qu-capture.js'), 'utf8');
+ assert.doesNotMatch(capSrc, /fetch\(|XMLHttpRequest|sendBeacon|WebSocket/, 'nothing is sent anywhere');
+ assert.doesNotMatch(capSrc.replace(/http:\/\/www\.w3\.org\/(1999\/xhtml|2000\/svg)/g, ''), /https?:\/\//, 'only XML namespaces, no hosts');
+ assert.doesNotMatch(capSrc, /\.style\.[a-zA-Z]+\s*=|cssText|setAttribute\(\s*['"]style|innerHTML|insertAdjacentHTML|localStorage|sessionStorage|indexedDB|document\.cookie/, 'no inline style, no HTML strings, no storage');
+ const win = {};
+ vm.runInContext(capSrc, vm.createContext({window: win, document: {}, console}));
+ const C = win.QU.capture;
+ assert.equal(C.fileName(new Date(2026, 11, 22, 19, 7)), 'question-up-2026-12-22-1907.png');
+ assert.equal(C.fileName(new Date(2027, 0, 3, 4, 5)), 'question-up-2027-01-03-0405.png', 'zero padded');
+ assert.equal(C.scaleFor(430, 900, 3), 2, 'at most 2x');
+ assert.equal(C.scaleFor(430, 900, 1), 1);
+ assert.equal(C.scaleFor(430, 900, 0), 1, 'a missing ratio counts as 1');
+ const huge = C.scaleFor(500, 60000, 2);
+ assert.ok(huge < 1 && 500 * huge * 60000 * huge <= 16e6 * 1.001 && 60000 * huge <= 16000, `a very long page is scaled down (${huge.toFixed(2)})`);
+ assert.equal(C.declaration('color', 'rgb(1, 2, 3)'), 'color:rgb(1, 2, 3);');
+ for (const p of ['transition-duration', 'animation-name', 'cursor', 'pointer-events', 'will-change']) assert.equal(C.declaration(p, 'x'), '', `${p} is left out`);
+ assert.equal(C.declaration('background-image', 'url("https://example.test/a.png")'), '', 'no outside address in the picture');
+ assert.equal(C.declaration('background-image', 'url("assets/a.svg")'), '', 'no relative file either (it would not load)');
+ assert.ok(C.declaration('background-image', 'url("data:image/svg+xml;base64,AAAA")').startsWith('background-image:'), 'inline data pictures stay');
+ assert.equal(C.declaration('color', ''), '');
+ const sh = C.sheet();
+ assert.equal(sh.classFor('a:1;'), sh.classFor('a:1;'), 'the same style shares one class');
+ assert.notEqual(sh.classFor('a:1;'), sh.classFor('b:2;'));
+ assert.equal(sh.size, 2); assert.match(sh.css(), /^\.qc0\{a:1;\}\n\.qc1\{b:2;\}$/);
+ console.log('OK: 화면 저장 — working PNG button on the dashboard, on-device only, CSP-safe, scale and style rules');
+}
 console.log(`OK: ${pages.length} linked HTML pages, Question-up contract hooks, token hygiene, CSP hygiene, Vercel headers`);
 
 // Exercise the actual request client without network: a shared link must never
