@@ -273,6 +273,11 @@
     rideSafe(() => ride.destroy());
     ride = null;
   }
+  // The terrain path (a new landscape every 1 km) is cosmetic. Nothing is stored for it: the seed mixes in a short
+  // digest of the class token this tab already keeps, so a refresh in the same tab shows the same road.
+  function rideSeed() {
+    try { return window.QU.rideTerrain ? window.QU.rideTerrain.seedFrom(st.session && st.session.id, token) : undefined; } catch (err) { return undefined; }
+  }
   // Without a working engine the stage stays hidden; the chat and the reply bubbles still work.
   function mountRide() {
     unmountRide();
@@ -280,7 +285,7 @@
     if (!box || !window.QU.ride || !window.QU.rideCopy) return;
     try {
       box.hidden = false;
-      ride = window.QU.ride.mount(box, {});
+      ride = window.QU.ride.mount(box, { seed: rideSeed() });
     } catch (err) {
       console.warn('[ride] not mounted', err && err.message);
       box.hidden = true;

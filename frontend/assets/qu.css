@@ -550,6 +550,17 @@ body.tab-ask:has(#screen-coach:not([hidden]):not(.is-chat-locked)){padding-botto
 .ride-unit{font-size:.8rem}
 .ride-gain{padding:.2rem .65rem;border-radius:var(--radius-pill);background:var(--sage-600);color:var(--surface);font-size:.85rem;font-weight:700;font-variant-numeric:tabular-nums;opacity:0;transform:translateY(8px);transition:opacity .2s cubic-bezier(.2,.7,.2,1),transform .2s cubic-bezier(.2,.7,.2,1)}
 .ride-gain.is-on{opacity:1;transform:none}
+.ride-terrain{margin-left:auto;display:inline-flex;align-items:center;gap:.4rem;padding:.2rem .7rem;border-radius:var(--radius-pill);background:rgba(255,255,255,.86);color:var(--forest);font-size:.8rem;font-weight:700}
+.ride-terrain::before{content:"";width:.6rem;height:.6rem;border-radius:50%;background:var(--sage-500)}
+.ride-terrain[data-terrain="desert"]::before{background:#E8B25E}
+.ride-terrain[data-terrain="city"]::before{background:#8FA0B8}
+.ride-terrain[data-terrain="sea"]::before{background:#3FA5D0}
+.ride-terrain[data-terrain="arctic"]::before{background:#BFE0F5;box-shadow:0 0 0 1px #7DB4DA}
+.ride-terrain[data-terrain="forest"]::before{background:#3F9B5E}
+.ride-stamp{position:absolute;left:50%;top:42%;margin:0;max-width:calc(100% - 24px);padding:.5rem 1.1rem;border-radius:var(--radius-pill);background:rgba(22,60,44,.82);color:var(--surface);font-size:.95rem;font-weight:700;text-align:center;word-break:keep-all;pointer-events:none;opacity:0;transform:translate(-50%,6px);transition:opacity .25s cubic-bezier(.2,.7,.2,1),transform .25s cubic-bezier(.2,.7,.2,1)}
+.ride-stamp.is-on{opacity:1;transform:translate(-50%,0)}
+@media (prefers-reduced-motion:reduce){.ride-stamp{transition:none}}
+@media (max-width:959px){.ride-stamp{top:44%;padding:.3rem .8rem;font-size:.8rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
 .ride-notice{position:absolute;left:12px;right:12px;top:52px;margin:0;padding:.45rem .8rem;border-radius:var(--radius-xl);font-size:.875rem;line-height:1.45;background:var(--primary-soft);color:var(--primary-strong);word-break:keep-all}
 .ride-notice[data-kind="fail"]{background:var(--warn-soft);color:var(--warn-strong)}
 .ride-chip{display:inline-flex;align-items:baseline;padding:.2rem .7rem;border-radius:var(--radius-pill);background:var(--primary-soft);color:var(--primary-strong);font-size:.875rem;font-weight:700;font-variant-numeric:tabular-nums}

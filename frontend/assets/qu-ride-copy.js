@@ -24,12 +24,18 @@
     slow: '조금 오래 걸리고 있어요. 답이 오면 바로 보여 드릴게요.',
     // 도착
     arrived: '도착했어요. 오늘 수업의 질문 여정을 마쳤어요.',
+    // 지형: 1km 지점마다 길의 풍경이 바뀐다
+    terrain: Object.freeze({ meadow: '초원', desert: '사막', city: '도심', sea: '바다', arctic: '북극', forest: '숲' }),
+    terrainEnter: (km, name) => `${km} km 돌파! ${name} 구간이에요`,
+    terrainTrail: (names) => `지나온 길 · ${names.join(' → ')}`,
     // 스크린 리더(#ride-live). 숫자에는 천 단위 쉼표를 쓰지 않는다.
     live: Object.freeze({
       advance: (gain, total) => `질문이 이동 거리를 ${gain}미터 늘렸어요. 총 ${total}미터예요.`,
       stall: (total) => `이번에는 이동 거리가 늘지 않았어요. 총 ${total}미터예요.`,
       fail: '응답을 받지 못했어요. 다시 시도해 주세요.',
       arrive: (total) => `도착했어요. 총 ${total}미터예요.`,
+      terrain: (km, name) => `${km}킬로미터를 지났어요. ${name} 구간이에요.`,
+      trail: (names) => `지나온 길은 ${names.join(', ')} 순서예요.`,
     }),
   });
 })();

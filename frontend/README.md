@@ -13,7 +13,7 @@
 |---|---|
 | `index.html` | 진입: 학생 코드 입장 / 교수자 시작 (기존 소개는 `intro.html`) |
 | `teacher.html` + `assets/qu-teacher.js` | 로그인 없이 체험 시작 → 내 수업 → 교안 올리기 → 검토·승인(AI 코칭 동의) → 수업 중 질문 보드(5초 폴링, 수준 필터, 숨기기) → 화면에 띄우기 → 종료·CSV |
-| `student.html` + `assets/qu-student.js`, `assets/qu-ride.js` | 코드 입장(익명) → 대화형 질문 코치 + 이동 거리 주행 장면 → 교수자에게 보내기 → 내 질문 |
+| `student.html` + `assets/qu-student.js`, `assets/qu-ride.js`, `assets/qu-ride-terrain.js` | 코드 입장(익명) → 대화형 질문 코치 + 이동 거리 주행 장면(1km 지점마다 사막·도심·바다·북극·숲으로 풍경이 바뀜) → 교수자에게 보내기 → 내 질문 |
 | `assets/qu.css`, `assets/qu-api.js` | 디자인 사양 토큰(세이지 팔레트, Freesentation) · 공용 API 클라이언트 |
 
 새 백엔드 엔드포인트는 `backend/learningx/classroom.py`(`/v1/courses/{id}/sessions`, `/v1/join`, `/v1/sessions/{id}/board` 등)에 있습니다.
