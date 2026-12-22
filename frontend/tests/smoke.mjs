@@ -33,7 +33,8 @@ assert.match(entry,/teacher\.html/);
 const teacher=fs.readFileSync(path.join(root,'teacher.html'),'utf8');
 for(const id of ['guest-start','course-list','upload-form','candidate-list','ai-consent','approve-start','board','level-filter','projector','export-csv'])assert.match(teacher,new RegExp(`id="${id}"`));
 const student=fs.readFileSync(path.join(root,'student.html'),'utf8');
-for(const id of ['join-form','thread','composer','send-now','screen-sent','mine-list','screen-dashboard','dashboard-view','sent-dashboard'])assert.match(student,new RegExp(`id="${id}"`));
+for(const id of ['join-form','thread','composer','send-now','screen-sent','screen-dashboard','dashboard-view','dashboard-closed','dashboard-back','dashboard-rejoin','sent-dashboard','to-mine'])assert.match(student,new RegExp(`id="${id}"`));
+for(const gone of ['screen-mine','mine-list','mine-back','mine-rejoin','sent-mine','dashboard-mine'])assert.doesNotMatch(student,new RegExp(`id="${gone}"`),`the 내 질문 middle screen is gone: ${gone}`);
 for(const html of [entry,teacher,student]){
  assert.doesNotMatch(html,/\sstyle=/,'CSP forbids inline style attributes');
  assert.doesNotMatch(html,/<script>(?!<\/script>)|<script(?![^>]*\bsrc=)[^>]*>/,'CSP forbids inline scripts');
@@ -60,9 +61,11 @@ const quTeacher=fs.readFileSync(path.join(root,'assets/qu-teacher.js'),'utf8');
 for(const ep of ['/v1/faculty/guest','/uploads/initiate','/candidates','/approve','/policy','/sessions','/board','/project','/export'])assert.ok(quTeacher.includes(ep),`teacher flow calls ${ep}`);
 const quStudent=fs.readFileSync(path.join(root,'assets/qu-student.js'),'utf8');
 for(const ep of ['/v1/join','/questions','/revisions','/submit','/mine'])assert.ok(quStudent.includes(ep),`student flow calls ${ep}`);
-assert.match(quStudent,/closed && withJourney\.has\(q\.id\)/,'a closed class still lists unsent questions that have a journey');
-assert.match(quStudent,/\(q\.submitted \|\| closed\) && withJourney/,'the journey button opens for unsent questions once the class has ended');
-console.log('OK: after the class ends, unsent questions keep their journey dashboard');
+assert.ok(quStudent.includes('/dashboard/me/overview'),'내 질문 opens the whole-class dashboard directly');
+assert.doesNotMatch(quStudent,/showMine|paintMine|withJourney|'mine'\)/,'no middle list screen is left in the student flow');
+assert.match(quStudent,/if \(st\.session\.status === 'CLOSED'\) showDashboard\(\); else startCoach/,'a returning student of a closed class lands on the dashboard');
+assert.match(quStudent,/!\$\('screen-dashboard'\)\.hidden\) showDashboard\(\)/,'the class ending refreshes the dashboard so unsent questions appear');
+console.log('OK: 내 질문 goes straight to the whole-class dashboard; no middle list screen');
 console.log(`OK: ${pages.length} linked HTML pages, Question-up contract hooks, token hygiene, CSP hygiene, Vercel headers`);
 
 // Exercise the actual request client without network: a shared link must never
@@ -1185,6 +1188,72 @@ console.log('OK: API origin confinement protects invite codes and tokens');
 }
 
 {
+ // 내 질문 전체 분석: one page from one overview response, drawn with a tiny fake DOM (no inline style, no HTML strings).
+ class FakeNode {
+  constructor(tag) { this.tag = tag; this.attrs = {}; this.kids = []; this.className = ''; this.own = ''; }
+  set textContent(v) { this.own = String(v); }
+  get textContent() { return this.own + this.kids.map((k) => k.textContent).join(''); }
+  setAttribute(k, v) { this.attrs[k] = v; }
+  addEventListener() {}
+  append(...n) { this.kids.push(...n); }
+  replaceChildren(...n) { this.kids = n; }
+ }
+ const fakeDoc = { createElement: (t) => new FakeNode(t), createElementNS: (_n, t) => new FakeNode(t), createTextNode: (t) => { const n = new FakeNode('#text'); n.own = t; return n; } };
+ const win = {};
+ const dctx = vm.createContext({ window: win, document: fakeDoc, Node: FakeNode, console });
+ // qu-api.js needs a real window; the dashboard only needs `el`, so give it the same helper as qu-api.js defines.
+ vm.runInContext(`window.QU = { el: (tag, attrs = {}, ...children) => { const node = document.createElement(tag);
+   for (const [k, v] of Object.entries(attrs)) { if (v === undefined || v === null || v === false) continue;
+     if (k === 'class') node.className = v; else if (k === 'text') node.textContent = v;
+     else if (k.startsWith('on') && typeof v === 'function') node.addEventListener(k.slice(2), v); else node.setAttribute(k, v === true ? '' : String(v)); }
+   for (const c of children.flat()) { if (c === null || c === undefined || c === false) continue; node.append(c instanceof Node ? c : document.createTextNode(String(c))); }
+   return node; } };`, dctx);
+ vm.runInContext(fs.readFileSync(path.join(root, 'assets/qu-dashboard.js'), 'utf8'), dctx);
+ const walk = (n, f) => { f(n); n.kids.forEach((k) => walk(k, f)); };
+ const all = (n) => { const out = []; walk(n, (x) => out.push(x)); return out; };
+ const basis = (label, level) => ({ label, level, did: '했어요', why: '이유예요' });
+ const turn = (n, text, advanced, label, level) => ({ turn: n, text, coach: '코치 말', advanced, gain_m: advanced ? 100 : 0, basis: basis(label, level) });
+ const data = {
+  session: { status: 'OPEN', course_title: '생물' },
+  groups: [
+   { id: 'a1', slide_page: 3, submitted: true, submitted_at: null, legacy: false, change: 'deeper', moved: 1,
+     turns: [turn(1, '광합성이 뭐예요?', true, '정의', 'shallow'), turn(2, '그냥 알려 주세요', false, '요청', null)] },
+   { id: 'b2', slide_page: null, submitted: true, submitted_at: null, legacy: false, change: 'same', moved: 1,
+     turns: [turn(3, '호흡과 뭐가 다른가요?', true, '비교', 'mid')] },
+   { id: 'c3', slide_page: null, submitted: false, submitted_at: null, legacy: true, turns: [{ text: '예전 질문이에요', coach: null }] }],
+  summary: { questions: 2, turns: 3, moved: 2, arrived: false, counted: 2, goal: 10 },
+  growth: { first: '광합성이 뭐예요?', final: '호흡과 뭐가 다른가요?', change: 'deeper', message: '한 걸음 더 깊이 들어갔어요.' },
+  mix: { levels: { shallow: 1, mid: 1, deep: 0, none: 1 }, kinds: [{ label: '정의', level: 'shallow', count: 1 }, { label: '요청', level: null, count: 1 }] },
+  ride: { stops: [{ turn: 1, advanced: true, label: '정의', level: 'shallow', from: 0, to: 0.5 }, { turn: 2, advanced: false, label: '요청', level: null, from: 0.5, to: 0.5 },
+                  { turn: 3, advanced: true, label: '비교', level: 'mid', from: 0.5, to: 1 }] },
+  highlights: [], guide: null };
+ const box = new FakeNode('div');
+ win.QU.dashboard.renderOverview(box, data, { course: '생물' });
+ const text = box.textContent;
+ assert.ok(text.includes('내 질문 전체 분석') && text.includes('생물 · 수업 중'), 'title and class');
+ assert.ok(text.includes('한눈에 보기') && text.includes('2 / 10') && text.includes('8번 더 하면 도착해요'), 'summary with the way to the arrival');
+ assert.ok(text.includes('질문 1') && text.includes('질문 2') && text.includes('질문 3'), 'every question on the one page');
+ assert.ok(text.includes('3쪽 · 전송됨') && text.includes('수업이 끝나 보내지 못함') === false && text.includes('작성 중'), 'sent state per question while the class is open');
+ assert.ok(text.includes('더 깊어졌어요') && text.includes('깊이를 지켰어요'), 'change per question');
+ assert.ok(text.includes('예전 기준으로 판정되어 분석에는 넣지 않았어요'), 'legacy question is listed, not analysed');
+ assert.ok(text.includes('질문 종류 분포') && text.includes('얕은 질문') && text.includes('질문이 아닌 말') && text.includes('정의 1'), 'mix of kinds');
+ assert.ok(text.includes('오늘의 라이딩'), 'one ride for all questions');
+ const ids = all(box).map((n) => n.attrs.id).filter(Boolean);
+ assert.deepEqual(ids, ['my-indexed-a1', 'my-indexed-b2', 'my-indexed-c3'], 'the live index can still scroll to a question');
+ assert.ok(all(box).every((n) => !('style' in n.attrs)), 'CSP: no style attributes');
+ const bars = all(box).filter((n) => String(n.attrs.class || '').includes('qd-mixbar'));
+ assert.deepEqual(bars.map((n) => n.attrs.width), ['70', '70', '70'], 'bars are sized by SVG attributes (1 of 3 turns each; the empty deep row has no bar)');
+ // after the class ended, an unsent question says why; a student with nothing sent sees a plain message
+ const closed = new FakeNode('div');
+ win.QU.dashboard.renderOverview(closed, { ...data, session: { status: 'CLOSED' } }, {});
+ assert.ok(closed.textContent.includes('수업 종료') && closed.textContent.includes('수업 종료로 보내지 못함'), 'closed class');
+ const none = new FakeNode('div');
+ win.QU.dashboard.renderOverview(none, { session: { status: 'OPEN' }, groups: [], summary: { questions: 0, turns: 0, moved: 0, arrived: false, counted: 0, goal: 10 }, growth: null, mix: { levels: {}, kinds: [] }, ride: null, highlights: [], guide: null }, {});
+ assert.ok(none.textContent.includes('아직 보낸 질문이 없어요'));
+ console.log('OK: 내 질문 전체 분석 — one page for every question, summary, mix, ride, per-question change, legacy and closed states');
+}
+
+{
  // Ride connected to the student screen (3b-2): the block between the ride markers, run with a stub controller.
  const fixtures = JSON.parse(fs.readFileSync(path.join(root,'tests/fixtures/ride-responses.json'),'utf8'));
  const src = fs.readFileSync(path.join(root,'assets/qu-student.js'),'utf8');
@@ -1317,7 +1386,7 @@ console.log('OK: API origin confinement protects invite codes and tokens');
  assert.match(src, /showScreen\('coach'\);\s+mountRide\(\);/);
  assert.ok(!/ride-plant|rideLevel/.test(src));
  // T12: the entry, composer and sent-question screens keep their ids and handlers
- for (const frag of ["$('composer').addEventListener('submit'", 'async function submitCurrent()', 'function showSent(res)', 'async function showMine()', 'id="question-selection"'])
+ for (const frag of ["$('composer').addEventListener('submit'", 'async function submitCurrent()', 'function showSent(res)', 'async function showDashboard()', 'id="question-selection"'])
   assert.ok(src.includes(frag) || stuHtmlHas(frag), frag);
  function stuHtmlHas(frag) { return fs.readFileSync(path.join(root,'student.html'),'utf8').includes(frag); }
  // T13: still no inline style or script in the page, and no new external host in the screen code

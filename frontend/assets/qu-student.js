@@ -33,7 +33,6 @@
     current: null,      // {id, level, original}
     sentCount: 0,
     sending: false,
-    lastSentId: null,   // the question whose journey the dashboard shows
   };
   const api = client(() => token, () => {
     token = null;
@@ -68,7 +67,7 @@
   }
   function showScreen(name) {
     for (const s of document.querySelectorAll('[data-screen]')) s.hidden = s.id !== 'screen-' + name;
-    if (name === 'join' || name === 'mine') hideTabs();
+    if (name === 'join' || name === 'dashboard') hideTabs();
     window.scrollTo(0, 0);
   }
 
@@ -622,10 +621,9 @@
       }
       st.sentCount += data.submitted.length;
       const last = data.submitted[data.submitted.length - 1];
-      if (last) st.lastSentId = last.question_id;
       coachMsg(el('span', {text: `선택한 질문 ${data.submitted.length}개를 교수자에게 보냈어요. `},
-        last ? el('button', {class: 'btn sm', type: 'button', text: '오늘의 질문 여정 보기',
-          onclick: () => showDashboard(last.question_id)}) : null));
+        last ? el('button', {class: 'btn sm', type: 'button', text: '내 질문 전체 분석 보기',
+          onclick: () => showDashboard()}) : null));
     } catch (err) {
       if (token !== access) return;
       if (err.status === 409) {
@@ -782,7 +780,7 @@
         if (status && status !== st.session.status) applyStatus(status);
       },
       onQuestion: async (id) => {
-        await showMine();
+        await showDashboard();
         document.getElementById('my-indexed-' + id)?.scrollIntoView({block: 'center'});
       },
     });
@@ -950,92 +948,44 @@
 
   /* ---------- 제출 완료 ---------- */
   function showSent(res) {
-    st.lastSentId = res.id;
-    offerDashboard(res.id, $('sent-dashboard'));
     showScreen('sent');
     const card = $('sent-card');
     card.replaceChildren(...[
       el('b', { text: res.text }),
       res.original && res.original !== res.text ? el('span', { class: 'muted', text: `처음 질문: ${res.original}` }) : null].filter(Boolean));
-    $('sent-mine').textContent = `내가 보낸 질문 ${st.sentCount}개`;
+    $('sent-dashboard').textContent = `내 질문 ${st.sentCount}개 전체 분석 보기`;
     $('ask-another').disabled = !openForQuestions();
   }
   $('ask-another').addEventListener('click', () => { showScreen('coach'); resetThread(); });
-  $('sent-dashboard').addEventListener('click', () => { if (st.lastSentId) showDashboard(st.lastSentId); });
+  $('sent-dashboard').addEventListener('click', () => showDashboard());
 
-  /* ---------- 질문 여정 대시보드 (제출한 질문만) ---------- */
-  // Questions judged before the v3 judgment have no journey to show: their buttons stay hidden.
-  const journeys = new Map();   // question id -> dashboard response already fetched
-  async function offerDashboard(id, button) {
-    if (!button) return;
-    button.hidden = true;
-    try {
-      const data = await api(`/v1/session-questions/${id}/dashboard`);
-      journeys.set(id, data);
-      button.hidden = Boolean(data.legacy);
-    } catch { /* no button: the question is still reachable from 내 질문 */ }
-  }
-  async function showDashboard(id) {
+  /* ---------- 내 질문 전체 분석 (내 질문 목록 화면 없이 바로 대시보드) ---------- */
+  // Every question this student sent in this class (once the class has ended, also those that could no longer be
+  // sent) is walked as one ride by GET /v1/sessions/{id}/dashboard/me/overview and drawn on one page.
+  let dashboardRead = 0;
+  async function showDashboard() {
     showScreen('dashboard');
+    const read = ++dashboardRead;
     const view = $('dashboard-view');
     view.replaceChildren(el('div', { class: 'progress indeterminate' }, el('span')));
     try {
-      const data = journeys.get(id) || await api(`/v1/session-questions/${id}/dashboard`);
-      window.QU.dashboard.render(view, data, { course: st.session?.course_title || '' });
-    } catch (err) {
-      view.replaceChildren(el('p', { class: 'error', text: err.status === 409 ? '질문을 보낸 뒤에 볼 수 있어요.' : err.message }));
-    }
-  }
-  $('dashboard-mine').addEventListener('click', showMine);
-  $('dashboard-back').addEventListener('click', () => {
-    if (st.session?.status === 'CLOSED') { showMine(); return; }
-    showScreen('coach'); updateComposer();
-  });
-  $('sent-mine').addEventListener('click', showMine);
-  $('to-mine').addEventListener('click', showMine);
-
-  /* ---------- 내 질문 ---------- */
-  let withJourney = new Set();   // sent questions that have a v3 journey to show
-  async function showMine() {
-    showScreen('mine');
-    const list = $('mine-list');
-    list.replaceChildren(el('div', { class: 'progress indeterminate' }, el('span')));
-    try {
-      const [data, board] = await Promise.all([
-        api(`/v1/sessions/${st.session.id}/mine`),
-        api(`/v1/sessions/${st.session.id}/dashboard/me`).catch(() => ({ items: [] }))]);
+      const data = await api(`/v1/sessions/${st.session.id}/dashboard/me/overview`);
+      if (read !== dashboardRead) return;
       st.session = Object.assign(st.session, data.session);
-      withJourney = new Set(board.items.filter(i => !i.legacy).map(i => i.id));
-      paintMine(data.items);
+      const closed = st.session.status === 'CLOSED';
+      $('dashboard-closed').hidden = !closed;
+      $('dashboard-back').hidden = closed;
+      $('dashboard-rejoin').hidden = !closed;
+      window.QU.dashboard.renderOverview(view, data, { course: st.session.course_title || '' });
     } catch (err) {
-      list.replaceChildren(el('p', { class: 'error', text: err.message }));
+      if (read !== dashboardRead) return;
+      view.replaceChildren(el('p', { class: 'error', text: err.message }));
     }
   }
-
-  function paintMine(items) {
-    const closed = st.session.status === 'CLOSED';
-    $('mine-course').textContent = st.session.course_title || '';
-    $('mine-status').textContent = closed ? '수업 종료' : st.session.status === 'PAUSED' ? '잠시 멈춤' : '수업 중';
-    $('mine-status').className = closed ? 'chip' : 'chip ok';
-    $('mine-closed').hidden = !closed;
-    $('mine-back').hidden = closed;
-    $('mine-rejoin').hidden = !closed;
-    // After the class ends, a question with a journey stays listed even if it was never sent: its dashboard still opens.
-    const sent = items.filter(q => q.submitted || q.suitability?.status === 'eligible' || (closed && withJourney.has(q.id)));
-    if (!sent.length) {
-      $('mine-list').replaceChildren(el('div', { class: 'empty', text: '아직 작성한 질문이 없어요.' }));
-      return;
-    }
-    $('mine-list').replaceChildren(...sent.map((q) => el('div', { class: 'sent-card', id: 'my-indexed-' + q.id },
-      el('div', { class: 'row between' }, el('span', { class: 'muted', text: q.slide_page ? q.slide_page + '쪽' : '' }),
-        el('span', { class: 'muted', text: q.submitted_at ? new Date(q.submitted_at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }) : '' })),
-      el('span', {class: 'muted', text: [q.slide_page ? q.slide_page + '쪽' : '', q.submitted ? '전송됨' : closed ? '수업 종료로 보내지 못함' : '작성 중'].filter(Boolean).join(' · ')}),
-      q.original !== q.text ? el('span' , { class: 'muted', text: `처음 질문 · ${q.original}` }) : null,
-      el('b', { text: q.original !== q.text ? `다시 쓴 질문 · ${q.text}` : q.text }),
-      (q.submitted || closed) && withJourney.has(q.id)
-        ? el('button', { class: 'btn sm', type: 'button', text: '여정 보기', onclick: () => showDashboard(q.id) }) : null)));
-  }
-  $('mine-back').addEventListener('click', () => { showScreen('coach'); updateComposer(); });
+  $('dashboard-back').addEventListener('click', () => {
+    showScreen('coach'); showTabs(); updateComposer();
+  });
+  $('to-mine').addEventListener('click', () => showDashboard());
 
   /* ---------- 교안 넘겨보기 (교수자가 연 쪽만) ---------- */
   const browse = { pages: [], page: null, live: null, liveVersion: null, open: false, request: 0, unseen: false, frame: null };
@@ -1157,14 +1107,15 @@
     const banner = $('status-banner');
     banner.hidden = status === 'OPEN';
     banner.textContent = status === 'PAUSED' ? '교수자가 잠시 질문 받기를 멈췄어요. 다시 열리면 보낼 수 있어요.'
-      : status === 'CLOSED' ? '수업이 끝났어요. 보낸 질문은 “내 질문”에서 볼 수 있어요.' : '';
+      : status === 'CLOSED' ? '수업이 끝났어요. 보낸 질문은 “내 질문 분석”에서 볼 수 있어요.' : '';
     updateComposer();
     paintDrafts();
     scheduleDraftPoll();
     $('dashboard-back').hidden = status === 'CLOSED';   // nothing more to write once the class has ended
     if (status === 'CLOSED') {
       stopPoll();
-      if (!$('screen-coach').hidden || !$('screen-sent').hidden) showMine();
+      // The dashboard also refreshes: questions that could no longer be sent now belong in it.
+      if (!$('screen-coach').hidden || !$('screen-sent').hidden || !$('screen-dashboard').hidden) showDashboard();
     }
   }
 
@@ -1191,7 +1142,7 @@
       const data = await api(`/v1/sessions/${encodeURIComponent(kept.session)}/mine`);
       st.session = data.session;
       fresh.schedule();
-      if (st.session.status === 'CLOSED') showMine(); else startCoach(undefined);
+      if (st.session.status === 'CLOSED') showDashboard(); else startCoach(undefined);
       return true;
     } catch {
       token = null;

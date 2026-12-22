@@ -54,6 +54,18 @@ v3 문서 12장의 20개 범주와 거리 m 위에서 학생·교수자 대시�
 
 `GET /v1/sessions/{session_id}/dashboard/me` — 이 수업에서 제출한 질문마다 처음·마지막 질문, 변화, 도착, 잘된 점 개수.
 
+`GET /v1/sessions/{session_id}/dashboard/me/overview` — **내 질문 전체 분석**(학생 화면의 "내 질문"이 중간 목록 없이 바로 여는 대시보드).
+이 수업에서 이 학생이 보낸 모든 질문(수업이 끝나면 보내지 못한 질문도)을 질문한 순서대로 한 번에 걷는다. 코칭 화면의 라이딩과 같은
+계산(`classroom._with_journey`)이라 턴 번호가 질문을 넘어 이어지고, 전진한 질문 10개째가 도착이다.
+
+- `groups`: 질문마다 `id`, `slide_page`, `submitted`, `submitted_at`, `legacy`, `first`, `final`, `change`, `moved`, `turns`
+  (턴은 질문 하나의 여정과 같은 모양, `turn` 번호는 전체 기준). 옛 기준(legacy) 질문은 글만 싣고 걷지 않는다.
+- `summary`: `questions`(분석에 든 질문), `turns`, `moved`, `counted`/`goal`(도착까지), `arrived`. 거리 숫자는 내려 주지 않는다.
+- `growth`: 전체의 처음 질문 → 마지막 질문과 변화(걸을 턴이 없으면 `null`).
+- `mix`: 수준별 턴 수(`levels`: shallow·mid·deep·none)와 질문 종류별 횟수(`kinds`).
+- `ride`, `highlights`, `guide`: 질문 하나 대시보드와 같은 모양이지만 전체 턴 기준.
+- 세션 토큰으로 호출할 수 있고 본인 것만 나온다.
+
 ## 교수자
 
 `GET /v1/sessions/{session_id}/dashboard` — 집계만. 학생 글과 신원은 없다(질문 글은 기존 보드에서 본다).
@@ -89,7 +101,10 @@ v3 문서 12장의 20개 범주와 거리 m 위에서 학생·교수자 대시�
 - `frontend/assets/qu-dashboard.js`: `QU.dashboard.render(container, data, {course})` — 위 응답 하나로 한 페이지를 그린다.
   CSP 규칙(인라인 스타일·HTML 문자열 금지)을 지키고 SVG 속성과 클래스만 쓴다.
 - `frontend/assets/qu-dashboard.css`: 수준 색(`--qd-shallow/mid/deep`), 900px 이하에서 한 열.
-- `student.html`·`qu-student.js`: 제출 화면의 "오늘의 질문 여정 보기", 여러 개 보내기 뒤 코치 메시지의 같은 버튼,
-  "내 질문"의 보낸 질문마다 "여정 보기" → `screen-dashboard`.
-- 미리보기: `frontend/tools/dashboard-preview/index.html`(백엔드 없이 `sample.json`으로 그림). 로컬에서
-  `cd frontend && python3 -m http.server` 후 `/tools/dashboard-preview/` 열기.
+- `QU.dashboard.renderOverview(container, data, {course})` — 내 질문 전체 분석 한 페이지(한눈에 보기, 오늘의 성장, 질문별로 묶은
+  질문 여정, 라이딩, 질문 종류 분포, 잘된 점, 질문 수준 안내).
+- `student.html`·`qu-student.js`: "내 질문 분석"(코칭 화면), 제출 화면의 "내 질문 전체 분석 보기", 여러 개 보내기 뒤 코치 메시지의
+  같은 버튼, 수업이 끝난 뒤의 입장 모두 `screen-dashboard`를 바로 연다. 예전의 "내 질문" 목록 화면(`screen-mine`)은 없다.
+  수업이 끝나면 "닫으면 다시 볼 수 없어요" 안내와 "다른 수업에 입장하기"가 이 화면에 붙는다.
+- 미리보기: `frontend/tools/dashboard-preview/index.html`(백엔드 없이 `sample.json`으로 그림, `?view=overview`는 `overview.json`).
+  로컬에서 `cd frontend && python3 -m http.server` 후 `/tools/dashboard-preview/` 열기.

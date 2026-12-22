@@ -32,6 +32,7 @@ from sqlalchemy.orm import Session
 from . import classroom as room
 from . import question_categories as qc
 from .classroom import SessionParticipant, SessionQuestion
+from .live_slides import QuestionSlide
 from .security import actor, session
 from .storage import Member, Question, Revision, User
 
@@ -233,6 +234,87 @@ def my_class_dashboard(session_id: str, response: Response, db: Session = Depend
                       "change": view["growth"]["change"], "arrival": view["arrival"],
                       "highlights": len(view["highlights"])})
     return {"session": room._public_session(db, s), "items": items}
+
+
+def _overview_view(rows, texts: dict[str, list[str]], pages: dict) -> dict:
+    """One analysis over everything the student asked in this class, in the order they asked it.
+
+    It is the same ride the coaching screen draws (`classroom._with_journey`): every turn of every question
+    walked one after the other, so the 10th question that moved is the arrival, and turn numbers run on from one
+    question to the next. Questions judged before v3 are listed as words only and never walked.
+    """
+    groups, categories, all_texts, legacy_rows = [], [], [], 0
+    for row in rows:
+        utterances = texts.get(row.question_id) or [row.latest_text]
+        cats, coach, legacy = _log_categories(row, len(utterances))
+        group = {"id": row.id, "slide_page": pages.get(row.id), "submitted": bool(row.submitted),
+                 "submitted_at": room._iso(row.submitted_at), "legacy": legacy,
+                 "first": utterances[0], "final": utterances[-1], "turns": []}
+        if legacy:
+            legacy_rows += 1
+            group["turns"] = [{"text": t, "coach": coach[i]} for i, t in enumerate(utterances)]
+        else:
+            group["_from"] = len(categories)
+            categories += cats
+            all_texts += utterances
+            group["_coach"] = coach
+        groups.append(group)
+
+    ride = qc.walk(categories)
+    walked = ride["turns"]
+    journey = []
+    for group in groups:
+        if group["legacy"]:
+            continue
+        coach = group.pop("_coach")
+        start = group.pop("_from")
+        for i, text in enumerate(all_texts[start:start + len(coach)]):
+            turn = walked[start + i]
+            entry = {"turn": start + i + 1, "text": text, "coach": coach[i], "advanced": turn["advanced"],
+                     "gain_m": turn["gain_m"], "distance_m": turn["distance_m"],
+                     "notice": None if turn["advanced"] else qc.NO_ADVANCE_NOTICE,
+                     "reason_code": turn["reason_code"], "basis": qc.basis(turn["category"])}
+            group["turns"].append(entry)
+            journey.append(entry)
+        group["change"] = _movement(_first_question(walked[start:start + len(coach)]),
+                                    walked[start + len(coach) - 1] if coach else None)
+        group["moved"] = sum(1 for t in group["turns"] if t["advanced"])
+    levels = Counter(_level_key(t) for t in walked)
+    kinds = Counter((t["basis"]["label"], t["basis"]["level"]) for t in journey)
+    change = _movement(_first_question(walked), walked[-1] if walked else None)
+    return {
+        "groups": groups,
+        "legacy_rows": legacy_rows,
+        "summary": {"questions": len(groups) - legacy_rows, "turns": len(walked),
+                    "moved": sum(1 for t in walked if t["advanced"]),
+                    "arrived": ride["arrived"], "counted": ride["questions"], "goal": ride["goal"]},
+        "growth": ({"first": all_texts[0], "final": all_texts[-1], "change": change,
+                    "message": GROWTH_MESSAGE.get(change)} if walked else None),
+        "mix": {"levels": {k: levels.get(k, 0) for k in ("shallow", "mid", "deep", "none")},
+                "kinds": [{"label": label or "판정 보류", "level": level, "count": count}
+                          for (label, level), count in sorted(kinds.items(), key=lambda kv: (-kv[1], kv[0][0] or ""))]},
+        "ride": _ride(journey) if journey else None,
+        "highlights": _highlights(all_texts, ride) if walked else [],
+    }
+
+
+@router.get("/sessions/{session_id}/dashboard/me/overview")
+def my_class_overview(session_id: str, response: Response, db: Session = Depends(session),
+                      user: User = Depends(actor)):
+    """The student's whole analysis for this class on one page: every question they sent (once the class has
+    closed, also those that could not be sent) walked as one ride, with the mix of question kinds, the highlights
+    and the level guide. Nothing about other students."""
+    s = room._participant_session(db, session_id, user)
+    response.headers["Cache-Control"] = "no-store"
+    query = db.query(SessionQuestion).filter_by(session_id=s.id, student_id=user.id)
+    if s.status != "CLOSED":
+        query = query.filter_by(submitted=True)
+    rows = query.order_by(SessionQuestion.created_at, SessionQuestion.id).all()
+    texts = _texts_by_question(db, [r.question_id for r in rows])
+    pages = dict(db.query(QuestionSlide.question_id, QuestionSlide.page).join(
+        SessionQuestion, SessionQuestion.id == QuestionSlide.question_id
+    ).filter(SessionQuestion.session_id == s.id, SessionQuestion.student_id == user.id).all())
+    return {"session": room._public_session(db, s), **_overview_view(rows, texts, pages), "guide": qc.level_guide()}
 
 
 # ---------- level guide (students and faculty) ----------

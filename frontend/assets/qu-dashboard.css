@@ -87,7 +87,29 @@
 .qd-out-chip{font:inherit;font-size:12px;border:1px dashed #B6BCC8;border-radius:9px;padding:1px 7px;color:#4B5563;background:#fff;cursor:help}
 .qd-tipline{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;margin:-1px}
 
+/* 내 질문 전체 분석 */
+.qd-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.qd-stat{background:#F6F7F9;border-radius:12px;padding:10px 8px;text-align:center}
+.qd-stat b{display:block;font-size:22px;line-height:1.2;color:#1D2330}
+.qd-stat small{display:block;margin-top:2px;font-size:12px;color:#6B7280}
+.qd-groups{display:flex;flex-direction:column;gap:14px}
+.qd-group{border:1px solid #EEF0F2;border-radius:14px;padding:10px 14px}
+.qd-ghead{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding-bottom:6px;border-bottom:1px solid #F0F1F3}
+.qd-ghead b{font-size:14px;color:#1D2330}
+.qd-gmeta{font-size:12px;color:#8A919E}
+.qd-gchange{margin-left:auto;font-size:12px;font-weight:700;color:#4B5563;background:#F3F4F6;border-radius:9px;padding:1px 9px}
+.qd-gchange.deeper{color:var(--qd-deep);background:var(--qd-deep-fill)}
+.qd-mix{width:100%;height:auto;display:block}
+.qd-mixl{font-size:12.5px;font-weight:700}
+.qd-mixl.lv-shallow{fill:var(--qd-shallow)}.qd-mixl.lv-mid{fill:var(--qd-mid)}.qd-mixl.lv-deep{fill:var(--qd-deep)}.qd-mixl.lv-none{fill:var(--qd-none)}
+.qd-mixbg{fill:#F0F1F3}
+.qd-mixbar.lv-shallow{fill:var(--qd-shallow)}.qd-mixbar.lv-mid{fill:var(--qd-mid)}.qd-mixbar.lv-deep{fill:var(--qd-deep)}.qd-mixbar.lv-none{fill:var(--qd-none)}
+.qd-mixn{font-size:12px;fill:#4B5563}
+.qd-kinds{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.qd-kindchip{border:1.3px solid currentColor;border-radius:9px;padding:0 8px;font-size:12px;font-weight:700;background:#fff}
+
 @media (max-width:900px){
+  .qd-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
   .qd{padding:20px 16px}
   .qd-head{flex-direction:column;gap:2px}
   .qd-grid{grid-template-columns:1fr}

@@ -115,6 +115,7 @@ def _restrict_classroom_actor(request, claims, db, user):
         # The student's own dashboards (after submitting); the faculty dashboard is not on this list.
         ("GET", "/v1/session-questions/{row_id}/dashboard"),
         ("GET", "/v1/sessions/{session_id}/dashboard/me"),
+        ("GET", "/v1/sessions/{session_id}/dashboard/me/overview"),
         ("GET", "/v1/sessions/{session_id}/dashboard/guide"),
     }
     if (request.method,route) not in allowed:

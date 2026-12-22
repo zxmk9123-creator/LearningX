@@ -80,7 +80,7 @@
   <header class="stu-head">
     <div><div class="t" id="course-title"></div><div class="s">익명 참여 중</div></div>
     <div class="row">
-      <button class="linkbtn" type="button" id="to-mine" hidden>내 질문</button>
+      <button class="linkbtn" type="button" id="to-mine" hidden>내 질문 분석</button>
       <span class="ride-chip" id="ride-chip" hidden></span>
     </div>
   </header>
@@ -141,27 +141,17 @@
   <p class="sub">수업에서 다뤄질 수 있어요.</p>
   <div class="sent-card" id="sent-card"></div>
   <button class="btn lg block" type="button" id="ask-another">질문 하나 더 쓰기</button>
-  <button class="btn lg block" type="button" id="sent-dashboard" hidden>오늘의 질문 여정 보기</button>
-  <button class="btn block" type="button" id="sent-mine">내가 보낸 질문</button>
+  <button class="btn lg block" type="button" id="sent-dashboard">내 질문 전체 분석 보기</button>
 </section>
 
-<!-- 질문 여정 대시보드 (최종 질문 제출 뒤) -->
+<!-- 내 질문 전체 분석 대시보드 (내 질문 목록 화면 없이 바로 열립니다) -->
 <section id="screen-dashboard" class="qd-screen" data-screen hidden>
+  <p class="notice qd-closed" id="dashboard-closed" hidden>수업이 끝나 더 이상 질문을 보낼 수 없어요. 이 화면을 닫으면 다시 볼 수 없으니 필요하면 지금 옮겨 적어 두세요.</p>
   <div id="dashboard-view"></div>
   <div class="qd-actions">
-    <button class="btn" type="button" id="dashboard-mine">내가 보낸 질문</button>
-    <button class="btn" type="button" id="dashboard-back">질문 쓰러 가기</button>
+    <button class="btn lg" type="button" id="dashboard-back">질문 쓰러 가기</button>
+    <a class="btn" href="student.html" id="dashboard-rejoin" hidden>다른 수업에 입장하기</a>
   </div>
-</section>
-
-<!-- 내 질문 -->
-<section id="screen-mine" class="stu-center" data-screen hidden>
-  <div class="row between"><h1>내 질문</h1><span class="chip" id="mine-status"></span></div>
-  <p class="sub" id="mine-course"></p>
-  <p class="notice" id="mine-closed" hidden>수업이 끝나 더 이상 질문을 보낼 수 없어요. 이 화면을 닫으면 다시 볼 수 없으니 필요하면 지금 옮겨 적어 두세요.</p>
-  <div class="stack" id="mine-list"></div>
-  <button class="btn lg block" type="button" id="mine-back">질문 쓰러 가기</button>
-  <a class="btn block" href="student.html" id="mine-rejoin" hidden>다른 수업에 입장하기</a>
 </section>
 
 <script src="assets/qu-api.js"></script>
