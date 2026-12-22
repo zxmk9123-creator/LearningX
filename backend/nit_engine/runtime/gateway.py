@@ -2,6 +2,8 @@
 
 Never put secrets in logs or return provider text without schema/policy checks.
 """
+import contextlib
+import contextvars
 import json
 import os
 import socket
@@ -38,15 +40,33 @@ def _seconds(name, default):
         return default
 
 
-# A patient caller (a student waiting for a coaching answer) keeps calling until an answer comes: a timeout
-# or a transient failure waits a little (1 s, doubling to 8 s) and calls again, and the router in front sends
-# the call to another provider. Only a failure that can never succeed by waiting ends it: the request itself is
-# wrong or the key is not accepted. NIT_LLM_COACH_CEILING bounds the whole wait in seconds (default 300; 0 = none)
-# so that a router that is down for good cannot hold a server thread forever.
+# A patient caller (a student waiting for a coaching answer) keeps calling until an answer comes or the time is
+# spent: a timeout or a transient failure waits a little (1 s, doubling to 8 s) and calls again with the NEXT model
+# (see NIT_LLM_FALLBACK_MODELS; with none configured the router in front sends the call to another provider). Each
+# call gets at most ATTEMPT_TIMEOUT_S so a slow model cannot use up the whole wait. Only a failure that can never
+# succeed by waiting ends it: the request itself is wrong or the key is not accepted. NIT_LLM_COACH_CEILING bounds
+# one generate() in seconds (default 60; 0 = none) and turn_deadline() bounds a whole coaching turn (the judgment and
+# the reply together), so that a router that is down for good cannot hold a server thread or a page for long.
 PERMANENT_STATUS = frozenset((400, 401, 403, 404, 405, 413, 422))
 BACKOFF_FIRST_S = 1
 BACKOFF_CAP_S = 8
-COACH_CEILING_S = 300
+COACH_CEILING_S = 60
+ATTEMPT_TIMEOUT_S = 20
+
+_DEADLINE = contextvars.ContextVar('nit_turn_deadline', default=None)
+
+
+@contextlib.contextmanager
+def turn_deadline(seconds):
+    """Every patient generate() inside this block stops by the same wall-clock moment, `seconds` from now (an earlier
+    deadline already in force wins). A judgment and the reply that follows it therefore share one wait."""
+    moment = time.monotonic() + seconds
+    current = _DEADLINE.get()
+    token = _DEADLINE.set(moment if current is None else min(current, moment))
+    try:
+        yield
+    finally:
+        _DEADLINE.reset(token)
 
 
 def permanent(exc):
@@ -69,7 +89,8 @@ class OpenAICompatibleGateway:
     URL/model/key are explicit server configuration, not defaults inferred from a brand.
     """
     def __init__(self, base_url=None, api_key=None, model=None, timeout=None, opener=None,
-                 max_tokens=650, json_mode=True, seed=None, budget=None, patient=False, temperature=0):
+                 max_tokens=650, json_mode=True, seed=None, budget=None, patient=False, temperature=0,
+                 fallback_models=None):
         self.base_url = base_url or os.environ.get('NIT_LLM_BASE_URL')
         self.api_key = api_key or os.environ.get('NIT_LLM_API_KEY')
         self.model = model or os.environ.get('NIT_LLM_MODEL')
@@ -79,6 +100,14 @@ class OpenAICompatibleGateway:
         self.budget = _seconds('NIT_LLM_BUDGET', TURN_BUDGET_S) if budget is None else budget
         self.patient = bool(patient)
         self.ceiling = _seconds('NIT_LLM_COACH_CEILING', COACH_CEILING_S)
+        # A patient call never waits longer than this on one model before it switches (0 = the plain timeout).
+        self.attempt_timeout = _seconds('NIT_LLM_ATTEMPT_TIMEOUT', ATTEMPT_TIMEOUT_S)
+        # Models to switch to, in order, when a call fails or runs out of time: "a,b" in NIT_LLM_FALLBACK_MODELS.
+        # The calls go round the list (primary, a, b, primary, ...). Empty keeps the one configured model.
+        extra = os.environ.get('NIT_LLM_FALLBACK_MODELS', '') if fallback_models is None else fallback_models
+        if isinstance(extra, str):
+            extra = extra.split(',')
+        self.models = [self.model] + [m.strip() for m in extra if m and m.strip() and m.strip() != self.model]
         self.opener = opener or urllib.request.urlopen
         self.max_tokens = int(max_tokens)
         # 0 (the default) keeps every existing call identical: greedy decoding and a fixed seed. A free
@@ -114,26 +143,42 @@ class OpenAICompatibleGateway:
         return ModelResult(result.text, result.provider, result.model,
                            int((time.monotonic() - started) * 1000), retried, 2 if retried else 1)
 
+    def _time_left(self, started):
+        """Seconds this generate() may still use: its own ceiling and the turn's deadline, whichever is sooner."""
+        now = time.monotonic()
+        limits = []
+        if self.ceiling:
+            limits.append(self.ceiling - (now - started))
+        deadline = _DEADLINE.get()
+        if deadline is not None:
+            limits.append(deadline - now)
+        return min(limits) if limits else None
+
     def _generate_until_answered(self, system, user, started):
         attempts, wait = 0, BACKOFF_FIRST_S
         while True:
             attempts += 1
-            left = None if self.ceiling == 0 else self.ceiling - (time.monotonic() - started)
+            left = self._time_left(started)
+            if left is not None and left <= 0:
+                raise GatewayTimeout('Turn deadline exceeded')   # the time was spent before this call began
+            per_call = self.timeout if left is None else max(1, min(self.timeout, left))
+            if self.attempt_timeout:
+                per_call = min(per_call, self.attempt_timeout)
+            model = self.models[(attempts - 1) % len(self.models)]
             try:
-                result = self._generate_once(system, user,
-                                             self.timeout if left is None else max(1, min(self.timeout, left)))
+                result = self._generate_once(system, user, per_call, model)
                 return ModelResult(result.text, result.provider, result.model,
                                    int((time.monotonic() - started) * 1000), attempts > 1, attempts)
             except GatewayFailure as exc:
-                left = None if self.ceiling == 0 else self.ceiling - (time.monotonic() - started)
+                left = self._time_left(started)
                 if permanent(exc) or (left is not None and left <= wait + RETRY_FLOOR_S):
                     raise
             time.sleep(wait)
             wait = min(wait * 2, BACKOFF_CAP_S)
 
-    def _generate_once(self, system, user, timeout):
+    def _generate_once(self, system, user, timeout, model=None):
         # Judgments must be reproducible: greedy decoding and a fixed seed where supported.
-        payload = {'model': self.model, 'messages': [
+        payload = {'model': model or self.model, 'messages': [
             {'role':'system','content':system}, {'role':'user','content':user}],
             'temperature': 0 if self.temperature == 0 else self.temperature, 'max_tokens': self.max_tokens}
         if self.seed is not None and self.temperature == 0:

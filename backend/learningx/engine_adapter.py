@@ -75,6 +75,12 @@ def judge_question(question,history=(),quote=None,*,gateway=None):
               "reason":verdict.reason,"meters":verdict.meters}
     return decision,{"ms":verdict.elapsed_ms,"calls":verdict.attempts}
 
+def turn_deadline(seconds):
+    """A block inside which every coaching model call (the judgment and the reply) shares one wait of `seconds`."""
+    _modules()
+    from runtime.gateway import turn_deadline as _turn_deadline
+    return _turn_deadline(seconds)
+
 def model_gateway():
     """The configured model gateway, or None when no model is configured.
 
@@ -220,8 +226,9 @@ def coach_question(out:Path, student:str, question:str, policy:str, teacher_appr
         except GatewayFailure as exc:
             raise HTTPException(503,"Model provider is not configured") from exc
         if gateway.ceiling:
-            # The judgment and the reply share one waiting ceiling for the turn (spec 5.1, assumed).
-            gateway.ceiling=max(30,gateway.ceiling-int(spent_ms or 0)//1000)
+            # The judgment and the reply share one waiting ceiling for the turn (spec 5.1, assumed); turn_deadline()
+            # in the caller is the hard stop, this keeps a lone caller's reply inside what the judgment left.
+            gateway.ceiling=max(8,gateway.ceiling-int(spent_ms or 0)//1000)
         evidence=[{"page":int(item["page"]),"text":str(item["text"])} for item in items]
         made=reply_module.reply(gateway,question,judgment=judgment,turns=history.get("turns") or [],evidence=evidence,
                                 quote=anchor if anchor and anchor.get("quote") else None,

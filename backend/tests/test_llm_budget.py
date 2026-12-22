@@ -179,10 +179,69 @@ class PatientTests(unittest.TestCase):
             g = gateway(opener, patient=True)
         self.assertEqual(g.generate("s", "u").attempts, 41)
 
-    def test_the_default_ceiling_is_five_minutes(self):
+    def test_the_default_ceiling_is_one_minute_and_one_call_gets_twenty_seconds(self):
         with patch.dict(os.environ, {}, clear=False):
-            os.environ.pop("NIT_LLM_COACH_CEILING", None)
-            self.assertEqual(gateway(Mock(), patient=True).ceiling, 300)
+            for name in ("NIT_LLM_COACH_CEILING", "NIT_LLM_ATTEMPT_TIMEOUT"):
+                os.environ.pop(name, None)
+            g = gateway(Mock(), patient=True)
+        self.assertEqual((g.ceiling, g.attempt_timeout), (60, 20))
+
+    def test_one_call_never_waits_longer_than_its_share(self):
+        opener = Mock(side_effect=[slow(), slow(), ok()])
+        gateway(opener, patient=True).generate("s", "u")
+        self.assertTrue(all(t <= 20 for t in timeouts(opener)), timeouts(opener))
+
+    def test_a_failed_or_slow_call_is_repeated_with_the_next_model(self):
+        opener = Mock(side_effect=[slow(), server_error(), ok("c")])
+        g = gateway(opener, patient=True, fallback_models="b, c")
+        result = g.generate("s", "u")
+        sent = [json.loads(call.args[0].data)["model"] for call in opener.call_args_list]
+        self.assertEqual(sent, ["auto", "b", "c"])
+        self.assertEqual((result.attempts, result.model), (3, "c"))
+
+    def test_the_models_go_round_and_the_primary_is_not_listed_twice(self):
+        opener = Mock(side_effect=[slow(), slow(), slow(), ok()])
+        g = gateway(opener, patient=True, fallback_models=["auto", "b"])
+        self.assertEqual(g.models, ["auto", "b"])
+        g.generate("s", "u")
+        self.assertEqual([json.loads(c.args[0].data)["model"] for c in opener.call_args_list], ["auto", "b", "auto", "b"])
+
+    def test_the_fallback_models_can_be_set_by_environment_and_default_to_none(self):
+        with patch.dict(os.environ, {"NIT_LLM_FALLBACK_MODELS": "x,y"}):
+            self.assertEqual(gateway(Mock(), patient=True).models, ["auto", "x", "y"])
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("NIT_LLM_FALLBACK_MODELS", None)
+            self.assertEqual(gateway(Mock(), patient=True).models, ["auto"])
+
+    def test_a_turn_deadline_is_shared_and_ends_the_wait_without_a_new_call(self):
+        clock = [0.0]
+        with patch.object(gw.time, "monotonic", side_effect=lambda: clock[0]):
+            opener = Mock(side_effect=lambda *a, **k: (clock.__setitem__(0, clock[0] + 25), ok())[1])
+            g = gateway(opener, patient=True)
+            with gw.turn_deadline(60):
+                g.generate("s", "u")          # the judgment takes 25 s
+                g.generate("s", "u")          # the reply takes 25 s
+                self.assertEqual(opener.call_count, 2)
+                clock[0] += 20                # 70 s in: the turn's time is spent
+                with self.assertRaises(GatewayTimeout):
+                    g.generate("s", "u")
+                self.assertEqual(opener.call_count, 2, "no call is started after the deadline")
+            self.assertIsNone(gw._DEADLINE.get())
+
+    def test_a_turn_deadline_cuts_the_calls_short_and_an_earlier_one_wins(self):
+        clock = [0.0]
+        with patch.object(gw.time, "monotonic", side_effect=lambda: clock[0]):
+            seen = []
+
+            def slow_call(req, timeout):
+                seen.append(timeout)
+                clock[0] += timeout
+                raise slow()
+            g = gateway(Mock(side_effect=slow_call), patient=True)
+            with gw.turn_deadline(100), gw.turn_deadline(30):
+                with self.assertRaises(GatewayTimeout):
+                    g.generate("s", "u")
+        self.assertLessEqual(sum(seen), 30, seen)
 
     def test_other_callers_stay_impatient_but_judging_and_replying_ask_for_a_patient_gateway(self):
         self.assertFalse(gateway(Mock()).patient)     # e.g. the 60 s suitability lease must not be outlived
