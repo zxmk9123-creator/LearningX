@@ -127,3 +127,14 @@
 .qd-capture[aria-busy="true"]{cursor:progress}
 .qd-capture-note{margin:0;font-size:13px;color:var(--text-muted,#6B7280);text-align:right}
 .qd-capture-note.is-error{color:var(--warn-strong,#B45309)}
+
+/* 수업 평가 화면 (수업이 끝난 뒤) */
+.fb-form{width:100%;max-width:420px;text-align:left}
+.fb-stars{display:flex;justify-content:center;gap:6px}
+.fb-star{width:52px;height:52px;border:0;border-radius:14px;background:transparent;font-size:38px;line-height:1;color:#D1D5DB;cursor:pointer}
+.fb-star.on{color:#F5A524}
+.fb-star:hover{background:#FFF7E6}
+.fb-star:focus-visible{outline:3px solid #F5A524;outline-offset:2px}
+.fb-label{text-align:center;font-weight:700;margin:0;min-height:1.6em}
+.fb-comment{width:100%;height:auto;resize:vertical;min-height:96px;padding:12px 14px;line-height:1.5}
+.fb-count{text-align:right;margin:-6px 0 0}
