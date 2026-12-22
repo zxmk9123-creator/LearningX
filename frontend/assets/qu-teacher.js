@@ -1,5 +1,5 @@
 /* Question-up · 교수자 흐름
-   체험 시작 → 내 수업 → 교안 올리기 → 검토·승인 → 수업 중 보드 → 화면에 띄우기 → 종료·CSV
+   체험 시작 → 내 수업 → 교안 올리기 → 검토·승인 → 수업 중 보드 → 화면에 띄우기 → 수업 대시보드(수업 중·종료 뒤)
    토큰은 메모리에만 둡니다. 새로고침하면 현재 체험 수업 관리 세션이 종료됩니다. */
 (() => {
   'use strict';
@@ -14,6 +14,8 @@
     prepare: null,        // {course, material, candidates, approved}
     live: null,           // {session, level, items, seen, timer}
     tick: null,
+    dash: null,           // {id, session, tab, num, sort, order, curve, analysis, feedback, list, detail, key}
+    dashTimer: null,
   };
 
   // A 401 usually means the sign-in expired mid-class. Recover without leaving the
@@ -70,6 +72,8 @@
     if (state.upload && state.upload.timer) clearTimeout(state.upload.timer);
     if (state.tick) clearInterval(state.tick);
     state.tick = null;
+    if (state.dashTimer) clearInterval(state.dashTimer);
+    state.dashTimer = null;
   }
   function coachingAllowed(course) {
     return course.policy !== 'PROHIBITED' && (course.policy === 'PERMITTED' || course.teacher_approved);
@@ -106,7 +110,7 @@
 
   async function render() {
     stopTimers();
-    const [name, a, b] = location.hash.replace(/^#/, '').split('/');
+    const [name, a, b, c] = location.hash.replace(/^#/, '').split('/');
     if (!token && name !== 'login') { history.replaceState(null, '', '#login'); return renderLogin(); }
     try {
       switch (name) {
@@ -115,7 +119,8 @@
         case 'objective': return await renderObjective(a, b);
         case 'prepare': return await renderPrepare(a, b);
         case 'live': return await renderLive(a);
-        case 'end': return await renderEnd(a);
+        case 'dashboard': return await renderDashboard(a, b, c);
+        case 'end': return go(`dashboard/${a}`);   // 예전 종료 화면 주소
         default: return await renderCourses();
       }
     } catch (err) {
@@ -262,7 +267,7 @@
       const act = courseAction(c);
       const mat = c.materials[0];
       const last = c.lastSession && c.lastSession.status === 'CLOSED'
-        ? el('a', { class: 'btn ghost sm', href: `#end/${c.lastSession.id}`, text: '지난 수업 결과' }) : null;
+        ? el('a', { class: 'btn ghost sm', href: `#dashboard/${c.lastSession.id}`, text: '지난 수업 결과' }) : null;
       return el('div', { class: 'item' },
         el('div', { class: 'grow' },
           el('div', { class: 'title', text: c.title }),
@@ -689,17 +694,18 @@
   async function renderLive(sessionId) {
     const session = openedSession?.id === sessionId ? openedSession : await api(`/v1/sessions/${sessionId}`);
     openedSession = null;
-    if (session.status === 'CLOSED') return go(`end/${sessionId}`);
+    if (session.status === 'CLOSED') return go(`dashboard/${sessionId}`);
     const prev = state.live && state.live.session.id === sessionId ? state.live : null;
     state.live = { session, level: prev ? prev.level : 'all', seen: prev ? prev.seen : null, items: [], timer: null };
     screen('live');
+    $('live-dashboard').href = `#dashboard/${sessionId}`;
     liveView = window.QU.createLiveView({
       api, session: sessionId, panel: $('teacher-slide'), faculty: true,
       initial: session.initial_live,
       localFile: uploadedPdf?.material === session.material_id ? uploadedPdf.file : null,
       onState: ({slide, status}) => {
         if (slide && state.live?.lastRequestedPage === slide.page) state.live.lastRequestedPage = undefined;
-        if (status === 'CLOSED') go(`end/${sessionId}`);
+        if (status === 'CLOSED') go(`dashboard/${sessionId}`);
       },
       onQuestion: async (id) => {
         if (document.fullscreenElement) await document.exitFullscreen();
@@ -905,7 +911,7 @@
     }
     if (state.live !== live || request !== live.boardRequest || $('screen-live').hidden) return;
     live.session = data.session;
-    if (live.session.status === 'CLOSED') return go(`end/${live.session.id}`);
+    if (live.session.status === 'CLOSED') return go(`dashboard/${live.session.id}`);
     live.items = data.items;
     live.boardLoaded = true;
     paintLiveHeader();
@@ -1087,7 +1093,7 @@
       await live.projectionSync;
       if (state.live !== live) return;
       const s = await api(`/v1/sessions/${live.session.id}/state`, { method: 'PUT', body: { status: 'CLOSED' } });
-      go(`end/${s.id}`);
+      go(`dashboard/${s.id}`);
     } catch (err) { busy(btn, false); globalError(err); }
   });
 
@@ -1200,35 +1206,106 @@
   });
   document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && !proj.hidden) closeProjector(); });
 
-  /* ---------- 8 · 종료 ---------- */
-  async function renderEnd(sessionId) {
-    const s = await api(`/v1/sessions/${sessionId}`);
-    if (s.status !== 'CLOSED') return go(`live/${sessionId}`);
-    header({ crumb: s.course_title, back: true });
-    screen('end');
-    state.endSession = s;
-    const stat = (k, v, accent) => el('div', { class: accent ? 'stat accent' : 'stat' }, el('div', { class: 'k', text: k }), el('div', { class: 'v', text: v }));
-    $('end-stats').replaceChildren(
-      stat('입장한 학생', `${s.participants}명`),
-      stat('받은 질문', `${s.questions_submitted}개`),
-      stat('깊은 질문', `${s.questions_deep}개`, true),
-      stat('다시 쓴 질문', `${s.questions_revised}개`),
-      stat('화면에 띄움', `${s.questions_projected}개`));
+  /* ---------- 8 · 수업 대시보드 (수업 중에도, 끝난 뒤에도 같은 화면) ---------- */
+  const DASH_REFRESH_MS = 15000;
+  const F = window.QU.faculty;
+  const dashPath = (id, tab, num) => `dashboard/${id}${tab && tab !== 'overview' ? `/${tab}` : ''}${num ? `/${num}` : ''}`;
+
+  function dashLoad(d) {
+    const base = `/v1/sessions/${d.id}`;
+    if (d.tab === 'overview') return Promise.all([api(`${base}/analysis`), api(`${base}/feedback`)]).then(([a, f]) => { d.analysis = a; d.feedback = f; });
+    if (d.tab === 'students' && d.num) return api(`${base}/analysis/students/${d.num}`).then((x) => { d.detail = x; });
+    if (d.tab === 'students') return api(`${base}/analysis/students`).then((x) => { d.list = x; });
+    if (d.tab === 'reviews') return api(`${base}/feedback`).then((x) => { d.feedback = x; });
+    return api(`${base}/analysis`).then((x) => { d.analysis = x; });   // map, stats
   }
 
-  $('export-csv').addEventListener('click', async () => {
-    const s = state.endSession;
-    const btn = $('export-csv');
-    busy(btn, true, '준비 중…');
+  function dashPaint(d) {
+    const view = $('fd-view');
+    const again = () => dashPaint(d);
+    let node;
+    if (d.tab === 'overview') node = F.overview({ analysis: d.analysis, feedback: d.feedback }, { sessionId: d.id, status: d.session.status });
+    else if (d.tab === 'students' && d.num) node = F.student(d.detail, { sessionId: d.id });
+    else if (d.tab === 'students') node = F.students(d.list, { sessionId: d.id, sort: d.sort, onlyAsked: d.onlyAsked,
+      onSort: (v) => { d.sort = v; again(); }, onOnlyAsked: (v) => { d.onlyAsked = v; again(); } });
+    else if (d.tab === 'map') node = F.map(d.analysis, { order: d.order, onOrder: (v) => { d.order = v; again(); } });
+    else if (d.tab === 'stats') node = F.stats(d.analysis, { curve: d.curve, onCurve: (v) => { d.curve = v; again(); } });
+    else node = F.reviews(d.feedback);
+    view.replaceChildren(node);
+    $('fd-capture').disabled = false;
+  }
+
+  function dashStatus(d) {
+    const t = new Date();
+    const at = `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`;
+    $('fd-status').textContent = d.session.status === 'CLOSED' ? `수업이 끝났어요 · ${at} 기준` : `수업 중 · 15초마다 새로 불러와요 · ${at} 기준`;
+    show($('fd-live'), d.session.status !== 'CLOSED');
+  }
+
+  // Quiet refresh while the class runs: repaint only when the numbers changed, so a menu the teacher is using stays open.
+  async function dashRefresh(d, force) {
+    const [session] = await Promise.all([api(`/v1/sessions/${d.id}`), dashLoad(d)]);
+    if (state.dash !== d) return;
+    d.session = session;
+    const key = JSON.stringify([d.tab, d.num, session.status, d.analysis, d.feedback, d.list, d.detail]);
+    dashStatus(d);
+    if (!force && key === d.key) return;
+    d.key = key;
+    dashPaint(d);
+  }
+
+  async function renderDashboard(sessionId, tab, num) {
+    const tabs = F.TABS.map(([k]) => k);
+    tab = tabs.includes(tab) ? tab : 'overview';
+    const session = await api(`/v1/sessions/${sessionId}`);
+    const prev = state.dash && state.dash.id === sessionId ? state.dash : null;
+    const d = state.dash = {
+      id: sessionId, session, tab, num: tab === 'students' && /^\d+$/.test(num || '') ? Number(num) : null,
+      sort: prev ? prev.sort : 'number', onlyAsked: prev ? prev.onlyAsked : false,
+      order: prev ? prev.order : 'confusion', curve: prev ? prev.curve : false, key: null,
+    };
+    header({ crumb: session.course_title, back: true });
+    screen('dashboard');
+    $('fd-sub').textContent = [`${F.when(session.created_at)} 수업`, `입장 ${session.participants}명`].filter(Boolean).join(' · ');
+    $('fd-live').href = `#live/${sessionId}`;
+    $('fd-capture').disabled = true;
+    captureNote('');
+    $('fd-tabs').replaceChildren(...F.TABS.map(([k, label]) => el('a', {
+      href: `#${dashPath(sessionId, k)}`, text: label, 'aria-current': k === tab ? 'page' : null })));
+    $('fd-view').replaceChildren(el('div', { class: 'fd-card' }, el('div', { class: 'progress indeterminate grow' }, el('span'))));
+    dashStatus(d);
+    await dashRefresh(d, true);
+    if (state.dash !== d) return;
+    if (session.status !== 'CLOSED') {
+      state.dashTimer = setInterval(() => {
+        if (document.hidden || state.dash !== d) return;
+        dashRefresh(d, false).catch(() => {});   // a failed refresh keeps what is on screen
+      }, DASH_REFRESH_MS);
+    }
+  }
+
+  // 「이미지로 저장」: the tab on screen, saved on this device only (nothing is sent to the server).
+  let dashCaptureTimer = 0;
+  let dashCapturing = false;
+  function captureNote(text, isError) {
+    const note = $('fd-capture-note');
+    note.textContent = text || '';
+    note.classList.toggle('is-error', !!isError);
+    clearTimeout(dashCaptureTimer);
+    if (text) dashCaptureTimer = setTimeout(() => { note.textContent = ''; note.classList.remove('is-error'); }, 6000);
+  }
+  $('fd-capture').addEventListener('click', async () => {
+    if (dashCapturing || !window.QU.capture) return;
+    dashCapturing = true;
+    const btn = $('fd-capture');
+    btn.disabled = true;
+    captureNote('이미지로 만드는 중이에요…');
     try {
-      const res = await api(`/v1/sessions/${s.id}/export`, { raw: true });
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = el('a', { href: url, download: `question-up-${s.created_at.slice(0, 10)}.csv` });
-      document.body.append(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch (err) { globalError(err); }
-    finally { busy(btn, false); }
+      const done = await window.QU.capture.save($('fd-view'));
+      captureNote(done.how === 'cancel' ? '' : done.how === 'share' ? '공유 창에서 이미지를 저장하거나 보낼 수 있어요.' : '이미지를 내려받았어요. 이 기기에만 저장돼요.');
+    } catch (err) {
+      captureNote('이 브라우저에서는 이미지를 만들지 못했어요. 화면 캡처 기능을 이용해 주세요.', true);
+    } finally { dashCapturing = false; btn.disabled = false; }
   });
 
   render();

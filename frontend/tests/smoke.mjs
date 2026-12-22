@@ -31,7 +31,7 @@ for(const id of ['google-start','google-role','google-cancel','login-other','joi
   assert.ok(entry.includes('href="teacher.html"'),'faculty trial still reachable'); }
 assert.match(entry,/teacher\.html/);
 const teacher=fs.readFileSync(path.join(root,'teacher.html'),'utf8');
-for(const id of ['guest-start','course-list','upload-form','candidate-list','ai-consent','approve-start','board','level-filter','projector','export-csv'])assert.match(teacher,new RegExp(`id="${id}"`));
+for(const id of ['guest-start','course-list','upload-form','candidate-list','ai-consent','approve-start','board','level-filter','projector','live-dashboard','screen-dashboard','fd-tabs','fd-view','fd-capture','fd-live'])assert.match(teacher,new RegExp(`id="${id}"`));
 const student=fs.readFileSync(path.join(root,'student.html'),'utf8');
 for(const id of ['join-form','thread','composer','send-now','screen-sent','screen-dashboard','dashboard-view','dashboard-closed','dashboard-back','dashboard-rejoin','sent-dashboard','to-mine'])assert.match(student,new RegExp(`id="${id}"`));
 for(const gone of ['screen-mine','mine-list','mine-back','mine-rejoin','sent-mine','dashboard-mine'])assert.doesNotMatch(student,new RegExp(`id="${gone}"`),`the 내 질문 middle screen is gone: ${gone}`);
@@ -42,7 +42,7 @@ for(const html of [entry,teacher,student]){
 const studentSrc=fs.readFileSync(path.join(root,'assets','qu-student.js'),'utf8');
 assert.match(studentSrc,/const SAVED = 'qu\.class\.v1'/,'one storage key for the class token');
 assert.match(studentSrc,/saved\.write\(joinTicket \? null :/,'a school-account (Google) join never stores its token');
-for(const file of ['qu-api.js','qu-entry.js','qu-teacher.js','qu-student.js','qu-live.js','qu-live-protocol.js','qu-objective.js','qu-google.js','qu-dashboard.js','qu-ride.js','qu-ride-copy.js','qu-ride-terrain.js','qu-ride-scene.js','qu-capture.js']){
+for(const file of ['qu-api.js','qu-entry.js','qu-teacher.js','qu-student.js','qu-live.js','qu-live-protocol.js','qu-objective.js','qu-google.js','qu-dashboard.js','qu-ride.js','qu-ride-copy.js','qu-ride-terrain.js','qu-ride-scene.js','qu-capture.js','qu-faculty.js']){
  const src=fs.readFileSync(path.join(root,'assets',file),'utf8');
  // Only the student page may keep one thing: the anonymous class token, in this tab's session storage.
  const stripped=file==='qu-student.js'?src.replaceAll('sessionStorage.getItem(SAVED','').replaceAll('sessionStorage.setItem(SAVED','').replaceAll('sessionStorage.removeItem(SAVED',''):src;
@@ -58,7 +58,7 @@ for(const html of [teacher,student]){
 const quApi=fs.readFileSync(path.join(root,'assets/qu-api.js'),'utf8');
 assert.match(quApi,/credentials: 'omit'/);
 const quTeacher=fs.readFileSync(path.join(root,'assets/qu-teacher.js'),'utf8');
-for(const ep of ['/v1/faculty/guest','/uploads/initiate','/candidates','/approve','/policy','/sessions','/board','/project','/export'])assert.ok(quTeacher.includes(ep),`teacher flow calls ${ep}`);
+for(const ep of ['/v1/faculty/guest','/uploads/initiate','/candidates','/approve','/policy','/sessions','/board','/project','/analysis','/feedback'])assert.ok(quTeacher.includes(ep),`teacher flow calls ${ep}`);
 const quStudent=fs.readFileSync(path.join(root,'assets/qu-student.js'),'utf8');
 for(const ep of ['/v1/join','/questions','/revisions','/submit','/mine'])assert.ok(quStudent.includes(ep),`student flow calls ${ep}`);
 assert.ok(quStudent.includes('/dashboard/me/overview'),'내 질문 opens the whole-class dashboard directly');
@@ -1624,4 +1624,152 @@ console.log('OK: API origin confinement protects invite codes and tokens');
  // other students never appear in this analysis
  for (const word of ['다른 학생', '평균', '순위']) assert.ok(!text.includes(word), `no ${word}`);
  console.log('OK: 학생 대시보드 분석 결과 — patterns, build-up bars, good points and gaps, next-class actions');
+}
+
+{
+ // 교수자 수업 대시보드: 지난 수업 결과 → 대시보드, CSV 탭 삭제, 탭 다섯 개를 실제 응답 모양(sample.json)으로 그림.
+ const T = fs.readFileSync(path.join(root, 'teacher.html'), 'utf8');
+ const TS = fs.readFileSync(path.join(root, 'assets/qu-teacher.js'), 'utf8');
+ const FS = fs.readFileSync(path.join(root, 'assets/qu-faculty.js'), 'utf8');
+ const FC = fs.readFileSync(path.join(root, 'assets/qu-faculty.css'), 'utf8');
+ // 화면 연결
+ assert.ok(!T.includes('export-csv') && !T.includes('CSV') && !T.includes('screen-end'), 'the CSV download and the old end screen are gone');
+ assert.ok(!TS.includes('/export') && !TS.includes('renderEnd') && !TS.includes('.csv'), 'the teacher script no longer downloads CSV');
+ assert.ok(TS.includes("href: `#dashboard/${c.lastSession.id}`, text: '지난 수업 결과'"), '지난 수업 결과 opens the dashboard');
+ assert.ok(!/go\(`end\//.test(TS), 'a finished class opens the dashboard, never the old end screen');
+ assert.ok(TS.includes("case 'end': return go(`dashboard/${a}`)"), 'old #end links still land on the dashboard');
+ assert.ok(TS.includes("case 'dashboard': return await renderDashboard(a, b, c)"), 'dashboard route with tab and student number');
+ assert.ok(TS.includes('$(\'live-dashboard\').href'), 'the live screen links to the dashboard');
+ assert.ok(TS.includes('state.dashTimer') && TS.includes('document.hidden') && TS.includes('DASH_REFRESH_MS = 15000'), 'auto refresh every 15 s while the class runs, paused in a hidden tab');
+ assert.ok(TS.includes("session.status !== 'CLOSED'") && TS.includes('key === d.key'), 'no refresh after the class ends; repaint only when something changed');
+ const order = [...T.matchAll(/<script src="assets\/([^"]+)"/g)].map((m) => m[1]);
+ assert.ok(order.indexOf('qu-capture.js') < order.indexOf('qu-teacher.js') && order.indexOf('qu-faculty.js') < order.indexOf('qu-teacher.js') && order.indexOf('qu-api.js') < order.indexOf('qu-faculty.js'), 'faculty modules load before the teacher script');
+ assert.ok(T.includes('assets/qu-faculty.css'));
+ assert.ok(!/url\(|@import/.test(FC), 'the faculty stylesheet loads nothing from outside');
+ assert.ok(!/innerHTML|insertAdjacentHTML|\.style\.|cssText|setAttribute\(\s*['"]style/.test(FS), 'no HTML strings or style writes in the faculty view');
+ // 그리기
+ class N {
+  constructor(tag) { this.tag = tag; this.attrs = {}; this.kids = []; this.className = ''; this.own = ''; }
+  set textContent(v) { this.own = String(v); }
+  get textContent() { return this.own + this.kids.map((k) => k.textContent).join(''); }
+  setAttribute(k, v) { this.attrs[k] = v; }
+  addEventListener(type, fn) { (this.on = this.on || {})[type] = fn; }
+  append(...n) { this.kids.push(...n); }
+  replaceChildren(...n) { this.kids = n; }
+ }
+ const doc = { createElement: (t) => new N(t), createElementNS: (_n, t) => new N(t), createTextNode: (t) => { const n = new N('#text'); n.own = t; return n; } };
+ const win = {};
+ const ctx = vm.createContext({ window: win, document: doc, Node: N, console });
+ vm.runInContext(`window.QU = { el: (tag, attrs = {}, ...children) => { const node = document.createElement(tag);
+   for (const [k, v] of Object.entries(attrs)) { if (v === undefined || v === null || v === false) continue;
+     if (k === 'class') node.className = v; else if (k === 'text') node.textContent = v;
+     else if (k.startsWith('on') && typeof v === 'function') node.addEventListener(k.slice(2), v); else node.setAttribute(k, v === true ? '' : String(v)); }
+   for (const c of children.flat()) { if (c === null || c === undefined || c === false) continue; node.append(c instanceof Node ? c : document.createTextNode(String(c))); }
+   return node; } };`, ctx);
+ vm.runInContext(FS, ctx);
+ const F = win.QU.faculty;
+ const data = JSON.parse(fs.readFileSync(path.join(root, 'tools/faculty-preview/sample.json'), 'utf8'));
+ const walk = (n, f) => { f(n); n.kids.forEach((k) => walk(k, f)); };
+ const all = (n) => { const out = []; walk(n, (x) => out.push(x)); return out; };
+ const cl = (n) => (n.className && n.className.baseVal !== undefined ? n.className.baseVal : n.className) || n.attrs.class || '';
+ assert.deepEqual([...F.TABS].map((t) => t[1]), ['수업 한눈에', '학생별', '질문 지도', '통계', '후기'], 'five tabs');
+ const sid = 'sample';
+ // 수업 한눈에
+ const ov = F.overview({ analysis: data.analysis, feedback: data.feedback }, { sessionId: sid, status: 'CLOSED' });
+ const ovt = ov.textContent;
+ for (const word of ['입장한 학생', '12명', '정 · 반 · 합', '처음 던진 질문', '코치가 되물어도 막힌 곳', '마지막으로 보낸 질문', '3.8 / 5', '혼란이 모인 쪽 상위 3개']) assert.ok(ovt.includes(word), `overview: ${word}`);
+ assert.ok(ovt.includes('참고용 · 12명'), 'fewer than 30 students: the distance is marked 참고용');
+ assert.ok(all(ov).every((n) => !('style' in n.attrs)), 'CSP: no style attributes');
+ assert.ok(all(ov).some((n) => n.tag === 'a' && n.attrs.href === '#dashboard/sample/map'), 'overview links to the question map');
+ const openOv = F.overview({ analysis: data.analysis, feedback: data.feedback }, { sessionId: sid, status: 'OPEN' }).textContent;
+ assert.ok(openOv.includes('수업 중에는 보낸 질문만 세요') && !ovt.includes('수업 중에는 보낸 질문만 세요'), 'an open class says only sent questions count');
+ const few = JSON.parse(JSON.stringify(data.analysis)); few.distance.sample = { n: 3, small: true, reference_only: true };
+ assert.ok(F.overview({ analysis: few, feedback: data.feedback }, { sessionId: sid, status: 'CLOSED' }).textContent.includes('표본 적음 · 3명'), 'under five: 표본 적음');
+ const none = JSON.parse(JSON.stringify(data.analysis)); none.analysed.questions = 0; none.distance.sample = { n: 0, small: true, reference_only: true }; none.distance.mean = null;
+ assert.ok(F.overview({ analysis: none, feedback: { ...data.feedback, rating: { average: null, count: 0, distribution: {} } } }, { sessionId: sid, status: 'OPEN' }).textContent.includes('아직 분석할 질문이 없어요'), 'an empty class says so');
+ // 학생별
+ const roster = data.students.students;
+ const st = F.students(data.students, { sessionId: sid, sort: 'number', onlyAsked: false });
+ const rows = all(st).filter((n) => n.tag === 'tr' && n.kids[0] && n.kids[0].tag === 'th' && n.kids[0].attrs.scope === 'row');
+ assert.equal(rows.length, roster.length, 'one row per student who joined');
+ const link = (r) => all(r).find((n) => n.tag === 'a');
+ assert.equal(link(rows[0]).attrs.href, '#dashboard/sample/students/1');
+ assert.equal(link(rows[0]).textContent, roster[0].name, 'a school-account student is shown by name');
+ const anon = roster.find((s) => !s.name);
+ assert.ok(rows.some((r) => link(r).textContent === `익명 ${anon.number}번`), 'a code-joined student is shown by join number');
+ assert.ok(st.textContent.includes(roster[0].email), 'the school email is shown with the name');
+ const byLong = F.students(data.students, { sessionId: sid, sort: 'long', onlyAsked: false });
+ const longRows = all(byLong).filter((n) => n.tag === 'tr' && n.kids[0] && n.kids[0].attrs.scope === 'row');
+ assert.equal(link(longRows[0]).textContent, roster.reduce((a, b) => (b.distance_m > a.distance_m ? b : a)).name, 'sorted by distance, longest first');
+ const quietClass = JSON.parse(JSON.stringify(data.students)); quietClass.students[2].questions = 0; quietClass.students[2].submitted = 0;
+ const asked = F.students(quietClass, { sessionId: sid, sort: 'number', onlyAsked: true });
+ assert.equal(all(asked).filter((n) => n.tag === 'tr' && n.kids[0] && n.kids[0].attrs.scope === 'row').length, roster.length - 1, 'the filter hides students with no question');
+ assert.ok(F.students({ students: [], truncated: false }, { sessionId: sid }).textContent.includes('아직 입장한 학생이 없어요'));
+ let sorted = null;
+ all(st).find((n) => n.tag === 'select').on.change({ target: { value: 'short' } }); // no handler given: must not throw
+ const withHandler = F.students(data.students, { sessionId: sid, onSort: (v) => { sorted = v; } });
+ all(withHandler).find((n) => n.tag === 'select').on.change({ target: { value: 'long' } });
+ assert.equal(sorted, 'long', 'the sort menu reports its choice');
+ // 학생 한 명
+ const one = F.student(data.student, { sessionId: sid });
+ const onet = one.textContent;
+ const q0 = data.student.questions[0];
+ for (const word of [data.student.student.name, q0.first, q0.final, `${q0.rewrites}번 고쳐 씀`, '이 학생의 수업 평가', data.student.feedback.comment, '코치와 주고받은 대화와 중간에 고친 문장은 보이지 않아요']) assert.ok(onet.includes(word), `student: ${word}`);
+ assert.ok(all(one).some((n) => n.tag === 'a' && n.attrs.href === '#dashboard/sample/students'), 'a way back to the list');
+ assert.ok(onet.includes('1. ') && onet.includes(q0.kinds[0].label), 'the kind of every turn is listed');
+ const bare = JSON.parse(JSON.stringify(data.student)); bare.questions = []; bare.ride = null; bare.feedback = null;
+ assert.ok(F.student(bare, { sessionId: sid }).textContent.includes('이 학생은 아직 질문이 없어요'));
+ // 질문 지도
+ const pageOf = (p) => (p === null ? '쪽 미상' : `${p}쪽`);
+ const conf = F.map(data.analysis, { order: 'confusion' }).textContent;
+ for (const p of data.analysis.pages.order.confusion) assert.ok(conf.includes(pageOf(p)), `confusion order lists ${pageOf(p)}`);
+ assert.ok(conf.includes('혼란 신호가 없는 쪽: 쪽 미상'), 'pages with no signal are listed apart');
+ const byPage = F.map(data.analysis, { order: 'page' });
+ const labels = all(byPage).filter((n) => cl(n).split(/\s+/).includes('fd-rank')).map((n) => n.textContent);
+ assert.deepEqual(labels, data.analysis.pages.pages.map((p) => pageOf(p.page)), 'lesson order follows the page list, unknown last');
+ assert.equal(labels[labels.length - 1], '쪽 미상');
+ assert.ok(byPage.textContent.includes('“쪽 미상”은 어느 쪽을 보며 물었는지'), 'the unknown bucket is explained');
+ const cur = all(F.map(data.analysis, { order: 'curiosity' })).filter((n) => cl(n).split(/\s+/).includes('fd-page')).map((n) => n.textContent);
+ assert.deepEqual(cur, data.analysis.pages.order.curiosity.map(pageOf), 'curiosity order');
+ const thinMap = JSON.parse(JSON.stringify(data.analysis)); thinMap.pages.pages[0].thin = true;
+ assert.ok(F.map(thinMap, { order: 'page' }).textContent.includes('표본 적음'), 'a page with few questions is marked');
+ let picked = null;
+ all(F.map(data.analysis, { order: 'confusion', onOrder: (v) => { picked = v; } })).filter((n) => n.tag === 'button')[2].on.click();
+ assert.equal(picked, 'page');
+ // 통계
+ const stats = F.stats(data.analysis, { curve: false });
+ const sx = stats.textContent;
+ for (const word of ['이동 거리', '평균', '중앙값', '최빈값 구간', '표준편차', '최소 ~ 최대', '도착', '질문 깊이', '학생별 평균 깊이', '참고용 · 12명']) assert.ok(sx.includes(word), `stats: ${word}`);
+ const d = data.analysis.distance;
+ assert.ok(sx.includes(`${d.mean.toLocaleString('ko-KR', { maximumFractionDigits: 0 })}m`), 'the mean distance is shown');
+ const bars = all(stats).filter((n) => cl(n).split(/\s+/).includes('fd-bar'));
+ assert.ok(bars.length >= d.histogram.filter((b) => b.count).length, 'a bar for every filled bin');
+ assert.ok(bars.every((b) => Number(b.attrs.height) > 0 && !('style' in b.attrs)), 'bar sizes are attributes');
+ const svgs = all(stats).filter((n) => n.tag === 'svg' && n.attrs.role === 'img' && n.attrs['aria-label'] === '학생별 이동 거리 분포');
+ const ticks = all(svgs[0]).filter((n) => cl(n).split(/\s+/).includes('fd-tick') && n.textContent.endsWith('m'));
+ assert.ok(ticks.length < d.histogram.length, 'the axis stops after the last filled bin instead of running to the 3000 m ceiling');
+ assert.equal(all(stats).filter((n) => n.tag === 'polyline').length, 0, 'the normal curve is off by default');
+ const curved = F.stats(data.analysis, { curve: true });
+ assert.equal(all(curved).filter((n) => n.tag === 'polyline').length, 1, 'the normal curve is drawn when asked for');
+ assert.ok(curved.textContent.includes('정규분포 곡선 겹쳐 보기(참고용)'));
+ const marks = all(stats).filter((n) => cl(n).split(/\s+/).includes('fd-marktext')).map((n) => n.textContent);
+ assert.ok(marks.some((m) => m.startsWith('평균')) && marks.some((m) => m.startsWith('중앙값')), 'mean and median are marked');
+ const sd = all(stats).filter((n) => cl(n).split(/\s+/).includes('fd-marktext'));
+ const anchors = sd.slice(0, 2).map((n) => n.attrs['text-anchor']);
+ assert.notEqual(anchors[0], anchors[1], 'the two labels sit on opposite sides of their lines');
+ const lonely = JSON.parse(JSON.stringify(data.analysis)); lonely.distance = { ...lonely.distance, sample: { n: 0, small: true, reference_only: true }, mean: null, median: null, mode: null, histogram: [], normal: null };
+ assert.ok(F.stats(lonely, { curve: true }).textContent.includes('아직 움직인 학생이 없어요'));
+ // 후기
+ const rv = F.reviews(data.feedback);
+ const rvt = rv.textContent;
+ for (const r of data.feedback.reviews) assert.ok(rvt.includes(r.text) && rvt.includes(r.name) && rvt.includes(r.email), `review by ${r.name}`);
+ assert.ok(rvt.includes('이름과 학교 이메일이 함께 전달돼요') && rvt.includes('응답률 100%'));
+ assert.ok(!rvt.includes('고침'), 'a review written once is not marked edited');
+ assert.ok(F.reviews({ ...data.feedback, reviews: [{ ...data.feedback.reviews[0], edited: true }] }).textContent.includes('고침'));
+ const noRate = { ...data.feedback, rating: { average: null, count: 0, distribution: { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 } }, students: { eligible: 0, rated: 0, response_rate: null }, reviews: [] };
+ assert.ok(F.reviews(noRate).textContent.includes('학교 계정으로 입장한 학생이 없어 평가를 받을 수 없어요') && F.reviews(noRate).textContent.includes('남겨진 후기가 없어요'));
+ // 글은 textContent로만: 학생이 쓴 HTML 모양 글도 글자로만 들어감
+ const tricky = JSON.parse(JSON.stringify(data.feedback)); tricky.reviews[0].text = '<img src=x onerror=alert(1)>';
+ assert.ok(all(F.reviews(tricky)).every((n) => n.tag !== 'img'), 'review text never becomes markup');
+ console.log('OK: 교수자 수업 대시보드 — 5 tabs, 지난 수업 결과 → dashboard, CSV removed, stats/map/students/reviews');
 }

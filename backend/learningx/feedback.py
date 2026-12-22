@@ -140,7 +140,7 @@ def class_feedback(session_id: str, response: Response, db: Session = Depends(se
                    "distribution": {str(k): stars.get(k, 0) for k in range(5, 0, -1)}},
         "students": {"eligible": eligible, "rated": count,
                      "response_rate": round(count / eligible, 3) if eligible else None},
-        "reviews": [{"rating": r.rating, "text": r.comment, "at": _iso(r.updated_at), "edited": r.updated_at != r.created_at,
+        "reviews": [{"rating": r.rating, "text": r.comment, "at": _iso(r.updated_at), "edited": (r.updated_at - r.created_at).total_seconds() > 1,
                      "name": (people.get(r.student_id) or {}).get("name"),
                      "email": (people.get(r.student_id) or {}).get("email")} for r in written],
         "truncated": len(written) >= REVIEW_LIMIT,
