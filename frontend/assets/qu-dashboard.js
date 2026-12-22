@@ -1,5 +1,8 @@
-/* Question-up · 학생 대시보드 (최종 질문 제출 뒤)
-   GET /v1/session-questions/{id}/dashboard 응답 하나로 한 페이지를 그립니다.
+/* Question-up · 학생 대시보드
+   내 질문 전체: GET /v1/sessions/{id}/dashboard/me/overview 응답 하나로 한 페이지를 그립니다(renderOverview).
+   질문 하나: GET /v1/session-questions/{id}/dashboard 응답 하나로 한 페이지를 그립니다(render).
+   - 한눈에 보기: 질문·코칭·전진 횟수와 도착까지(전체 보기)
+   - 질문 종류 분포: 수준별 막대와 종류별 칩(전체 보기)
    - 오늘의 성장: 처음 질문 → 마지막 질문
    - 질문 여정: 턴마다 전진 여부와 이동 근거(질문 종류 · 한 일 · 근거 한 줄)
    - 오늘의 라이딩: 질문마다 한 구간, 깊은 질문일수록 긴 구간(숫자 없음)
@@ -37,19 +40,21 @@
   }
 
   /* ---------- 질문 여정 ---------- */
+  function turnItem(t) {
+    const b = t.basis || {};
+    const why = t.advanced === null || t.advanced === undefined ? null : el('div', { class: 'qd-why' },
+      el('span', { class: t.advanced ? `qd-mv lv-${b.level}` : 'qd-mv off', text: t.advanced ? '전진' : '전진 없음' }),
+      el('span', { class: `qd-kind lv-${b.level || 'none'}`, text: b.label || '판정 보류' }),
+      el('b', { text: b.did }), el('span', { class: 'qd-reason', text: `— ${b.why}` }));
+    return el('li', { class: 'qd-turn' },
+      el('span', { class: t.advanced === false ? 'qd-no off' : 'qd-no', text: t.turn ? String(t.turn) : '·' }),
+      el('div', {},
+        el('div', { class: 'qd-me', text: t.text }), why,
+        t.coach ? el('div', { class: 'qd-coach' }, el('b', { text: '코치' }), ' ', t.coach) : null));
+  }
+
   function journey(turns) {
-    return card('질문 여정', null, el('ol', { class: 'qd-turns' }, turns.map((t) => {
-      const b = t.basis || {};
-      const why = t.advanced === null || t.advanced === undefined ? null : el('div', { class: 'qd-why' },
-        el('span', { class: t.advanced ? `qd-mv lv-${b.level}` : 'qd-mv off', text: t.advanced ? '전진' : '전진 없음' }),
-        el('span', { class: `qd-kind lv-${b.level || 'none'}`, text: b.label || '판정 보류' }),
-        el('b', { text: b.did }), el('span', { class: 'qd-reason', text: `— ${b.why}` }));
-      return el('li', { class: 'qd-turn' },
-        el('span', { class: t.advanced === false ? 'qd-no off' : 'qd-no', text: String(t.turn) }),
-        el('div', {},
-          el('div', { class: 'qd-me', text: t.text }), why,
-          t.coach ? el('div', { class: 'qd-coach' }, el('b', { text: '코치' }), ' ', t.coach) : null));
-    })));
+    return card('질문 여정', null, el('ol', { class: 'qd-turns' }, turns.map(turnItem)));
   }
 
   /* ---------- 오늘의 라이딩 ---------- */
@@ -190,6 +195,79 @@
       outside, tipLine);
   }
 
+  /* ---------- 내 질문 전체 ---------- */
+  const CHANGE = { deeper: '더 깊어졌어요', same: '깊이를 지켰어요', shallower: '범위를 좁혔어요' };
+  const LEVEL_NAME = { shallow: '얕은 질문', mid: '중간 질문', deep: '깊은 질문', none: '질문이 아닌 말' };
+
+  function stat(value, label) {
+    return el('div', { class: 'qd-stat' }, el('b', { text: String(value) }), el('small', { text: label }));
+  }
+
+  function overviewSummary(s) {
+    const left = Math.max(0, s.goal - s.counted);
+    return card('한눈에 보기', null,
+      el('div', { class: 'qd-stats' }, stat(s.questions, '내 질문'), stat(s.turns, '코치와 나눈 말'),
+        stat(s.moved, '전진한 말'), stat(`${s.counted} / ${s.goal}`, s.arrived ? '도착 완료' : '도착까지')),
+      el('p', { class: 'qd-msg', text: s.arrived ? `${s.goal}번째 질문까지 모두 도착했어요.`
+        : s.turns ? `질문으로 인정된 말이 ${s.counted}번이에요. ${left}번 더 하면 도착해요.` : '아직 코치와 나눈 말이 없어요.' }));
+  }
+
+  /* 수준별 막대 + 질문 종류 칩. 폭은 SVG 속성으로만 정합니다(인라인 스타일 없음). */
+  function mix(m, turns) {
+    if (!turns) return null;
+    const BAR = 210, ROWH = 26;
+    const rows = ['shallow', 'mid', 'deep', 'none'].filter((k) => m.levels[k] > 0 || k !== 'none');
+    const parts = [];
+    rows.forEach((k, i) => {
+      const n = m.levels[k], y = i * ROWH;
+      parts.push(
+        svg('text', { x: 0, y: y + 17, class: `qd-mixl lv-${k}`, text: LEVEL_NAME[k] }),
+        svg('rect', { x: 92, y: y + 5, width: BAR, height: 14, rx: 7, class: 'qd-mixbg' }),
+        n ? svg('rect', { x: 92, y: y + 5, width: Math.max(14, Math.round((BAR * n) / turns)), height: 14, rx: 7, class: `qd-mixbar lv-${k}` }) : null,
+        svg('text', { x: 92 + BAR + 10, y: y + 17, class: 'qd-mixn', text: `${n}번` }));
+    });
+    const picture = svg('svg', { viewBox: `0 0 340 ${rows.length * ROWH + 2}`, class: 'qd-mix', role: 'img',
+      'aria-label': '질문 종류 분포: ' + rows.map((k) => `${LEVEL_NAME[k]} ${m.levels[k]}번`).join(', ') }, ...parts);
+    const chips = el('div', { class: 'qd-kinds' }, m.kinds.map((k) =>
+      el('span', { class: `qd-kindchip lv-${k.level || 'none'}`, text: `${k.label} ${k.count}` })));
+    return card('질문 종류 분포', '전체 질문을 합쳐 봤어요', picture, chips);
+  }
+
+  function groupHeader(g, index, closed) {
+    const sent = g.submitted ? '전송됨' : closed ? '수업 종료로 보내지 못함' : '작성 중';
+    const when = g.submitted_at ? new Date(g.submitted_at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }) : '';
+    return el('div', { class: 'qd-ghead' },
+      el('b', { text: `질문 ${index + 1}` }),
+      el('span', { class: 'qd-gmeta', text: [g.slide_page ? `${g.slide_page}쪽` : '', sent, when].filter(Boolean).join(' · ') }),
+      !g.legacy && g.change && CHANGE[g.change] ? el('span', { class: `qd-gchange ${g.change}`, text: CHANGE[g.change] }) : null);
+  }
+
+  function groupedJourney(groups, closed) {
+    return card('질문 여정', '질문마다 이어서 보여 드려요', el('div', { class: 'qd-groups' }, groups.map((g, i) =>
+      el('section', { class: 'qd-group', id: `my-indexed-${g.id}` },
+        groupHeader(g, i, closed),
+        g.legacy ? el('p', { class: 'qd-msg', text: '예전 기준으로 판정되어 분석에는 넣지 않았어요.' }) : null,
+        el('ol', { class: 'qd-turns' }, g.turns.map(turnItem))))));
+  }
+
+  function renderOverview(container, data, { course = '' } = {}) {
+    const closed = data.session && data.session.status === 'CLOSED';
+    const status = closed ? '수업 종료' : data.session && data.session.status === 'PAUSED' ? '잠시 멈춤' : '수업 중';
+    const head = el('header', { class: 'qd-head' }, el('h1', { text: '내 질문 전체 분석' }),
+      el('span', { text: [course || (data.session && data.session.course_title) || '', status].filter(Boolean).join(' · ') }));
+    if (!data.groups.length) {
+      container.replaceChildren(el('div', { class: 'qd' }, head, card('아직 보낸 질문이 없어요', null,
+        el('p', { class: 'qd-msg', text: '질문을 보내면 여기에서 전체 질문을 한 번에 분석해 드려요.' }))));
+      return;
+    }
+    container.replaceChildren(el('div', { class: 'qd' }, head,
+      el('div', { class: 'qd-grid' },
+        el('div', { class: 'qd-col' }, overviewSummary(data.summary), data.growth ? growth(data.growth) : null,
+          groupedJourney(data.groups, closed)),
+        el('div', { class: 'qd-col' }, ride(data.ride), mix(data.mix, data.summary.turns),
+          highlights(data.highlights || []), guide(data.guide)))));
+  }
+
   /* ---------- 한 페이지 ---------- */
   function render(container, data, { title = '오늘의 질문 여정', course = '' } = {}) {
     if (data.legacy) {
@@ -207,5 +285,5 @@
         el('div', { class: 'qd-col' }, ride(data.ride), highlights(data.highlights || []), guide(data.guide)))));
   }
 
-  window.QU.dashboard = { render };
+  window.QU.dashboard = { render, renderOverview };
 })();

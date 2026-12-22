@@ -1,0 +1,428 @@
+{
+ "session": {
+  "id": "d021f0b2be9c49999add89917435d741",
+  "course_id": "aa4075ddad2f4ffb857be645b91ebf5e",
+  "course_title": "생명과학 1",
+  "status": "OPEN",
+  "chat_open": true,
+  "browse_pages": [],
+  "learning_objective": null,
+  "created_at": "2026-12-22T07:47:04.574075+00:00",
+  "closed_at": null
+ },
+ "groups": [
+  {
+   "id": "b1394003089541e4aeb75e8c3a89523e",
+   "slide_page": 1,
+   "submitted": true,
+   "submitted_at": "2026-12-22T07:47:04.878859+00:00",
+   "legacy": false,
+   "first": "광합성이 무슨 뜻인가요?",
+   "final": "빛이 세지면 광합성 속도는 왜 어느 순간 더 이상 빨라지지 않나요?",
+   "turns": [
+    {
+     "turn": 1,
+     "text": "광합성이 무슨 뜻인가요?",
+     "coach": "그럼 그 이유는 무엇일까요?",
+     "advanced": true,
+     "gain_m": 100,
+     "distance_m": 100,
+     "notice": null,
+     "reason_code": null,
+     "basis": {
+      "label": "정의",
+      "level": "shallow",
+      "did": "뜻을 물었어요",
+      "why": "뜻 한 문장으로 답이 정해져요"
+     }
+    },
+    {
+     "turn": 2,
+     "text": "저는 빛이 세면 광합성이 계속 빨라진다고 생각해요",
+     "coach": "그럼 그 이유는 무엇일까요?",
+     "advanced": false,
+     "gain_m": 0,
+     "distance_m": 100,
+     "notice": "질문으로 판정되지 않아 전진하지 못했습니다",
+     "reason_code": "statement",
+     "basis": {
+      "label": "진술",
+      "level": null,
+      "did": "내 생각을 말했어요",
+      "why": "주장은 질문으로 세지 않아요"
+     }
+    },
+    {
+     "turn": 3,
+     "text": "빛이 세지면 광합성 속도는 왜 어느 순간 더 이상 빨라지지 않나요?",
+     "coach": "그럼 그 이유는 무엇일까요?",
+     "advanced": true,
+     "gain_m": 200,
+     "distance_m": 300,
+     "notice": null,
+     "reason_code": null,
+     "basis": {
+      "label": "원인",
+      "level": "mid",
+      "did": "이유를 물었어요",
+      "why": "현상과 그 이유를 이어야 해요"
+     }
+    }
+   ],
+   "change": "deeper",
+   "moved": 2
+  },
+  {
+   "id": "f13f3163d0cd414ea46c454b45a9684d",
+   "slide_page": 1,
+   "submitted": true,
+   "submitted_at": "2026-12-22T07:47:04.887938+00:00",
+   "legacy": false,
+   "first": "광합성과 호흡은 무엇이 다른가요?",
+   "final": "이 그래프에서 기공이 닫히면 무엇이 바뀌는지 어떻게 읽어야 하나요?",
+   "turns": [
+    {
+     "turn": 4,
+     "text": "광합성과 호흡은 무엇이 다른가요?",
+     "coach": "그럼 그 이유는 무엇일까요?",
+     "advanced": true,
+     "gain_m": 200,
+     "distance_m": 500,
+     "notice": null,
+     "reason_code": null,
+     "basis": {
+      "label": "비교",
+      "level": "mid",
+      "did": "둘을 견줘 물었어요",
+      "why": "두 대상을 나란히 놓고 기준을 세워요"
+     }
+    },
+    {
+     "turn": 5,
+     "text": "그냥 정답만 알려 주세요",
+     "coach": "그럼 그 이유는 무엇일까요?",
+     "advanced": false,
+     "gain_m": 0,
+     "distance_m": 500,
+     "notice": "질문으로 판정되지 않아 전진하지 못했습니다",
+     "reason_code": "request",
+     "basis": {
+      "label": "요청",
+      "level": null,
+      "did": "알려 달라고 부탁했어요",
+      "why": "부탁은 질문으로 세지 않아요"
+     }
+    },
+    {
+     "turn": 6,
+     "text": "이 그래프에서 기공이 닫히면 무엇이 바뀌는지 어떻게 읽어야 하나요?",
+     "coach": "그럼 그 이유는 무엇일까요?",
+     "advanced": true,
+     "gain_m": 300,
+     "distance_m": 800,
+     "notice": null,
+     "reason_code": null,
+     "basis": {
+      "label": "해석",
+      "level": "deep",
+      "did": "자료의 의미를 물었어요",
+      "why": "자료를 읽고 의미를 스스로 세워요"
+     }
+    }
+   ],
+   "change": "deeper",
+   "moved": 2
+  },
+  {
+   "id": "0d2f3887868d44459e9e7571234ae721",
+   "slide_page": 1,
+   "submitted": true,
+   "submitted_at": "2026-12-22T07:47:04.896074+00:00",
+   "legacy": false,
+   "first": "엽록체는 어떤 역할을 하나요?",
+   "final": "엽록체는 어떤 역할을 하나요?",
+   "turns": [
+    {
+     "turn": 7,
+     "text": "엽록체는 어떤 역할을 하나요?",
+     "coach": "그럼 그 이유는 무엇일까요?",
+     "advanced": true,
+     "gain_m": 100,
+     "distance_m": 900,
+     "notice": null,
+     "reason_code": null,
+     "basis": {
+      "label": "정의",
+      "level": "shallow",
+      "did": "뜻을 물었어요",
+      "why": "뜻 한 문장으로 답이 정해져요"
+     }
+    }
+   ],
+   "change": "same",
+   "moved": 1
+  }
+ ],
+ "legacy_rows": 0,
+ "summary": {
+  "questions": 3,
+  "turns": 7,
+  "moved": 5,
+  "arrived": false,
+  "counted": 5,
+  "goal": 10
+ },
+ "growth": {
+  "first": "광합성이 무슨 뜻인가요?",
+  "final": "엽록체는 어떤 역할을 하나요?",
+  "change": "same",
+  "message": "처음 질문의 깊이를 지키면서 질문을 다듬었어요."
+ },
+ "mix": {
+  "levels": {
+   "shallow": 2,
+   "mid": 2,
+   "deep": 1,
+   "none": 2
+  },
+  "kinds": [
+   {
+    "label": "정의",
+    "level": "shallow",
+    "count": 2
+   },
+   {
+    "label": "비교",
+    "level": "mid",
+    "count": 1
+   },
+   {
+    "label": "요청",
+    "level": null,
+    "count": 1
+   },
+   {
+    "label": "원인",
+    "level": "mid",
+    "count": 1
+   },
+   {
+    "label": "진술",
+    "level": null,
+    "count": 1
+   },
+   {
+    "label": "해석",
+    "level": "deep",
+    "count": 1
+   }
+  ]
+ },
+ "ride": {
+  "stops": [
+   {
+    "turn": 1,
+    "advanced": true,
+    "label": "정의",
+    "level": "shallow",
+    "from": 0.0,
+    "to": 0.1111
+   },
+   {
+    "turn": 2,
+    "advanced": false,
+    "label": "진술",
+    "level": null,
+    "from": 0.1111,
+    "to": 0.1111
+   },
+   {
+    "turn": 3,
+    "advanced": true,
+    "label": "원인",
+    "level": "mid",
+    "from": 0.1111,
+    "to": 0.3333
+   },
+   {
+    "turn": 4,
+    "advanced": true,
+    "label": "비교",
+    "level": "mid",
+    "from": 0.3333,
+    "to": 0.5556
+   },
+   {
+    "turn": 5,
+    "advanced": false,
+    "label": "요청",
+    "level": null,
+    "from": 0.5556,
+    "to": 0.5556
+   },
+   {
+    "turn": 6,
+    "advanced": true,
+    "label": "해석",
+    "level": "deep",
+    "from": 0.5556,
+    "to": 0.8889
+   },
+   {
+    "turn": 7,
+    "advanced": true,
+    "label": "정의",
+    "level": "shallow",
+    "from": 0.8889,
+    "to": 1.0
+   }
+  ]
+ },
+ "highlights": [
+  {
+   "criterion": "beyond_understanding",
+   "quote": "빛이 세지면 광합성 속도는 왜 어느 순간 더 이상 빨라지지 않나요?",
+   "message": "뜻을 확인하는 데서 멈추지 않고 한 번 더 파고들었어요."
+  },
+  {
+   "criterion": "own_thinking",
+   "quote": "저는 빛이 세면 광합성이 계속 빨라진다고 생각해요",
+   "message": "내 생각을 먼저 세우고, 거기서 질문을 꺼냈어요."
+  }
+ ],
+ "guide": {
+  "version": "v3-ch12",
+  "levels": [
+   {
+    "level": "shallow",
+    "label": "얕음",
+    "gain_m": 100,
+    "tip": "답이 하나로 정해진 질문",
+    "categories": [
+     {
+      "code": "verification",
+      "label": "확인",
+      "tip": "맞다·아니다로 답이 끝나요"
+     },
+     {
+      "code": "disjunctive",
+      "label": "택일",
+      "tip": "답이 주어진 보기 안에 있어요"
+     },
+     {
+      "code": "concept_completion",
+      "label": "개념 완성",
+      "tip": "누가·언제·어디 같은 빈칸 하나를 채워요"
+     },
+     {
+      "code": "feature_specification",
+      "label": "특성 명시",
+      "tip": "이미 있는 특징을 꺼내 나열해요"
+     },
+     {
+      "code": "quantification",
+      "label": "수량",
+      "tip": "숫자 하나가 답이에요"
+     },
+     {
+      "code": "definition",
+      "label": "정의",
+      "tip": "뜻 한 문장으로 답이 정해져요"
+     }
+    ]
+   },
+   {
+    "level": "mid",
+    "label": "중간",
+    "gain_m": 200,
+    "tip": "두 가지를 이어 보는 질문",
+    "categories": [
+     {
+      "code": "example",
+      "label": "예시",
+      "tip": "개념을 실제 장면에 옮겨 봐야 해요"
+     },
+     {
+      "code": "comparison",
+      "label": "비교",
+      "tip": "두 대상을 나란히 놓고 기준을 세워요"
+     },
+     {
+      "code": "causal_antecedent",
+      "label": "원인",
+      "tip": "현상과 그 이유를 이어야 해요"
+     },
+     {
+      "code": "causal_consequence",
+      "label": "결과",
+      "tip": "바뀐 조건 뒤에 올 일을 추론해요"
+     }
+    ]
+   },
+   {
+    "level": "deep",
+    "label": "깊음",
+    "gain_m": 300,
+    "tip": "스스로 따지고 판단하는 질문",
+    "categories": [
+     {
+      "code": "interpretation",
+      "label": "해석",
+      "tip": "자료를 읽고 의미를 스스로 세워요"
+     },
+     {
+      "code": "goal_orientation",
+      "label": "목표",
+      "tip": "드러나지 않은 의도를 짐작해요"
+     },
+     {
+      "code": "instrumental_procedural",
+      "label": "절차",
+      "tip": "목표까지 가는 단계를 설계해요"
+     },
+     {
+      "code": "enablement",
+      "label": "가능 조건",
+      "tip": "무엇이 있어야 되는지 따져요"
+     },
+     {
+      "code": "expectational",
+      "label": "기대 불일치",
+      "tip": "내 예상을 세우고 어긋남을 따져야 해요"
+     },
+     {
+      "code": "judgmental",
+      "label": "판단",
+      "tip": "기준을 세워 스스로 평가해요"
+     }
+    ]
+   }
+  ],
+  "center_tip": "질문이 여러 개 섞이면 가장 깊은 쪽으로 봐요",
+  "outside": {
+   "tip": "질문이 아니라서 전진하지 않아요",
+   "categories": [
+    {
+     "code": "lack_of_understanding",
+     "label": "이해 부족",
+     "tip": "묻는 대상이 없어 질문으로 세지 않아요"
+    },
+    {
+     "code": "assertion",
+     "label": "진술",
+     "tip": "주장은 질문으로 세지 않아요"
+    },
+    {
+     "code": "request",
+     "label": "요청",
+     "tip": "부탁은 질문으로 세지 않아요"
+    },
+    {
+     "code": "off_topic",
+     "label": "해당 없음",
+     "tip": "수업과 상관없는 말이에요"
+    }
+   ]
+  }
+ }
+}

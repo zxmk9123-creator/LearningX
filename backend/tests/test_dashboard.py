@@ -254,6 +254,92 @@ class DashboardApiTests(unittest.TestCase):
         self.assertEqual(counts["turns"]["total"], 4, "every coached turn counts, sent or not")
         self.assertNotIn("광합성", json.dumps(counts, ensure_ascii=False))
 
+    def test_overview_walks_every_question_as_one_ride(self):
+        student = self.student()
+        first = self.converse(student, [("광합성이 무슨 뜻인가요?", "definition"),
+                                        ("그냥 알려 주세요", "request")])
+        second = self.converse(student, [("광합성과 호흡은 무엇이 다른가요?", "comparison"),
+                                         ("이 그래프에서 무엇을 읽어야 하나요?", "interpretation")])
+        self.submit(student, first)
+        self.submit(student, second)
+        other = self.student()
+        self.submit(other, self.converse(other, [("엽록체는 어떤 역할을 하나요?", "goal_orientation")]))
+
+        body = self.req("GET", f"/v1/sessions/{self.session_id}/dashboard/me/overview", student).json()
+        self.assertEqual([g["id"] for g in body["groups"]], [first, second], "in the order they were asked")
+        self.assertEqual(body["summary"], {"questions": 2, "turns": 4, "moved": 3, "arrived": False,
+                                           "counted": 3, "goal": 10})
+        self.assertEqual([t["turn"] for g in body["groups"] for t in g["turns"]], [1, 2, 3, 4],
+                         "turn numbers run on across questions")
+        self.assertEqual([t["gain_m"] for g in body["groups"] for t in g["turns"]], [100, 0, 200, 300])
+        self.assertEqual(body["growth"]["first"], "광합성이 무슨 뜻인가요?")
+        self.assertEqual(body["growth"]["final"], "이 그래프에서 무엇을 읽어야 하나요?")
+        self.assertEqual(body["growth"]["change"], "deeper")
+        self.assertEqual(body["groups"][1]["change"], "deeper")
+        self.assertEqual(body["groups"][0]["moved"], 1)
+        self.assertEqual(body["mix"]["levels"], {"shallow": 1, "mid": 1, "deep": 1, "none": 1})
+        self.assertEqual({k["label"]: k["count"] for k in body["mix"]["kinds"]},
+                         {"정의": 1, "요청": 1, "비교": 1, "해석": 1})
+        self.assertEqual(sum(k["count"] for k in body["mix"]["kinds"]), 4)
+        self.assertEqual([(s["turn"], s["advanced"]) for s in body["ride"]["stops"]],
+                         [(1, True), (2, False), (3, True), (4, True)])
+        self.assertEqual(body["ride"]["stops"][-1]["to"], 1.0)
+        self.assertEqual(len(body["guide"]["levels"]), 3)
+        self.assertNotIn("엽록체", json.dumps(body, ensure_ascii=False), "nothing of another student")
+        self.assertNotIn("distance_m", json.dumps(body["summary"]))
+
+    def test_overview_arrives_at_the_tenth_question_and_stops_counting(self):
+        student = self.student()
+        words = ["엽록체", "기공", "포도당", "산소", "이산화탄소", "햇빛", "뿌리", "줄기", "잎맥", "물", "엽록소", "세포벽"]
+        for word in words:
+            self.submit(student, self.converse(student, [(f"{word}은 무엇을 가리키는 말인가요?", "definition")]))
+        body = self.req("GET", f"/v1/sessions/{self.session_id}/dashboard/me/overview", student).json()
+        self.assertTrue(body["summary"]["arrived"])
+        self.assertEqual((body["summary"]["counted"], body["summary"]["turns"]), (10, 12))
+        self.assertEqual([g["turns"][0]["gain_m"] for g in body["groups"]][-3:], [100, 0, 0])
+        self.assertEqual(body["ride"]["stops"][-1]["to"], 1.0)
+
+    def test_overview_while_open_lists_sent_questions_only_and_after_close_all(self):
+        student = self.student()
+        sent = self.converse(student, [("광합성이 무슨 뜻인가요?", "definition")])
+        self.submit(student, sent)
+        unsent = self.converse(student, [("광합성과 호흡은 무엇이 다른가요?", "comparison")])
+        url = f"/v1/sessions/{self.session_id}/dashboard/me/overview"
+        body = self.req("GET", url, student).json()
+        self.assertEqual([g["id"] for g in body["groups"]], [sent])
+        self.close_class()
+        body = self.req("GET", url, student).json()
+        self.assertEqual([(g["id"], g["submitted"]) for g in body["groups"]], [(sent, True), (unsent, False)])
+        self.assertEqual(body["session"]["status"], "CLOSED")
+        self.assertEqual(body["summary"]["turns"], 2)
+
+    def test_overview_with_nothing_yet_and_with_legacy_rows(self):
+        student = self.student()
+        url = f"/v1/sessions/{self.session_id}/dashboard/me/overview"
+        empty = self.req("GET", url, student).json()
+        self.assertEqual((empty["groups"], empty["growth"], empty["ride"], empty["highlights"]), ([], None, None, []))
+        self.assertEqual(empty["summary"]["turns"], 0)
+        old = {"mode": "MODEL_VALIDATED", "question_level": "analyze",
+               "follow_up_question": "어떤 근거가 있을까요?", "evidence_refs": [{"id": "p1:b1", "page": 1}]}
+        with patch.object(nit, "coach_question", return_value=old):
+            legacy = self.req("POST", f"/v1/sessions/{self.session_id}/questions", student,
+                              json={"question": "광합성과 호흡은 어떻게 다른가요?"}).json()["id"]
+        self.submit(student, legacy)
+        fresh = self.converse(student, [("광합성이 무슨 뜻인가요?", "definition")])
+        self.submit(student, fresh)
+        body = self.req("GET", url, student).json()
+        self.assertEqual(body["legacy_rows"], 1)
+        self.assertEqual([(g["id"], g["legacy"]) for g in body["groups"]], [(legacy, True), (fresh, False)])
+        self.assertEqual(body["summary"]["turns"], 1, "legacy questions are never walked")
+        self.assertEqual(body["groups"][0]["turns"][0]["text"], "광합성과 호흡은 어떻게 다른가요?")
+        self.assertEqual(body["groups"][1]["turns"][0]["turn"], 1)
+
+    def test_overview_is_the_students_own_and_needs_a_member_of_the_class(self):
+        student = self.student()
+        url = f"/v1/sessions/{self.session_id}/dashboard/me/overview"
+        self.assertEqual(self.req("GET", url).status_code, 401)
+        self.assertEqual(self.req("GET", url, issue_token(self._outsider())).status_code, 403)
+
     def test_no_praise_that_was_not_earned(self):
         student = self.student()
         row_id = self.converse(student, [("광합성의 정의가 뭐예요?", "definition"),
