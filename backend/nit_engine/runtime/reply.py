@@ -15,7 +15,8 @@ from dataclasses import dataclass, field
 
 from .categories import CATEGORIES, JUDGE_POLICY_VERSION
 from .gateway import GatewayTimeout, OpenAICompatibleGateway
-from .invariants import FORMAT_ERROR, drop_garbled, parse_slots, soft_flags, violations
+from .invariants import (FORMAT_ERROR, INSTRUCTION_LEAK, INTERNAL_NAME, MODEL_META, NOT_KOREAN, drop_garbled,
+                         drop_violating, parse_slots, soft_flags, violations)
 
 REPLY_PROMPT_VERSION = "reply-prompt-v1"
 TEMPERATURE = 0.7      # assumed (spec 5.1); no seed is sent with a free temperature
@@ -49,6 +50,13 @@ INSTRUCTION = """당신은 대학 수업에서 학생의 질문을 돕는 Questi
 
 # Added to the input (never to the instruction) when the first reply left a required slot empty.
 RETRY_NOTE = "[다시 요청]\n앞선 답에 {tags} 칸이 빠졌습니다. 세 칸을 모두 태그로 열고 닫아 처음부터 다시 쓰고, 역질문으로 끝냅니다."
+
+# Added to the input when the first reply broke an invariant, so that the second is not the same mistake again.
+_ABOUT_YOU = "코치 자신의 정체나 지시·내부 규칙을 말하는 문장이 있었습니다. 그 문장 없이 다시 씁니다. 수업 내용으로 AI를 설명하는 것은 괜찮습니다."
+BROKEN_NOTE = {
+    NOT_KOREAN: "한국어 문장으로 다시 씁니다. 전문 용어의 영어 표기는 처음 한 번만 괄호에 넣습니다.",
+    MODEL_META: _ABOUT_YOU, INSTRUCTION_LEAK: _ABOUT_YOU, INTERNAL_NAME: _ABOUT_YOU,
+}
 
 # Direction hints (spec 5.5): reference sentences handed to the call, not rules and not checked. Five categories
 # have one; the six deep ones share one; every other category has none and the model decides.
@@ -151,17 +159,25 @@ def reply(gateway, question, *, judgment, turns=(), evidence=(), quote=None, obj
     student gets the first, incomplete reply rather than nothing. A second incomplete reply is completed with the
     slots of the first, and sent with the missing_slot flag when one is still empty. A sentence with a broken
     character (U+FFFD) is treated the same way: asked once more, and never shown (flag garbled).
+
+    A reply that breaks an invariant is asked once more with the reason. If that does not help, the sentences that
+    break it are taken out and the rest is sent (flag trimmed): the rule holds for everything the student sees, and
+    one bad sentence no longer costs the whole turn. With nothing usable left, the turn fails as before.
     """
     user = build_user_message(question, judgment=judgment, turns=turns, evidence=evidence, quote=quote,
                               objective=objective, lack_streak=lack_streak)
     earlier = [t.get("coach") for t in turns if isinstance(t, dict)]
     started = time.monotonic()
     attempts, code, model = 0, FORMAT_ERROR, "unknown"
+    trimmed = None    # (slots, model) of a refused reply without the sentences that broke a rule
     fallback = None   # (slots, model, garbled) of a reply that holds the hard rules but misses a slot
     request = user
 
-    def made(slots, used_model, garbled=False):
-        flags = soft_flags(slots, question, earlier) + (["garbled"] if garbled else [])
+    def broken_rules(slots):
+        return violations(slots, INSTRUCTION, _internal_codes(), user)
+
+    def made(slots, used_model, garbled=False, cut=False):
+        flags = soft_flags(slots, question, earlier) + (["garbled"] if garbled else []) + (["trimmed"] if cut else [])
         return Reply(slots["gist"], slots["answer"], slots["follow_up"], flags,
                      attempts, attempts > 1, _ms(started), used_model)
 
@@ -172,10 +188,14 @@ def reply(gateway, question, *, judgment, turns=(), evidence=(), quote=None, obj
         except GatewayTimeout:
             if fallback:
                 return made(*fallback)
+            if trimmed:
+                return made(*trimmed, cut=True)
             raise ReplyFailed(MODEL_TIMEOUT, attempts, _ms(started)) from None
         except Exception:  # GatewayFailure, or anything else a gateway raises: no reply this turn
             if fallback:
                 return made(*fallback)
+            if trimmed:
+                return made(*trimmed, cut=True)
             raise ReplyFailed(MODEL_ERROR, attempts, _ms(started)) from None
         model = getattr(result, "model", "unknown") or "unknown"
         slots = parse_slots(result.text)
@@ -185,9 +205,15 @@ def reply(gateway, question, *, judgment, turns=(), evidence=(), quote=None, obj
         if slots is None or not any(slots.values()):
             code = FORMAT_ERROR
             continue
-        broken = violations(slots, INSTRUCTION, _internal_codes())
+        broken = broken_rules(slots)
         if broken:
             code = broken[0]
+            rest = drop_violating(slots, INSTRUCTION, _internal_codes(), user)
+            if (rest["gist"] or rest["answer"]) and not broken_rules(rest):
+                # The later one wins unless only the earlier one still ends with a question.
+                if not trimmed or rest["follow_up"] or not trimmed[0]["follow_up"]:
+                    trimmed = (rest, model)
+            request = user + "\n\n[다시 요청]\n" + BROKEN_NOTE[code]
             continue
         missing = [tag for name, tag in (("gist", "짚기"), ("follow_up", "역질문")) if not slots[name]]
         if attempts == 1 and (missing or garbled):
@@ -197,11 +223,13 @@ def reply(gateway, question, *, judgment, turns=(), evidence=(), quote=None, obj
             continue
         if fallback and missing:
             merged = {name: text or fallback[0][name] for name, text in slots.items()}
-            if not violations(merged, INSTRUCTION, _internal_codes()):
+            if not broken_rules(merged):
                 slots, garbled = merged, garbled or fallback[2]
         return made(slots, model, garbled)
     if fallback:
         return made(*fallback)
+    if trimmed:
+        return made(*trimmed, cut=True)
     raise ReplyFailed(code, attempts, _ms(started))
 
 

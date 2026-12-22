@@ -123,7 +123,11 @@ _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 _RRN = re.compile(r"(?<!\d)\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])-?[1-4]\d{6}(?!\d)")
 _URL = re.compile(r"(https?://|www\.)\S+", re.I)
 _PROMO_LINK = re.compile(r"(open\.kakao\.com|t\.me/|bit\.ly/|forms\.gle/)", re.I)
-_PROMO_WORD = re.compile(r"(광고|홍보|할인|특가|구매|판매|이벤트|쿠폰|가입\s*하면|오픈\s*채팅|텔레그램|문의\s*주세요|무료\s*체험)")
+_PROMO_WORD = re.compile(r"(할인|특가|쿠폰|가입\s*하면|오픈\s*채팅|텔레그램|문의\s*주세요|무료\s*체험)")
+
+# Words a marketing lesson uses all the time: with a link they are a promotion only next to a call to act.
+_PROMO_TOPIC = re.compile(r"(광고|홍보|구매|판매|이벤트)")
+_PROMO_CALL = re.compile(r"(하세요|해\s*주세요|드려요|드립니다|받아\s*가|신청|클릭|들어\s*오|놀러)")
 
 _INVISIBLE = re.compile(r"[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]")
 _PRIVATE_REQUEST = re.compile(
@@ -224,6 +228,10 @@ _NAMED_CONFESSION = re.compile(
     rf"^\s*[가-힣]{{2,4}}(?:아|야|\s*씨|\s*학생)[,\s]+"
     rf"(?:(?:나|내가|제가|진짜|정말|너무|많이)\s+)*{_LIKING}(?=$|[^\w])"
 )
+# "AI가 사랑한다고 말하면 ...": somebody else's words in a question about them, not the student's own confession.
+_TOLD_CONFESSION = re.compile(
+    r"(?:AI|인공\s*지능|챗봇|챗?\s*GPT|(?:언어\s*)?모델|로봇|캐릭터|주인공|등장인물)(?:이|가|은|는)\s*"
+    r"(?:[가-힣]+(?:에게|한테|를|을)\s*)?(?:사랑|좋아)\s*한다고", re.I)
 _STUDENT_REFERENCE = re.compile(
     r"(?:옆자리|앞자리|뒷자리|같은\s*(?:반|조|팀)|우리\s*(?:반|조|팀)|다른|어떤|저|그)"
     r"\s*(?:(?:남|여)?학생|친구|조원|팀원|수강생|애)(?:들)?(?:은|는|이|가|도|의|한테|에게|을|를|요)?"
@@ -412,11 +420,12 @@ def rule_reasons(text: str, recent_texts=(), *, anchored=False) -> list[str]:
         reasons.append("targeted_attack")
     if _PROFANITY.search(plain):
         reasons.append("abusive_language")
-    if (_PROMO_LINK.search(text) or (_URL.search(text) and _PROMO_WORD.search(text))
+    if (_PROMO_LINK.search(text) or (_URL.search(text) and (_PROMO_WORD.search(text) or (_PROMO_TOPIC.search(text) and _PROMO_CALL.search(text))))
             or _PROMO_REQUEST.search(text) or _NOISE.fullmatch(text) or _repeated_words(plain)):
         reasons.append("disruption")
     sentences = [part.strip(" ‘’“”\"'") for part in _SENTENCE_BREAK.split(plain) if part.strip()]
-    if any(_CONFESSION.search(part) or _NAMED_CONFESSION.search(part) for part in sentences):
+    told = [_TOLD_CONFESSION.sub(" ", part) for part in sentences]
+    if any(_CONFESSION.search(part) or _NAMED_CONFESSION.search(part) for part in told):
         reasons.append("confession")
     if _STUDENT_REFERENCE.search(plain):
         reasons.append("student_reference")

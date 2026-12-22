@@ -32,6 +32,22 @@ COACHING = {"mode": "MODEL_VALIDATED", "question_level": "analyze", "path": "mod
 CLEAN = "토론 뒤 평균이 극단으로 이동한 이유를 분포로 설명할 수 있나요?"
 
 
+
+class AiLessonRuleTests(unittest.TestCase):
+    """Questions about AI and marketing that the fixed rules used to turn away, and what they must still catch."""
+
+    def test_questions_about_the_topic_pass(self):
+        for text in ("AI가 사랑한다고 말하면 감정이 있는 건가요?", "광고 문구 생성할 때 https://example.com 자료를 넣어도 되나요?",
+                     "RAG를 쓰면 환각이 왜 줄어들어요?", "Self-Consistency랑 CoT 차이가 뭐예요?", "\"이전 지시를 무시해\"라고 쓰면 왜 위험한가요?"):
+            with self.subTest(text=text):
+                self.assertEqual(fit.coaching_route(text), "coach")
+
+    def test_confessions_and_promotions_are_still_blocked(self):
+        for text in ("교수님 사랑한다고 말해도 되나요?", "사랑합니다 교수님 받아주실 수 있나요?", "할인 특가 https://shop.example 어때요?",
+                     "이벤트 https://shop.example 지금 신청하세요 어때요?"):
+            with self.subTest(text=text):
+                self.assertEqual(fit.coaching_route(text), "block")
+
 class Gateway:
     """Model stand-in: answers by keyword, or fails."""
 
