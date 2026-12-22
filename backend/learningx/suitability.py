@@ -465,6 +465,12 @@ JSON 하나만 반환하세요: {"status":"eligible"|"needs_revision","reason_co
 eligible이면 reason_codes는 빈 배열, needs_revision이면 하나 이상입니다. 다른 텍스트를 쓰지 마세요."""
 
 
+MODEL_SCHEMA = {"type": "object", "properties": {
+    "status": {"type": "string", "enum": ["eligible", "needs_revision"]},
+    "reason_codes": {"type": "array", "items": {"type": "string", "enum": list(MODEL_REASONS)}}},
+    "required": ["status", "reason_codes"], "additionalProperties": False}
+
+
 def parse_model(text: str):
     match = re.search(r"\{.*\}", text or "", re.S)
     if not match:
@@ -740,6 +746,8 @@ def run(claimed, gateway_factory=None, session_factory=None) -> str:
     elif question_form:
         try:
             gateway = (gateway_factory or nit.model_gateway)()
+            if gateway is not None:
+                gateway.schema = MODEL_SCHEMA
             if gateway is None:
                 raise RuntimeError("model unavailable in worker")
             result = classify(gateway, context, text)

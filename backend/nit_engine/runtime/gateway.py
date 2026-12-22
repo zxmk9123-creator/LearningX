@@ -10,6 +10,7 @@ import os
 import re
 import socket
 import time
+import urllib.parse
 import urllib.request
 import urllib.error
 from dataclasses import dataclass
@@ -84,6 +85,11 @@ CLAUDE_THINKING_ROOM = 2048        # extra output tokens for a model that always
 _FENCE = re.compile(r'^\s*```(?:json)?\s*(.*?)\s*```\s*$', re.S)
 
 
+def _is_anthropic(url):
+    host = (urllib.parse.urlsplit(url or '').hostname or '').lower()
+    return host == 'anthropic.com' or host.endswith('.anthropic.com')
+
+
 def permanent(exc):
     return not isinstance(exc, GatewayTimeout) and exc.status in PERMANENT_STATUS
 
@@ -108,7 +114,7 @@ class OpenAICompatibleGateway:
     """
     def __init__(self, base_url=None, api_key=None, model=None, timeout=None, opener=None,
                  max_tokens=650, json_mode=True, seed=None, budget=None, patient=False, temperature=0,
-                 fallback_models=None):
+                 fallback_models=None, schema=None):
         explicit = bool(base_url or api_key or model)
         self.claude_key = '' if explicit else os.environ.get('ANTHROPIC_API_KEY', '').strip()
         self.claude_model = os.environ.get('NIT_CLAUDE_MODEL', '').strip() or CLAUDE_MODEL
@@ -116,6 +122,19 @@ class OpenAICompatibleGateway:
         self.base_url = base_url or os.environ.get('NIT_LLM_BASE_URL')
         self.api_key = api_key or os.environ.get('NIT_LLM_API_KEY')
         self.model = model or os.environ.get('NIT_LLM_MODEL')
+        self.schema = schema     # JSON schema of the answer; only Claude is held to it
+        # Claude's OpenAI-compatible endpoint answers 400 to json_object and to a temperature below 1, and it cannot
+        # cache. So a Claude address or key placed in NIT_LLM_* is used through the native API instead, and a
+        # Claude key is never sent to another provider's address.
+        claude_address = _is_anthropic(self.base_url)
+        if claude_address or (self.api_key or '').strip().startswith('sk-ant-'):
+            if explicit:
+                raise GatewayFailure('Use ANTHROPIC_API_KEY for Claude, not the OpenAI-compatible settings')
+            _log.warning('llm_config_claude_in_compatible_settings: using the native Claude API, no fallback')
+            self.claude_key = self.claude_key or (self.api_key or '').strip()
+            if not os.environ.get('NIT_CLAUDE_MODEL', '').strip() and (self.model or '').startswith('claude-'):
+                self.claude_model = self.model
+            self.base_url = self.api_key = None
         # timeout: how long the first call may take. budget: how long generate() may take in all, a second
         # call after a timeout included (0 = never call again after a timeout). Env: NIT_LLM_TIMEOUT, NIT_LLM_BUDGET.
         self.timeout = _seconds('NIT_LLM_TIMEOUT', FIRST_TIMEOUT_S) if timeout is None else timeout
@@ -175,7 +194,10 @@ class OpenAICompatibleGateway:
         return ModelResult(result.text, result.provider, result.model, int((time.monotonic() - started) * 1000))
 
     def _claude_once(self, system, user, timeout):
-        payload = {'model': self.claude_model, 'max_tokens': self.max_tokens, 'system': system,
+        # The instruction is the same for every student, so it is cached (5 minutes, renewed by each use); the
+        # student's words come after it and are never part of the cached prefix. Too short a text is just not cached.
+        payload = {'model': self.claude_model, 'max_tokens': self.max_tokens,
+                   'system': [{'type': 'text', 'text': system, 'cache_control': {'type': 'ephemeral'}}],
                    'messages': [{'role': 'user', 'content': user}]}
         if self.claude_model.startswith('claude-haiku-5-5'):
             payload['thinking'] = {'type': 'disabled'}   # answers are short and a student is waiting
@@ -183,8 +205,22 @@ class OpenAICompatibleGateway:
             # Newer models always think and reject "disabled": keep it short and leave room for the answer.
             payload['output_config'] = {'effort': 'low'}
             payload['max_tokens'] += CLAUDE_THINKING_ROOM
-        body = self._send(CLAUDE_URL, {'x-api-key': self.claude_key, 'anthropic-version': CLAUDE_VERSION},
-                          payload, timeout)
+        if self.json_mode and self.schema:
+            payload.setdefault('output_config', {})['format'] = {'type': 'json_schema', 'schema': self.schema}
+        headers = {'x-api-key': self.claude_key, 'anthropic-version': CLAUDE_VERSION}
+        started = time.monotonic()
+        try:
+            body = self._send(CLAUDE_URL, headers, payload, timeout)
+        except GatewayFailure as exc:
+            # A model that rejects the schema gets one call without it: the instruction asks for JSON as well.
+            left = timeout - (time.monotonic() - started)
+            if exc.status != 400 or 'format' not in payload.get('output_config', {}) or left < 1:
+                raise
+            _log.warning('llm_primary_schema_rejected provider=anthropic status=400')
+            payload['output_config'].pop('format')
+            if not payload['output_config']:
+                payload.pop('output_config')
+            body = self._send(CLAUDE_URL, headers, payload, left)
         try:
             if body.get('stop_reason') == 'refusal':
                 raise GatewayFailure('Provider refused')
@@ -194,7 +230,7 @@ class OpenAICompatibleGateway:
         if not text.strip():
             raise GatewayFailure('Empty model response')
         if self.json_mode:
-            # There is no JSON mode without a schema: drop a code fence, and let the fallback answer
+            # Without a schema Claude has no JSON mode: drop a code fence, and let the fallback answer
             # when Claude added words around the object.
             fenced = _FENCE.match(text)
             text = fenced.group(1) if fenced else text
@@ -202,6 +238,10 @@ class OpenAICompatibleGateway:
                 json.loads(text)
             except ValueError:
                 raise GatewayFailure('Non-JSON model response') from None
+        usage = body.get('usage') if isinstance(body.get('usage'), dict) else {}
+        _log.info('llm_primary_ok provider=anthropic model=%s input=%s cache_read=%s cache_write=%s output=%s',
+                  self.claude_model, *(usage.get(k, 0) for k in (
+                      'input_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens', 'output_tokens')))
         return ModelResult(text, 'anthropic', str(body.get('model') or self.claude_model))
 
     def _generate_fallback(self, system, user, started):
