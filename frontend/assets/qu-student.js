@@ -350,13 +350,21 @@
     return node;
   }
 
+  // The closing line after the last question's reply: congratulations with the distance reached (km), else the plain arrival line.
+  function arrivalText(event) {
+    const copy = rideCopy();
+    const m = event.journey && event.journey.meters;
+    if (!window.QU.ride || !Number.isFinite(m) || !copy.congrats) return copy.arrived;
+    return `${copy.congrats(window.QU.ride.core.formatKm(m))} ${copy.arrivedLine}`;
+  }
+
   // The new reply format (stage 3a): three slots and a judgment. Old rows without `reply` use the old renderers.
   function renderRide(c, draft) {
     const event = window.QU.ride ? window.QU.ride.decide(c) : { type: 'ignore', why: 'engine' };
     if (event.type === 'fail') return showOutage(event.kind);   // a failure the server reports as a status
     playRide(event);
     replyBubble(c.reply, c.evidence_refs);
-    if (event.type === 'advance' && event.arrive && rideCopy()) statusBubble(rideCopy().arrived, 'arrived');
+    if (event.type === 'advance' && event.arrive && rideCopy()) statusBubble(arrivalText(event), 'arrived');
     if (!draft) $('q-input').placeholder = '내 생각을 이어서 적어 보세요';
   }
   // The server could not answer (judge or reply failed, offline, timed out): status only, nothing made up.
