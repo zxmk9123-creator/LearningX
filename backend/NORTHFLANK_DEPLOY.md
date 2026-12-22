@@ -55,6 +55,7 @@ Set these through Northflank Secret Groups (NEVER GitHub, Dockerfile, build args
 - NIT_WORKER_POLL_SECONDS: 2 by default for the worker (optional)
 - NIT_LLM_BASE_URL, NIT_LLM_MODEL, NIT_LLM_API_KEY: actual verified model provider configuration, server only
   - NIT_LLM_TIMEOUT (default 45, seconds per call), NIT_LLM_COACH_CEILING (default 300; 0 = no ceiling) and NIT_LLM_BUDGET (default 75): student coaching calls the model again after a timeout or a transient error until an answer comes, at most NIT_LLM_COACH_CEILING seconds in all; the router sends each new call to another provider. NIT_LLM_BUDGET only applies to short-lease callers (one more call after a timeout). Student pages wait 330 s.
+  - ANTHROPIC_API_KEY (optional): makes Claude the first choice for judgments, replies and suitability checks, with NIT_LLM_* as the fallback. Claude gets one call of at most NIT_CLAUDE_TIMEOUT seconds (default 15); any failure moves the turn to NIT_LLM_* and logs `llm_primary_failed` with the HTTP status only. NIT_CLAUDE_MODEL defaults to `claude-haiku-5-5`. Never put this key in NIT_LLM_API_KEY: that value is sent to NIT_LLM_BASE_URL. Remove the variable to go back to NIT_LLM_* only.
   - Question suitability checks run on a thread inside the worker. When the API has a model configured, give the worker the same three values; otherwise model checks end as `check_unavailable` (students can retry). Without a model on the API, checks use rules only and clean questions are sendable.
 - Single and batch question submission both require an eligible current revision.
 
