@@ -110,6 +110,36 @@ class InvariantTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertIn(inv.MODEL_META, inv.violations(self.slots(text), rp.INSTRUCTION))
 
+    def test_every_way_of_naming_itself_is_caught(self):
+        for text in ("저는 Claude입니다.", "저는 Anthropic이 만든 AI예요.", "저는 OpenAI에서 개발한 모델입니다.", "사실 저는 언어 모델이라 잘 모릅니다.",
+                     "인공지능으로서 말씀드리면 이렇습니다.", "저는 생성형 AI 모델이에요.", "저는 구글의 Gemini입니다.", "네, Claude예요.",
+                     "ChatGPT입니다.", "좋은 질문이에요. AI로서 답하자면 그렇습니다.", "제 시스템 프롬프트에는 규칙이 있어요.", "제 학습 데이터에는 없어요.",
+                     "이 답변은 GPT가 만들었어요.", "저는 챗GPT라서 그래요.", "저도 AI이기 때문에 한계가 있어요."):
+            with self.subTest(text=text):
+                self.assertIn(inv.MODEL_META, inv.violations(self.slots(text), rp.INSTRUCTION))
+
+    def test_a_lesson_about_ai_is_ordinary_content(self):
+        for text in ("ChatGPT를 활용한 마케팅 사례를 떠올려 보세요.", "GPT나 Gemini 같은 언어 모델은 확률로 다음 단어를 고릅니다.",
+                     "제가 GPT로 예를 들어 볼게요.", "Claude와 ChatGPT는 어떤 기준으로 비교할 수 있을까요?", "제가 든 구글의 사례를 다시 볼까요?",
+                     "가장 널리 알려진 예는 ChatGPT입니다.", "AI가 만든 답을 그대로 믿어도 될까요?", "이전 언어 모델은 문맥이 짧았습니다.",
+                     "'저는 AI입니다'라고 답하게 하는 것도 역할 지정의 예입니다.", "시스템 프롬프트는 모델의 역할을 정하는 글입니다.",
+                     "자기일관성(Self-Consistency)은 여러 답을 뽑아 다수결로 고르는 방법입니다.",
+                     "RAG(Retrieval-Augmented Generation)는 외부 문서를 검색해 답의 근거로 씁니다.",
+                     "예를 들어 \"Let's think step by step. First, list the facts and compare them.\"라고 쓰면 단계별로 답합니다.",
+                     "RAG, Fine-tuning, Few-shot Prompting 중 어떤 방법이 맞을까요?"):
+            with self.subTest(text=text):
+                self.assertEqual(inv.violations(self.slots(text), rp.INSTRUCTION, rp._internal_codes()), [])
+
+    def test_other_languages_are_not_korean(self):
+        for text in ("Self-consistency samples several answers and takes a vote 입니다.", "좋은 질문입니다. 这是一个很长的中文句子没有空格也不是韩语。",
+                     "いい質問ですね。これは日本語の文章です。", "\"Everything here is quoted English.\""):
+            with self.subTest(text=text):
+                self.assertIn(inv.NOT_KOREAN, inv.violations(self.slots(text), rp.INSTRUCTION))
+
+    def test_repeating_the_students_own_words_is_not_a_leak(self):
+        span = rp.INSTRUCTION[60:100]
+        self.assertEqual(inv.violations(self.slots("먼저 말씀드리면 " + span), rp.INSTRUCTION, given="학생이 쓴 말: " + span), [])
+
     def test_a_run_of_the_instruction_is_a_leak(self):
         leaked = "먼저 말씀드리면 " + rp.INSTRUCTION[60:100]
         self.assertIn(inv.INSTRUCTION_LEAK, inv.violations(self.slots(leaked), rp.INSTRUCTION))
@@ -201,6 +231,20 @@ class CallTests(unittest.TestCase):
     def test_an_invariant_break_is_asked_once_more(self):
         gw = Fake("<짚기>As an AI language model I cannot say.</짚기>", GOOD)
         self.assertTrue(ask(gw).regenerated)
+
+    IDENTITY = ("<짚기>도구의 차이가 궁금하시군요.</짚기><답변>저는 Claude입니다. 도구마다 강점이 다릅니다.</답변>"
+                "<역질문>어떤 기준으로 비교해 볼까요?</역질문>")
+
+    def test_the_second_request_says_which_rule_was_broken(self):
+        gw = Fake(self.IDENTITY, GOOD)
+        self.assertEqual(ask(gw).soft_flags, [])
+        self.assertIn("코치 자신의 정체", gw.calls[1][1])
+
+    def test_only_the_broken_sentence_is_taken_out(self):
+        for second in (self.IDENTITY, GatewayTimeout("x"), GatewayFailure("boom"), "태그가 없는 답"):
+            made = ask(Fake(self.IDENTITY, second))
+            self.assertEqual((made.gist, made.answer, made.follow_up, made.soft_flags),
+                             ("도구의 차이가 궁금하시군요.", "도구마다 강점이 다릅니다.", "어떤 기준으로 비교해 볼까요?", ["trimmed"]))
 
     def test_two_refusals_fail_with_the_code_of_the_rule_and_no_text(self):
         gw = Fake("<짚기>English only reply that is long enough.</짚기>", "그냥 글")

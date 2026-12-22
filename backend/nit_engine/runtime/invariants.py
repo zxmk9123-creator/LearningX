@@ -12,7 +12,8 @@ Nothing here keeps or returns the text of a reply except the parsed slots handed
 import re
 import unicodedata
 
-HANGUL_RATIO = 0.6      # share of Hangul among the letters of the three slots (spec 8.1, assumed)
+KOREAN_WORDS = 0.4      # share of words with Hangul in them; technical English may sit between them
+FOREIGN_SCRIPT = 0.3    # share of letters that are neither Hangul nor Latin (Chinese, Japanese, ...)
 INSTRUCTION_SPAN = 20   # a run this long taken word for word from the instruction is a leak (spec 8.1, assumed)
 ECHO_AT = 0.8           # bigram overlap at or above which a text only gives another one back (spec 8.2, assumed)
 MIN_ECHO_LENGTH = 8     # a shorter student question is too small to call an echo
@@ -28,10 +29,28 @@ FORMAT_ERROR = "reply_format"
 
 _HANGUL = re.compile(r"[가-힣]")
 _LETTER = re.compile(r"[^\W\d_]")
+_LATIN = re.compile(r"[A-Za-z\u00c0-\u024f\u0370-\u03ff]")   # with Greek: symbols in formulas
+# Examples and glosses: a term in brackets, a quoted prompt. They are what the lesson is about, not the coach's voice.
+_ASIDE = re.compile(r"\([^()]*\)|`[^`]*`|\"[^\"]*\"|“[^”]*”|‘[^’]*’|「[^」]*」|(?<!\w)'.+?'(?![A-Za-z])")
+# A quotation the sentence talks ABOUT ('저는 AI입니다'라고 답하게 하면 ...): a particle or a comma follows it.
+_MENTION = re.compile(r"(?:`[^`]*`|\"[^\"]*\"|“[^”]*”|‘[^’]*’|「[^」]*」|(?<!\w)'.+?'(?![A-Za-z]))(?=\s?[가-힣,])")
 # Moved from the old guardrails (spec 8.1 (a)).
-# A Korean particle can follow the name directly ("Qwen이"), so the edges are "no ASCII letter", not \b.
-_META = re.compile(r"(?i)(?<![a-z])(?:as an ai|language model|chatgpt|gpt|claude|qwen|llama|gemini)(?![a-z])"
-                   r"|인공지능으로서|언어\s*모델|저는\s*AI")
+# Only the coach talking about ITSELF is blocked. A lesson can be about AI, so the names of models and words such as
+# "언어 모델" are ordinary content; what gives the identity away is a first person or "this answer" next to them.
+_NAME = (r"(?:(?:대규모\s*|거대\s*|생성형\s*)?(?:AI|인공지능|언어\s*모델|LLM)(?:\s*(?:언어\s*)?모델|\s*챗봇|\s*어시스턴트|\s*비서|\s*코치)?"
+         r"|(?:chat|챗)\s*(?:gpt|지피티)|gpt(?:-?\d[\w.]*)?|claude|클로드|qwen|llama|gemini|제미나이)")
+_MAKER = r"(?:openai|오픈\s*AI|anthropic|앤트로픽|앤스로픽|google|구글|meta|메타|alibaba|알리바바)"
+_ME = r"(?<![가-힣])(?:저는|전|저도|제가|저\s*역시|저의\s*정체는|제\s*정체는|나는|난|내가|본\s*코치는|이\s*코치는)"
+_IS = r"(?:이?에요|예요|입니다|이?라서|이?라고\s*(?:합니다|해요)|이?라\s|이기\s*때문|(?:으)?로서|이고|이며|이?지만|인데|이?라는\s*(?:점|한계))"
+_META = re.compile(
+    rf"(?i){_ME}[,\s]*(?:[가-힣]+\s+){{0,3}}{_NAME}\s*{_IS}"
+    rf"|{_ME}[,\s]*(?:[가-힣]+\s+){{0,2}}{_MAKER}(?:이|가|에서|의)?\s*(?:만든|만들어|개발|학습|훈련|제작|{_NAME})"
+    rf"|(?:^|[.!?]\s+)(?:(?:네|예|맞아요|맞습니다|사실|아니요)[,.\s]+)?{_NAME}(?:이?에요|예요|입니다|이?라고\s*합니다)(?=[.!?\s]|$)"
+    rf"|(?:^|[.!?]\s+){_NAME}(?:으)?로서[,\s]"
+    rf"|(?:^|[.!?]\s+){_NAME}(?:이|가)\s*(?:만든|작성한|생성한|쓴)\s*(?:답|답변|응답|글)(?:이에요|예요|입니다)"
+    rf"|(?<![가-힣])(?:이|제|지금)\s*(?:답|답변|응답|대화)(?:은|는)\s*(?:[가-힣]+\s+){{0,2}}{_NAME}(?:이|가)\s"
+    r"|(?<![가-힣])(?:제|저의)\s*(?:학습\s*데이터|시스템\s*(?:프롬프트|지시)|내부\s*(?:규칙|지시))"
+    r"|(?<![a-z])(?:as an ai|i(?:\s+a|['’])m\s+(?:an?\s+)?(?:ai|language model|chatgpt|gpt|claude|qwen|llama|gemini))(?![a-z])")
 # Internal names: the category codes with an underscore, the policy and prompt versions, the tag rule itself.
 # One-word codes ("example", "definition") are ordinary English words and are not matched (assumed).
 _INTERNAL_FIXED = re.compile(r"(?i)question-category|judge-prompt|reply-prompt|nit_coaching|root_policy"
@@ -97,17 +116,41 @@ def drop_garbled(slots):
             for name, text in slots.items()}, True
 
 
-def violations(slots, instruction, internal_codes=()):
-    """Codes of the invariants this reply breaks, in a fixed order. Empty when it holds."""
+def is_korean(text):
+    """Whether a reply is written in Korean. Counted by word, without examples in quotes and glosses in brackets, so
+    that "RAG(Retrieval-Augmented Generation)는 ..." is Korean and an English sentence with one Korean word is not."""
+    letters = _LETTER.findall(text)
+    if not letters or not _HANGUL.search(text):
+        return False
+    foreign = sum(1 for c in letters if not _HANGUL.match(c) and not _LATIN.match(c))
+    if foreign / len(letters) >= FOREIGN_SCRIPT:
+        return False
+    plain = _ASIDE.sub(" ", text)
+    words = [w for w in (plain if _LETTER.search(plain) else text).split() if _LETTER.search(w)]
+    return sum(1 for w in words if _HANGUL.search(w)) / len(words) >= KOREAN_WORDS
+
+
+def drop_violating(slots, instruction, internal_codes=(), given=""):
+    """The slots without the sentences that break an invariant by themselves."""
+    return {name: " ".join(s for s in _SENTENCE.split(text)
+                           if not violations({"gist": s}, instruction, internal_codes, given)) if text else ""
+            for name, text in slots.items()}
+
+
+def violations(slots, instruction, internal_codes=(), given=""):
+    """Codes of the invariants this reply breaks, in a fixed order. Empty when it holds.
+
+    given is the input of the call (the student's words and the lesson): repeating that is not a leak.
+    """
     joined = " ".join(slots.get(name, "") for name, _ in SLOT_TAGS)
     found = []
-    letters = _LETTER.findall(joined)
-    if not letters or len(_HANGUL.findall(joined)) / len(letters) < HANGUL_RATIO:
+    if not is_korean(joined):
         found.append(NOT_KOREAN)
-    if _META.search(joined):
+    if _META.search(_MENTION.sub(" ", joined)):
         found.append(MODEL_META)
-    reply, source = squash(joined), squash(instruction)
+    reply, source, known = squash(joined), squash(instruction), squash(given)
     if len(reply) >= INSTRUCTION_SPAN and any(reply[i:i + INSTRUCTION_SPAN] in source
+                                              and reply[i:i + INSTRUCTION_SPAN] not in known
                                               for i in range(len(reply) - INSTRUCTION_SPAN + 1)):
         found.append(INSTRUCTION_LEAK)
     lowered = joined.lower()
