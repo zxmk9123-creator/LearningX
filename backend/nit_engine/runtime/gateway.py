@@ -5,12 +5,16 @@ Never put secrets in logs or return provider text without schema/policy checks.
 import contextlib
 import contextvars
 import json
+import logging
 import os
+import re
 import socket
 import time
 import urllib.request
 import urllib.error
 from dataclasses import dataclass
+
+_log = logging.getLogger("uvicorn.error")
 
 
 class GatewayFailure(Exception):
@@ -69,6 +73,17 @@ def turn_deadline(seconds):
         _DEADLINE.reset(token)
 
 
+# First choice: Claude through Anthropic's Messages API, used when ANTHROPIC_API_KEY is set. It gets ONE call of
+# at most NIT_CLAUDE_TIMEOUT seconds; any failure (timeout, bad key, no credit, rate limit, overload, refusal)
+# hands the turn to the OpenAI-compatible provider (FreeLLMAPI) with the time that is left.
+CLAUDE_URL = 'https://api.anthropic.com/v1/messages'
+CLAUDE_VERSION = '2026-10-21'      # this version has no temperature, top_p, top_k; there is no seed either
+CLAUDE_MODEL = 'claude-haiku-5-5'
+CLAUDE_TIMEOUT_S = 15
+CLAUDE_THINKING_ROOM = 2048        # extra output tokens for a model that always thinks
+_FENCE = re.compile(r'^\s*```(?:json)?\s*(.*?)\s*```\s*$', re.S)
+
+
 def permanent(exc):
     return not isinstance(exc, GatewayTimeout) and exc.status in PERMANENT_STATUS
 
@@ -86,11 +101,18 @@ class ModelResult:
 class OpenAICompatibleGateway:
     """FreeLLMAPI-compatible when configured to its actual OpenAI-compatible base URL.
 
+    With ANTHROPIC_API_KEY set, generate() asks Claude first and uses this provider as the fallback. A caller
+    that names a base URL, key or model itself gets exactly that provider, never Claude.
+
     URL/model/key are explicit server configuration, not defaults inferred from a brand.
     """
     def __init__(self, base_url=None, api_key=None, model=None, timeout=None, opener=None,
                  max_tokens=650, json_mode=True, seed=None, budget=None, patient=False, temperature=0,
                  fallback_models=None):
+        explicit = bool(base_url or api_key or model)
+        self.claude_key = '' if explicit else os.environ.get('ANTHROPIC_API_KEY', '').strip()
+        self.claude_model = os.environ.get('NIT_CLAUDE_MODEL', '').strip() or CLAUDE_MODEL
+        self.claude_timeout = _seconds('NIT_CLAUDE_TIMEOUT', CLAUDE_TIMEOUT_S) or CLAUDE_TIMEOUT_S
         self.base_url = base_url or os.environ.get('NIT_LLM_BASE_URL')
         self.api_key = api_key or os.environ.get('NIT_LLM_API_KEY')
         self.model = model or os.environ.get('NIT_LLM_MODEL')
@@ -120,7 +142,10 @@ class OpenAICompatibleGateway:
         self.seed = None if str(seed).strip().lower() in ('', 'off', 'none') else int(seed)
         if not (64 <= self.max_tokens <= 2048):
             raise GatewayFailure('max_tokens must be between 64 and 2048')
+        self.url = None
         if not (self.base_url and self.api_key and self.model):
+            if self.claude_key:
+                return   # Claude alone, without a fallback
             raise GatewayFailure('NIT_LLM_BASE_URL, NIT_LLM_API_KEY, NIT_LLM_MODEL are required')
         if not self.base_url.startswith('https://') and not os.environ.get('NIT_ALLOW_LOCAL_HTTP') == '1':
             raise GatewayFailure('HTTPS base URL required (local HTTP only with explicit development opt-in)')
@@ -128,6 +153,58 @@ class OpenAICompatibleGateway:
 
     def generate(self, system, user):
         started = time.monotonic()
+        if not self.claude_key:
+            return self._generate_fallback(system, user, started)
+        try:
+            timeout = self.claude_timeout
+            left = self._time_left(started) if self.patient else None
+            if left is not None:
+                if left <= 0:
+                    raise GatewayTimeout('Turn deadline exceeded')
+                timeout = max(1, min(timeout, left))
+            result = self._claude_once(system, user, timeout)
+        except GatewayFailure as exc:
+            # Status or kind only: never the student's words, the provider's text or the key.
+            _log.warning('llm_primary_failed provider=anthropic status=%s kind=%s fallback=%s',
+                         exc.status, type(exc).__name__, bool(self.url))
+            if not self.url:
+                raise
+            result = self._generate_fallback(system, user, started)
+            return ModelResult(result.text, result.provider, result.model,
+                               int((time.monotonic() - started) * 1000), True, result.attempts + 1)
+        return ModelResult(result.text, result.provider, result.model, int((time.monotonic() - started) * 1000))
+
+    def _claude_once(self, system, user, timeout):
+        payload = {'model': self.claude_model, 'max_tokens': self.max_tokens, 'system': system,
+                   'messages': [{'role': 'user', 'content': user}]}
+        if self.claude_model.startswith('claude-haiku-5-5'):
+            payload['thinking'] = {'type': 'disabled'}   # answers are short and a student is waiting
+        else:
+            # Newer models always think and reject "disabled": keep it short and leave room for the answer.
+            payload['output_config'] = {'effort': 'low'}
+            payload['max_tokens'] += CLAUDE_THINKING_ROOM
+        body = self._send(CLAUDE_URL, {'x-api-key': self.claude_key, 'anthropic-version': CLAUDE_VERSION},
+                          payload, timeout)
+        try:
+            if body.get('stop_reason') == 'refusal':
+                raise GatewayFailure('Provider refused')
+            text = ''.join(block['text'] for block in body['content'] if block.get('type') == 'text')
+        except (AttributeError, KeyError, TypeError) as exc:
+            raise GatewayFailure('Provider error: ' + type(exc).__name__) from exc
+        if not text.strip():
+            raise GatewayFailure('Empty model response')
+        if self.json_mode:
+            # There is no JSON mode without a schema: drop a code fence, and let the fallback answer
+            # when Claude added words around the object.
+            fenced = _FENCE.match(text)
+            text = fenced.group(1) if fenced else text
+            try:
+                json.loads(text)
+            except ValueError:
+                raise GatewayFailure('Non-JSON model response') from None
+        return ModelResult(text, 'anthropic', str(body.get('model') or self.claude_model))
+
+    def _generate_fallback(self, system, user, started):
         if self.patient:
             return self._generate_until_answered(system, user, started)
         try:
@@ -195,16 +272,22 @@ class OpenAICompatibleGateway:
             raise
 
     def _post(self, payload, timeout):
-        data = json.dumps(payload, ensure_ascii=False).encode()
-        req = urllib.request.Request(self.url, data=data, headers={
-            'Authorization':'Bearer '+self.api_key, 'Content-Type':'application/json'}, method='POST')
+        body = self._send(self.url, {'Authorization': 'Bearer '+self.api_key}, payload, timeout)
         try:
-            with self.opener(req, timeout=timeout) as response:
-                body = json.loads(response.read(256 * 1024).decode('utf-8'))
             choice = body['choices'][0]['message']['content']
             if not isinstance(choice, str):
                 raise GatewayFailure('Non-string model response')
             return ModelResult(choice, 'openai_compatible', str(body.get('model') or 'unknown'))
+        except (KeyError, IndexError, TypeError) as exc:
+            raise GatewayFailure('Provider error: '+type(exc).__name__) from exc
+
+    def _send(self, url, headers, payload, timeout):
+        data = json.dumps(payload, ensure_ascii=False).encode()
+        try:
+            req = urllib.request.Request(url, data=data, headers={
+                **headers, 'Content-Type':'application/json'}, method='POST')
+            with self.opener(req, timeout=timeout) as response:
+                return json.loads(response.read(256 * 1024).decode('utf-8'))
         except (TimeoutError, socket.timeout) as exc:
             raise GatewayTimeout('Provider deadline exceeded') from exc
         except urllib.error.HTTPError as exc:
