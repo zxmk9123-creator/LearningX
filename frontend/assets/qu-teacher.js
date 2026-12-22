@@ -1228,7 +1228,9 @@
     else if (d.tab === 'students' && d.num) node = F.student(d.detail, { sessionId: d.id });
     else if (d.tab === 'students') node = F.students(d.list, { sessionId: d.id, sort: d.sort, onlyAsked: d.onlyAsked,
       onSort: (v) => { d.sort = v; again(); }, onOnlyAsked: (v) => { d.onlyAsked = v; again(); } });
-    else if (d.tab === 'map') node = F.map(d.analysis, { order: d.order, onOrder: (v) => { d.order = v; again(); } });
+    else if (d.tab === 'map') node = F.map(d.analysis, { order: d.order, onOrder: (v) => { d.order = v; again(); },
+      loadQuestions: (page) => api(`/v1/sessions/${d.id}/analysis/pages/${page === null ? 'unknown' : page}`),
+      opened: d.opened, onOpen: (page, isOpen) => { if (isOpen) d.opened.add(page); else d.opened.delete(page); } });
     else if (d.tab === 'stats') node = F.stats(d.analysis, { curve: d.curve, onCurve: (v) => { d.curve = v; again(); } });
     else node = F.reviews(d.feedback);
     view.replaceChildren(node);
@@ -1263,6 +1265,7 @@
       id: sessionId, session, tab, num: tab === 'students' && /^\d+$/.test(num || '') ? Number(num) : null,
       sort: prev ? prev.sort : 'number', onlyAsked: prev ? prev.onlyAsked : false,
       order: prev ? prev.order : 'confusion', curve: prev ? prev.curve : false, key: null,
+      opened: prev ? prev.opened : new Set(),   // slide pages whose question list is open
     };
     header({ crumb: session.course_title, back: true });
     screen('dashboard');

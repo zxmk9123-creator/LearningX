@@ -86,6 +86,7 @@ v3 문서 12장의 20개 범주와 거리 m 위에서 학생·교수자 대시�
 |---|---|
 | `GET /v1/sessions/{id}/analysis` | 거리·깊이 통계, 정·반·합 요약, 쪽별 혼란·호기심 순위 |
 | `GET /v1/sessions/{id}/analysis/students` | 입장한 학생 전원(입장 번호 순): 이름·학교 이메일(Google 로그인 학생만), 질문 수, 거리, 평균 깊이, 처음·마지막 수준, 변화 |
+| `GET /v1/sessions/{id}/analysis/pages/{page}` | 한 쪽의 질문 목록(`unknown` = 쪽 미상): 질문한 학생(이름 또는 입장 번호), 처음·마지막 문장, 고쳐 쓴 횟수, 수준 변화, 전진 못한 턴. 코치 대화는 없음 |
 | `GET /v1/sessions/{id}/analysis/students/{number}` | 한 학생: 질문마다 처음·마지막 문장, 고쳐 쓴 횟수, 턴별 질문 종류, 거리 변화, 슬라이드 쪽, 본인 별점·후기 |
 
 **통계 모양**(`describe`): `sample`{`n`, `small`(n<5), `reference_only`(n<30)}, `mean`, `median`, `mode`{`bins`, `count`}(동률이면 구간 여러 개), `sd`, `min`, `max`, `q1`, `q3`,
@@ -105,7 +106,7 @@ v3 문서 12장의 20개 범주와 거리 m 위에서 학생·교수자 대시�
 `teacher.html#dashboard/{수업 id}[/탭[/학생 번호]]` — 탭: 수업 한눈에(기본) · `students` · `map` · `stats` · `reviews`. 수업 중에도 종료 뒤에도 같은 화면이고,
 내 수업의 「지난 수업 결과」와 수업 중 화면의 「수업 대시보드 보기」가 여기로 온다(예전 `#end/…` 주소도 여기로 보낸다).
 탭마다 필요한 응답만 부른다: 한눈에 = `/analysis` + `/feedback`, 학생별 = `/analysis/students`(학생을 누르면 `/analysis/students/{번호}`),
-질문 지도·통계 = `/analysis`, 후기 = `/feedback`. 수업이 진행 중이면 15초마다 조용히 다시 불러오고(숨긴 탭에서는 멈춤, 숫자가 같으면 다시 그리지 않음),
+질문 지도·통계 = `/analysis`(질문 지도의 「질문 N개 보기」를 펼칠 때만 `/analysis/pages/{쪽}`을 불러오고, 펼쳐 둔 쪽은 새로 고쳐도 유지), 후기 = `/feedback`. 수업이 진행 중이면 15초마다 조용히 다시 불러오고(숨긴 탭에서는 멈춤, 숫자가 같으면 다시 그리지 않음),
 끝난 수업은 한 번만 부른다. 「이미지로 저장」은 학생 화면과 같은 캡처 모듈(`qu-capture.js`)로 지금 탭을 이 기기에만 저장한다.
 CSV 내려받기 버튼은 없앴다(서버의 `GET /v1/sessions/{id}/export`는 그대로 남아 있다).
 - 미리보기: `frontend/tools/faculty-preview/index.html?tab=overview|students|student|map|stats|reviews`(백엔드 없이 `sample.json`, 실제 API 응답 모양).

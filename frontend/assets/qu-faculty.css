@@ -124,3 +124,14 @@
   .fd-card{padding:16px}
   .fd-tile .v{font-size:19px}
 }
+
+.fd-pageqs{margin-top:4px}
+.fd-pageqs summary{cursor:pointer;font-size:13px;font-weight:600;color:var(--primary-strong);padding:4px 0}
+.fd-pageqs-body{padding-top:8px}
+.fd-pageqs-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.fd-pageqs-list li{padding:10px 12px;border-radius:10px;background:var(--surface-subtle)}
+.fd-pq-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin-bottom:6px}
+.fd-pq-words{display:flex;flex-wrap:wrap;gap:8px}
+.fd-pq-words>div{flex:1 1 220px;overflow-wrap:anywhere}
+.fd-pq-words>div.final{color:var(--primary-strong)}
+.fd-pq-words small{display:block;font-size:12px;color:var(--text-muted)}

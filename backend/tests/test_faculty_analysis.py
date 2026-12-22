@@ -231,6 +231,32 @@ class AnalysisApiTests(unittest.TestCase):
         pages = self.analysis()["pages"]
         self.assertEqual([p["page"] for p in pages["pages"]], [2, None])
 
+    def test_one_pages_questions_with_who_asked_and_how_they_moved(self):
+        self.class_of_six()
+        got = self.analysis("/pages/3")
+        self.assertEqual(got["page"], 3)
+        self.assertEqual([q["number"] for q in got["questions"]], [1, 4, 5])
+        first = got["questions"][0]
+        self.assertEqual((first["name"], first["first"], first["final"], first["rewrites"]),
+                         ("김하늘", "광합성이 뭐예요?", "그 기준은 어떻게 세우나요?", 2))
+        self.assertEqual((first["first_level"], first["final_level"], first["movement"]), ("shallow", "deep", "deeper"))
+        self.assertIsNone(got["questions"][1]["name"], "a code-joined student has no name")
+        self.assertEqual(got["questions"][1]["stalled"], 1, "the 'request' turn did not move")
+        self.assertNotIn("coach", str(got).lower())
+
+    def test_questions_with_no_recorded_page_are_asked_for_as_unknown(self):
+        self.class_of_six()
+        got = self.analysis("/pages/unknown")
+        self.assertIsNone(got["page"])
+        self.assertEqual([q["number"] for q in got["questions"]], [6])
+        self.assertEqual(self.analysis("/pages/9")["questions"], [], "a page nobody asked on is an empty list")
+
+    def test_a_bad_page_is_not_found_and_students_are_refused(self):
+        s = self.school("김하늘")
+        self.assertEqual(self.req("GET", f"/v1/sessions/{self.sid}/analysis/pages/abc", self.faculty).status_code, 404)
+        self.assertEqual(self.req("GET", f"/v1/sessions/{self.sid}/analysis/pages/0", self.faculty).status_code, 404)
+        self.assertIn(self.req("GET", f"/v1/sessions/{self.sid}/analysis/pages/3", s).status_code, (401, 403))
+
     def test_student_list_names_only_school_accounts(self):
         self.class_of_six()
         got = self.analysis("/students")["students"]

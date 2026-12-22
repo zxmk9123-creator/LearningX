@@ -369,3 +369,39 @@ def analysis_student(session_id: str, number: int, response: Response, db: Sessi
             "ride": _student_row(entry, data) if data else None,
             "questions": questions, "legacy_rows": legacy,
             "feedback": {"rating": feedback.rating, "comment": feedback.comment} if feedback else None}
+
+
+# ---------- one slide page ----------
+
+@router.get("/sessions/{session_id}/analysis/pages/{page}")
+def analysis_page(session_id: str, page: str, response: Response, db: Session = Depends(session),
+                  user: User = Depends(actor)):
+    """Faculty only: the questions asked on one slide page (`unknown` = questions with no recorded page), each with
+    who asked, the first and final wording and how it moved. The coach's dialogue and in-between words are not returned."""
+    s = room._faculty_session(db, session_id, user)
+    if page == "unknown":
+        wanted = None
+    elif page.isdigit() and 0 < int(page) < 100000:
+        wanted = int(page)
+    else:
+        raise HTTPException(404, "Page not found")
+    response.headers["Cache-Control"] = "no-store"
+    roster = Roster(db, s)
+    rows, counts, pages = _load(db, s)
+    students, legacy = _rides(rows, counts, pages)
+    picked = [(student_id, q) for student_id, data in students.items() for q in data["questions"] if q["page"] == wanted]
+    texts = _texts_by_question(db, [q["row"].question_id for _, q in picked])
+    out = []
+    for student_id, q in picked:
+        entry = roster.by_user.get(student_id) or {"number": None, "name": None}
+        words = texts.get(q["row"].question_id) or [""]
+        out.append({
+            "id": q["row"].id, "number": entry["number"], "name": entry["name"],
+            "submitted": bool(q["row"].submitted), "hidden": bool(q["row"].hidden),
+            "first": words[0], "final": words[-1], "rewrites": max(0, len(words) - 1),
+            "first_level": q["first"]["level"] if q["first"] else None,
+            "final_level": q["last"]["level"] if q["last"] else None, "movement": q["movement"],
+            "stalled": sum(1 for t in q["turns"] if not t["advanced"])})
+    out.sort(key=lambda x: ((x["number"] is None), x["number"] or 0, x["id"]))
+    return {"session": {"id": s.id, "status": s.status}, "page": wanted, "questions": out, "legacy_rows": legacy,
+            "truncated": len(rows) >= ROW_LIMIT}
