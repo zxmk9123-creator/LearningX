@@ -43,6 +43,8 @@
     return pc + vp * u - (vp * u * u) / (2 * len);
   };
   const beaconSize = (questions) => ({ 7: 0.3, 8: 0.45, 9: 0.65 }[questions] ?? (questions >= 10 ? 1 : 0));
+  /** 마무리 멘트용 km 글자: 1800 → 1.8, 2350 → 2.35, 1000 → 1 (소수 둘째 자리까지). */
+  const formatKm = (n) => String(Math.round(n / 10) / 100);
   const formatMeters = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   const plainMeters = (n) => String(Math.round(n));
   const easeOutCubic = (x) => 1 - Math.pow(1 - x, 3);
@@ -88,6 +90,8 @@
   }
 
   /* ---------- 도로 기하(명세 4.2) ---------- */
+  const CONFETTI_MS = 3600;
+  const CONFETTI_N = 56;
   const SEG = 200; // 세그먼트 1개 = 가상 2m = 200 단위
   const ROAD = 2000;
   const CAM_H = 1000;
@@ -187,6 +191,8 @@
     let entered = 0;        // 지금까지 들어선 가장 먼 구간 번호
     let terrainLive = '';   // 이번 이벤트에서 들어선 구간의 스크린 리더 문장
     let stampTimer = 0;
+    let trailTimer = 0;
+    let confettiT0 = 0;     // 도착 폭죽이 시작된 시각(0이면 없음)
     const warn = (...a) => { if (typeof console !== 'undefined') console.warn('[ride]', ...a); };
 
     /* ---------- DOM 갱신 ---------- */
@@ -222,14 +228,15 @@
       terrainEl.setAttribute('data-terrain', plan[entered].id);
       terrainEl.hidden = !terrainEl.textContent;
     }
-    function showStamp(text) {
+    function showStamp(text, hold = 2800, kind = '') {
       if (!stampEl) return;
       unlater(stampTimer);
       stampEl.textContent = text;
+      stampEl.setAttribute('data-kind', kind);
       stampEl.classList.add('is-on');
-      stampTimer = later(() => stampEl.classList.remove('is-on'), 2800);
+      stampTimer = later(() => stampEl.classList.remove('is-on'), hold);
     }
-    const hideStampNow = () => { unlater(stampTimer); if (stampEl) stampEl.classList.remove('is-on'); };
+    const hideStampNow = () => { unlater(stampTimer); unlater(trailTimer); confettiT0 = 0; if (stampEl) stampEl.classList.remove('is-on'); };
     /** 거리계가 k번째 관문에 닿았다: 칩·표어·스크린 리더 문장과 ride:terrain 이벤트(게이미피케이션이 걸리는 자리). */
     function enterLeg(k) {
       entered = k;
@@ -573,6 +580,36 @@
       ctx.beginPath(); ctx.arc(0, -40 * unit, 4 * unit, 0, 6.2832); ctx.fill(); // 램프
       ctx.globalAlpha = 1;
       ctx.restore();
+
+      // 도착 폭죽: 양쪽 아래에서 쏘아 올려 포물선으로 떨어지는 색종이(시드 없는 고정 난수라 같은 모양)
+      if (confettiT0 > 0) {
+        const el = now - confettiT0;
+        if (el > CONFETTI_MS) confettiT0 = 0;
+        else if (el >= 0) {
+          const colors = [C.gate, C.sun, '#FFD166', '#4FC3F7', '#F78FB3', '#FFFFFF'];
+          const fade = clamp((CONFETTI_MS - el) / 900, 0, 1);
+          for (let k = 0; k < CONFETTI_N; k += 1) {
+            const r1 = rnd01(k * 3 + 1); const r2 = rnd01(k * 3 + 2); const r3 = rnd01(k * 3 + 3);
+            const sec = el / 1000 - r3 * 0.7;
+            if (sec < 0) continue;
+            const left = k % 2 === 0;
+            const ang = -Math.PI / 2 + (r1 - 0.5) * 1.5 + (left ? 0.25 : -0.25);
+            const v = (0.7 + 0.7 * r2) * H;
+            const tau = 0.9; // 색종이는 공기 저항으로 올라가다 천천히 내려온다
+            const kk = 1 - Math.exp(-sec / tau);
+            const px = (left ? W * 0.18 : W * 0.82) + Math.cos(ang) * v * tau * kk + Math.sin(sec * 5 + k) * unit * 6;
+            const py = H * 0.86 + Math.sin(ang) * v * tau * kk + H * 0.7 * tau * (sec - tau * kk);
+            const sz = unit * (3 + 3 * r3);
+            ctx.save();
+            ctx.globalAlpha = fade;
+            ctx.translate(px, py);
+            ctx.rotate(sec * (4 + 8 * r2));
+            ctx.fillStyle = colors[k % colors.length];
+            ctx.fillRect(-sz, -sz / 2, sz * 2, sz);
+            ctx.restore();
+          }
+        }
+      }
     }
 
     /* ---------- 재생 ---------- */
@@ -664,8 +701,11 @@
             gate = 1;
             setState('arrived');
             const names = trail();
-            setLive([copy.live.arrive(plainMeters(meters)), terrainLive, names.length > 1 ? copy.live.trail(names) : ''].filter(Boolean).join(' '));
-            if (names.length > 1) showStamp(copy.terrainTrail(names));
+            const km = formatKm(meters);
+            setLive([copy.live.arrive(plainMeters(meters)), copy.live.congrats(km), terrainLive, names.length > 1 ? copy.live.trail(names) : ''].filter(Boolean).join(' '));
+            // 마무리 멘트를 먼저 오래 보여 주고, 지형을 지났다면 이어서 지나온 길을 보여 준다
+            showStamp(copy.congrats(km), names.length > 1 ? 4200 : 6000, 'cheer');
+            if (names.length > 1) trailTimer = later(() => showStamp(copy.terrainTrail(names), 4000), 4400);
           } else {
             idleOrArrived();
             setLive([copy.live.advance(ev.meters_gained, plainMeters(meters)), terrainLive].filter(Boolean).join(' '));
@@ -681,7 +721,7 @@
         spec.update = (now) => {
           const elapsed = (now - spec.t0) / 1000;
           if (elapsed < spec.D) return inner(now);
-          if (!spec.arriveAt) { spec.arriveAt = now; setState('arrived'); inner(spec.t0 + spec.D * 1000); }
+          if (!spec.arriveAt) { spec.arriveAt = now; setState('arrived'); inner(spec.t0 + spec.D * 1000); confettiT0 = now; }
           const a = clamp((now - spec.arriveAt) / 1800, 0, 1);
           gate = easeOutCubic(a);
           speed = 40 * (1 - a);
@@ -738,7 +778,7 @@
 
     /* ---------- 루프 ---------- */
     function needsLoop() {
-      return !destroyed && !fallback && !reduced && visible && !(typeof document !== 'undefined' && document.hidden) && (state === 'waiting' || current || speed > 0.5);
+      return !destroyed && !fallback && !reduced && visible && !(typeof document !== 'undefined' && document.hidden) && (state === 'waiting' || current || speed > 0.5 || (confettiT0 > 0 && clock() - confettiT0 < CONFETTI_MS));
     }
     function loop() {
       if (raf || !needsLoop()) return;
@@ -905,6 +945,7 @@
       // 테스트가 읽는 값
       get plan() { return plan.map((l) => ({ ...l })); },
       get terrain() { return plan[entered].id; },
+      get cheering() { return confettiT0 > 0 && clock() - confettiT0 < CONFETTI_MS; },
       get state() { return state; },
       get meters() { return meters; },
       get quality() { return q; },
@@ -912,5 +953,5 @@
     return api;
   }
 
-  QU.ride = { mount, decide, core: { TIERS, SPEED, tierOf, peakSpeed, speedAt, posAt, beaconSize, formatMeters, plainMeters, FIRST_BEACON, gateZAt, easeOutCubic } };
+  QU.ride = { mount, decide, core: { TIERS, SPEED, tierOf, peakSpeed, speedAt, posAt, beaconSize, formatMeters, plainMeters, FIRST_BEACON, gateZAt, easeOutCubic, formatKm } };
 })();

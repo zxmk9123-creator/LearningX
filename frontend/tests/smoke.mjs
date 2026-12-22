@@ -995,7 +995,7 @@ console.log('OK: API origin confinement protects invite codes and tokens');
   await s.run(s.ride.advance(D(fixtures.tenth)));
   assert.equal(s.state(), 'arrived');
   assert.equal(s.odo(), '1,800');
-  assert.equal(s.parts['#ride-live'].textContent, '도착했어요. 총 1800미터예요.');
+  assert.equal(s.parts['#ride-live'].textContent, '도착했어요. 총 1800미터예요. 축하드립니다! 1.8킬로미터를 달성했어요.');
   s.ride.destroy();
  }
  // T7: a bad gain is ignored by the screen and warned once by the engine
@@ -1124,7 +1124,8 @@ console.log('OK: API origin confinement protects invite codes and tokens');
    // the tenth question ends the count: the trail is shown and no landscape changes after it
    await s.run(s.ride.advance({tier: 'mid', meters_gained: 200, journey: {meters: plan[2].from + 250, questions: 10, arrived: true}}));
    const names = s.ride.visited();
-   assert.equal(s.parts['#ride-stamp'].textContent, s.QU.rideCopy.terrainTrail(names)); assert.ok(s.parts['#ride-live'].textContent.includes(s.QU.rideCopy.live.trail(names)));
+   assert.equal(s.parts['#ride-stamp'].textContent, s.QU.rideCopy.congrats(c0.formatKm(plan[2].from + 250)), 'the congratulation comes first; the trail follows it later');
+   assert.ok(s.parts['#ride-live'].textContent.includes(s.QU.rideCopy.live.trail(names)));
    assert.equal(s.terrainEvents().length, 0); assert.equal(s.state(), 'arrived');
    s.ride.destroy();
    assert.equal(s.parts['#ride-terrain'].textContent, '', 'destroy clears the chip');
@@ -1137,6 +1138,34 @@ console.log('OK: API origin confinement protects invite codes and tokens');
   console.log('OK: ride terrain — seeded legs every 1 km (0-400 m jitter), gates meet the odometer, chip/stamp/live/event, silent restore, trail on arrival');
  }
 
+ // Arrival celebration: after the last question's response, a congratulation with the km reached and confetti
+ {
+  const c1 = QU0.ride.core;
+  assert.deepEqual([1000, 1800, 2350, 2345, 3000, 1250].map(c1.formatKm), ['1', '1.8', '2.35', '2.35', '3', '1.25']);
+  assert.equal(QU0.rideCopy.congrats('1.8'), '축하드립니다! 1.8 km를 달성하셨습니다!');
+  const s = stage();
+  s.ride.setJourney({meters: 1600, questions: 9, arrived: false});
+  assert.equal(s.ride.cheering, false, 'no confetti before the last question');
+  const done = s.ride.advance(D(fixtures.tenth));
+  await s.run(done);
+  assert.equal(s.ride.cheering, true, 'confetti plays once the bike reaches the gate');
+  for (let i = 0; i < 260; i += 1) s.tick();
+  assert.equal(s.ride.cheering, false, 'the confetti ends by itself');
+  s.ride.destroy();
+  const t1 = stage({terrain: true, seed: 'alpha'});
+  t1.ride.setJourney({meters: 1600, questions: 9, arrived: false});
+  await t1.run(t1.ride.advance(D(fixtures.tenth)));
+  assert.equal(t1.parts['#ride-stamp'].textContent, QU0.rideCopy.congrats('1.8'));
+  assert.equal(t1.parts['#ride-stamp'].getAttribute('data-kind'), 'cheer'); assert.ok(t1.parts['#ride-stamp'].classList.contains('is-on'));
+  t1.ride.destroy();
+  const calm = stage({terrain: true, seed: 'alpha', reduced: true});
+  calm.ride.setJourney({meters: 1600, questions: 9, arrived: false});
+  await calm.run(calm.ride.advance(D(fixtures.tenth)));
+  assert.equal(calm.ride.cheering, false, 'reduced motion: the message shows, the confetti does not');
+  assert.equal(calm.parts['#ride-stamp'].textContent, QU0.rideCopy.congrats('1.8'));
+  calm.ride.destroy();
+  console.log('OK: ride arrival — congratulation with km, confetti that ends, quiet under reduced motion');
+ }
  // T13 (new files): the markup is in place but hidden until the screen code connects it
  const stuHtml = fs.readFileSync(path.join(root,'student.html'),'utf8');
  assert.match(stuHtml, /<div id="ride" class="ride" data-state="idle" role="group" aria-label="이동 거리" hidden>/);
@@ -1234,7 +1263,7 @@ console.log('OK: API origin confinement protects invite codes and tokens');
   const t = make(); t.api.setSynced(true); t.api.renderRide({...fixtures.tenth}, null);
   assert.deepEqual(t.calls, [['advance', 'mid', 200]]);
   assert.equal(t.thread[0].attrs.class, 'coach-status is-arrived');
-  assert.equal(t.thread[0].attrs.text, '도착했어요. 오늘 수업의 질문 여정을 마쳤어요.');
+  assert.equal(t.thread[0].attrs.text, '축하드립니다! 1.8 km를 달성하셨습니다! 오늘 수업의 질문 여정을 마쳤어요.', 'the closing line names the distance reached in km');
  }
  // T7: an out-of-range gain moves nothing and warns once
  {
