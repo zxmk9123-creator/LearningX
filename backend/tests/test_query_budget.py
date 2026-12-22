@@ -29,6 +29,8 @@ from learningx.security import issue_token
 from learningx.storage import Course, Material, Member, SessionLocal, User, engine, live_read_engine, uid
 
 BUDGET = {"ask": 14, "revise": 17, "revise_blocked": 12, "live": 2}
+# The class rating after the class ends (school-account student): checking the gate, sending it, faculty reading it.
+FEEDBACK_BUDGET = {"gate": 4, "send": 6, "faculty_read": 8}
 COACHING = {"mode": "MODEL_VALIDATED", "question_level": "analyze", "feedback": "f",
             "follow_up_question": "예를 하나 떠올리면 무엇이 생각나나요?", "evidence_refs": []}
 
@@ -103,6 +105,30 @@ class QueryBudgetTests(unittest.TestCase):
         _, live = self.measure(lambda: self.client.get(f"/v1/sessions/{self.sid}/live", headers=self.h(self.student)))
         used = {"ask": ask, "revise": revise, "revise_blocked": blocked, "live": live}
         for name, limit in BUDGET.items():
+            with self.subTest(request=name):
+                self.assertLessEqual(used[name], limit, used)
+
+    def test_class_rating_requests_stay_within_budget(self):
+        from learningx.neon_identity import student_ticket
+        with SessionLocal() as db:
+            school = User(email=f"{uid()}@school.test", role="student", active=True)
+            db.add(school)
+            db.commit()
+            school_id = school.id
+        with SessionLocal() as db:
+            from learningx.classroom import ClassSession
+            code = db.get(ClassSession, self.sid).join_code
+            owner = db.get(ClassSession, self.sid).created_by
+        faculty = issue_token(owner)
+        token = self.client.post("/v1/join", json={"code": code},
+                                 headers=self.h(student_ticket(school_id))).json()["access_token"]
+        self.client.put(f"/v1/sessions/{self.sid}/state", json={"status": "CLOSED"}, headers=self.h(faculty))
+        _, gate = self.measure(lambda: self.client.get(f"/v1/sessions/{self.sid}/feedback/me", headers=self.h(token)))
+        _, send = self.measure(lambda: self.client.post(
+            f"/v1/sessions/{self.sid}/feedback", json={"rating": 4, "comment": "좋았어요"}, headers=self.h(token)))
+        _, read = self.measure(lambda: self.client.get(f"/v1/sessions/{self.sid}/feedback", headers=self.h(faculty)))
+        used = {"gate": gate, "send": send, "faculty_read": read}
+        for name, limit in FEEDBACK_BUDGET.items():
             with self.subTest(request=name):
                 self.assertLessEqual(used[name], limit, used)
 
