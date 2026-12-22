@@ -31,6 +31,8 @@ from learningx.storage import Course, Material, Member, SessionLocal, User, engi
 BUDGET = {"ask": 14, "revise": 17, "revise_blocked": 12, "live": 2}
 # The class rating after the class ends (school-account student): checking the gate, sending it, faculty reading it.
 FEEDBACK_BUDGET = {"gate": 4, "send": 6, "faculty_read": 8}
+# The instructor's class analysis (a whole class read in one pass): the summary, the student list, one student's detail.
+ANALYSIS_BUDGET = {"overview": 8, "students": 9, "student": 12}
 COACHING = {"mode": "MODEL_VALIDATED", "question_level": "analyze", "feedback": "f",
             "follow_up_question": "예를 하나 떠올리면 무엇이 생각나나요?", "evidence_refs": []}
 
@@ -129,6 +131,25 @@ class QueryBudgetTests(unittest.TestCase):
         _, read = self.measure(lambda: self.client.get(f"/v1/sessions/{self.sid}/feedback", headers=self.h(faculty)))
         used = {"gate": gate, "send": send, "faculty_read": read}
         for name, limit in FEEDBACK_BUDGET.items():
+            with self.subTest(request=name):
+                self.assertLessEqual(used[name], limit, used)
+
+    def test_faculty_analysis_requests_stay_within_budget(self):
+        from learningx.classroom import ClassSession
+        with SessionLocal() as db:
+            owner = db.get(ClassSession, self.sid).created_by
+        faculty = issue_token(owner)
+        with patch.object(nit, "coach_question", return_value=COACHING):
+            for text in ("공포 소구가 효과를 내는 이유는 무엇인가요?", "광고 모델은 왜 신뢰를 높이나요?"):
+                asked = self.client.post(f"/v1/sessions/{self.sid}/questions", json={"question": text},
+                                         headers=self.h(self.student))
+                self.client.post(f"/v1/session-questions/{asked.json()['id']}/submit", headers=self.h(self.student))
+        base = f"/v1/sessions/{self.sid}/analysis"
+        _, overview = self.measure(lambda: self.client.get(base, headers=self.h(faculty)))
+        _, students = self.measure(lambda: self.client.get(base + "/students", headers=self.h(faculty)))
+        _, student = self.measure(lambda: self.client.get(base + "/students/1", headers=self.h(faculty)))
+        used = {"overview": overview, "students": students, "student": student}
+        for name, limit in ANALYSIS_BUDGET.items():
             with self.subTest(request=name):
                 self.assertLessEqual(used[name], limit, used)
 

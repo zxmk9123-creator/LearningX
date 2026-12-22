@@ -76,6 +76,30 @@ v3 문서 12장의 20개 범주와 거리 m 위에서 학생·교수자 대시�
 - `questions`: 제출되고 숨기지 않은 질문 — 처음·마지막 수준 분포, 깊어짐·같음·얕아짐, 도착 수, 거리 중앙값·p90
 - `legacy_rows`: v3 이전 판정이라 계산에서 뺀 대화 수
 
+## 수업 분석 (교수자)
+
+교수자만 호출한다(수업 토큰·학생 토큰은 403). 학생 글은 학생 상세에서만, 그것도 처음·마지막 문장과 고쳐 쓴 횟수만 내려 준다(코치 대화·중간 문장은 없음).
+모든 응답은 `Cache-Control: no-store`. 코드는 `backend/learningx/faculty_analysis.py`, 새 표는 없다(기존 질문·고쳐 쓰기·쪽 기록에서 계산, AI 호출 없음).
+열린 수업은 보낸 질문만, 끝난 수업은 전부 센다(학생 개인 분석과 같은 기준). 한 학생의 거리는 학생이 자기 분석에서 본 여정과 같은 걷기 결과다.
+
+| 요청 | 내용 |
+|---|---|
+| `GET /v1/sessions/{id}/analysis` | 거리·깊이 통계, 정·반·합 요약, 쪽별 혼란·호기심 순위 |
+| `GET /v1/sessions/{id}/analysis/students` | 입장한 학생 전원(입장 번호 순): 이름·학교 이메일(Google 로그인 학생만), 질문 수, 거리, 평균 깊이, 처음·마지막 수준, 변화 |
+| `GET /v1/sessions/{id}/analysis/students/{number}` | 한 학생: 질문마다 처음·마지막 문장, 고쳐 쓴 횟수, 턴별 질문 종류, 거리 변화, 슬라이드 쪽, 본인 별점·후기 |
+
+**통계 모양**(`describe`): `sample`{`n`, `small`(n<5), `reference_only`(n<30)}, `mean`, `median`, `mode`{`bins`, `count`}(동률이면 구간 여러 개), `sd`, `min`, `max`, `q1`, `q3`,
+`histogram`(거리는 100m 구간, 깊이는 0.5 구간), `normal`(곡선 점 — n≥5이고 sd>0일 때만). n이 작으면 화면에서 "표본 적음", 30 미만이면 "참고용"으로 보여 준다.
+
+- `distance`: 학생별 누적 거리 분포 + `arrived`{`students`, `of`} + `ceiling`(질문 10개에서 도착하므로 3000m가 상한 — 상한 근처에 몰리면 정규분포와 달라짐).
+- `depth.questions`: 질문 하나하나의 수준 분포(`counts`, `n`, `mean`(1~3), `median`, `mode`). `depth.students`: 학생별 평균 깊이의 분포(`describe`).
+- `synthesis`: 정(처음 질문 수준 분포, `headline`), 반(`stalled_turns`, 이유별 횟수, 최장 연속 정체), 합(마지막 수준 분포, `movement`{deeper·same·shallower·unknown}, 도착 수).
+- `pages`: 쪽마다 `questions`, `students`, `turns`, `understanding_gap`(이해 부족 말), `rewrites`(고쳐 쓴 횟수), `stalled`(전진 못한 턴), `stuck_questions`(고쳐 썼는데도 더 깊어지지 않은 질문),
+  `confusion_score` = 이해 부족 말(두 번 셈) + 전진 못한 말 + 막힌 질문, `mean_depth`, `deep_questions`, `thin`(질문 3개 미만 — 순위는 그대로 두고 화면이 "표본 적음" 표시를 붙인다).
+  `order.confusion`(혼란 점수 > 0인 쪽만, 점수↓·학생 수↓)·`order.curiosity`(질문 수↓·평균 깊이↓)는 쪽 번호 목록. 슬라이드 쪽을 모르는 질문은 `page: null`("쪽 미상")로 따로 모아 맨 뒤에 둔다.
+- 고쳐 쓰기 자체는 혼란이 아니다(코치가 고쳐 쓰라고 하므로). 더 깊어지지 않은 채 고쳐 쓴 질문만 혼란으로 센다.
+- `truncated`: 질문이 읽기 한도(2000행)에 닿으면 참.
+
 ## 질문 수준 안내 (학생 대시보드의 작은 곁 카드)
 
 학생 질문 대시보드 응답에 `guide`로 함께 내려간다(한 번 불러 한 페이지를 채운다). 교수자 화면용으로
