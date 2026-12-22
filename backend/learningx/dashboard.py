@@ -31,6 +31,7 @@ from sqlalchemy.orm import Session
 
 from . import classroom as room
 from . import question_categories as qc
+from . import student_insights as insights
 from .classroom import SessionParticipant, SessionQuestion
 from .live_slides import QuestionSlide
 from .security import actor, session
@@ -105,13 +106,6 @@ def _quote(text: str) -> str:
     return text if len(text) <= QUOTE_CHARS else text[:QUOTE_CHARS - 1].rstrip() + "…"
 
 
-GROWTH_MESSAGE = {
-    "deeper": "처음 질문보다 한 걸음 더 깊이 들어갔어요.",
-    "same": "처음 질문의 깊이를 지키면서 질문을 다듬었어요.",
-    "shallower": "마지막에는 범위를 좁혀서 분명하게 물었어요.",
-}
-
-
 def _highlights(texts, ride) -> list[dict]:
     """One coach-voiced line per good-question criterion, only where the student earned it.
 
@@ -179,7 +173,7 @@ def _student_view(row, texts: list[str]) -> dict:
                 "ride": None, "arrival": None, "highlights": []}
     ride = qc.walk(categories)
     turns = ride["turns"]
-    change = _movement(_first_question(turns), turns[-1] if turns else None)
+    change, held = insights.change_of(turns)
     journey = [{"turn": i + 1, "text": text, "coach": coach[i], "advanced": turn["advanced"],
                 "gain_m": turn["gain_m"], "distance_m": turn["distance_m"],
                 "notice": None if turn["advanced"] else qc.NO_ADVANCE_NOTICE,
@@ -189,8 +183,9 @@ def _student_view(row, texts: list[str]) -> dict:
                 "basis": qc.basis(turn["category"])}
                for i, (text, turn) in enumerate(zip(texts, turns))]
     return {**base,
-            "growth": {"first": texts[0], "final": texts[-1], "change": change,
-                       "message": GROWTH_MESSAGE.get(change)},
+            "growth": {"first": texts[0], "final": texts[-1], "change": change, "level": held,
+                       "change_label": insights.change_label(change, held, insights.peak_of(turns)),
+                       "message": insights.growth_message(change, held, insights.peak_of(turns))},
             "journey": journey,
             "ride": _ride(journey),
             "arrival": {"arrived": ride["arrived"], "questions": ride["questions"], "goal": ride["goal"],
@@ -243,7 +238,7 @@ def _overview_view(rows, texts: dict[str, list[str]], pages: dict) -> dict:
     walked one after the other, so the 10th question that moved is the arrival, and turn numbers run on from one
     question to the next. Questions judged before v3 are listed as words only and never walked.
     """
-    groups, categories, all_texts, legacy_rows = [], [], [], 0
+    groups, categories, all_texts, legacy_rows, spans = [], [], [], 0, []
     for row in rows:
         utterances = texts.get(row.question_id) or [row.latest_text]
         cats, coach, legacy = _log_categories(row, len(utterances))
@@ -276,25 +271,30 @@ def _overview_view(rows, texts: dict[str, list[str]], pages: dict) -> dict:
                      "reason_code": turn["reason_code"], "basis": qc.basis(turn["category"])}
             group["turns"].append(entry)
             journey.append(entry)
-        group["change"] = _movement(_first_question(walked[start:start + len(coach)]),
-                                    walked[start + len(coach) - 1] if coach else None)
+        group["change"], group["level"] = insights.change_of(walked[start:start + len(coach)])
+        group["change_label"] = insights.change_label(group["change"], group["level"],
+                                                      insights.peak_of(walked[start:start + len(coach)]))
+        spans.append((start, len(coach)))
         group["moved"] = sum(1 for t in group["turns"] if t["advanced"])
     levels = Counter(_level_key(t) for t in walked)
     kinds = Counter((t["basis"]["label"], t["basis"]["level"]) for t in journey)
-    change = _movement(_first_question(walked), walked[-1] if walked else None)
+    change, held = insights.change_of(walked)
     return {
         "groups": groups,
         "legacy_rows": legacy_rows,
         "summary": {"questions": len(groups) - legacy_rows, "turns": len(walked),
                     "moved": sum(1 for t in walked if t["advanced"]),
                     "arrived": ride["arrived"], "counted": ride["questions"], "goal": ride["goal"]},
-        "growth": ({"first": all_texts[0], "final": all_texts[-1], "change": change,
-                    "message": GROWTH_MESSAGE.get(change)} if walked else None),
+        "growth": ({"first": all_texts[0], "final": all_texts[-1], "change": change, "level": held,
+                    "change_label": insights.change_label(change, held, insights.peak_of(walked)),
+                    "message": insights.growth_message(change, held, insights.peak_of(walked))} if walked else None),
         "mix": {"levels": {k: levels.get(k, 0) for k in ("shallow", "mid", "deep", "none")},
                 "kinds": [{"label": label or "판정 보류", "level": level, "count": count}
                           for (label, level), count in sorted(kinds.items(), key=lambda kv: (-kv[1], kv[0][0] or ""))]},
         "ride": _ride(journey) if journey else None,
         "highlights": _highlights(all_texts, ride) if walked else [],
+        # Patterns, build-up, good points and gaps, and what to try next class: counted from the ride, no model.
+        "insights": insights.build(walked, all_texts, spans, ride) if walked else None,
     }
 
 

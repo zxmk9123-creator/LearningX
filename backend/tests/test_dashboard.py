@@ -349,6 +349,46 @@ class DashboardApiTests(unittest.TestCase):
         self.assertEqual(body["growth"]["change"], "same")
         self.assertEqual(body["highlights"], [], "nothing to praise: the screen hides the section")
 
+    def test_depth_tag_follows_what_the_student_actually_did(self):
+        student = self.student()
+        once = self.converse(student, [("광합성이 무슨 뜻인가요?", "definition")])
+        check = self.converse(student, [("엽록체가 뭐예요?", "definition"),
+                                        ("엽록체의 크기는 어느 정도인가요?", "quantification")])
+        kept = self.converse(student, [("빛이 강하면 광합성은 더 좋은지 따져 볼 수 있나요?", "judgmental"),
+                                       ("그 판단 기준은 무엇으로 세워야 하나요?", "expectational")])
+        for row in (once, check, kept):
+            self.submit(student, row)
+        body = self.req("GET", f"/v1/sessions/{self.session_id}/dashboard/me/overview", student).json()
+        by_id = {g["id"]: g for g in body["groups"]}
+        self.assertEqual((by_id[once]["change"], by_id[once]["change_label"]), ("single", None))
+        self.assertEqual(by_id[check]["change_label"], "아직 확인하는 질문이에요")
+        self.assertEqual(by_id[kept]["change_label"], "깊이를 지켰어요")
+        self.assertNotIn("깊이를 지켰", json.dumps([by_id[once], by_id[check]], ensure_ascii=False))
+        # the same words come back with the single question's own dashboard
+        single = self.req("GET", f"/v1/session-questions/{check}/dashboard", student).json()
+        self.assertEqual(single["growth"]["change_label"], "아직 확인하는 질문이에요")
+
+    def test_overview_carries_the_students_own_insights(self):
+        student = self.student()
+        rows = [self.converse(student, [("광합성이 무슨 뜻인가요?", "definition")]),
+                self.converse(student, [("엽록체가 뭐예요?", "definition"),
+                                        ("엽록체와 미토콘드리아는 무엇이 다른가요?", "comparison"),
+                                        ("저는 둘 다 에너지를 만든다고 생각해요", "assertion"),
+                                        ("그런데 왜 에너지를 만드는 방식이 다른가요?", "causal_antecedent")]),
+                self.converse(student, [("엽록소는 무슨 색인가요?", "verification")])]
+        for row in rows:
+            self.submit(student, row)
+        body = self.req("GET", f"/v1/sessions/{self.session_id}/dashboard/me/overview", student).json()
+        out = body["insights"]
+        self.assertEqual(out["sample"], {"questions": 5, "turns": 6, "small": False})
+        self.assertEqual(len(out["buildup"]["steps"]), 6)
+        self.assertTrue(out["review"]["strengths"] and out["actions"])
+        self.assertTrue(all(a["how"] for a in out["actions"]))
+        # nothing about anyone else, and no other student's words
+        other = self.student()
+        empty = self.req("GET", f"/v1/sessions/{self.session_id}/dashboard/me/overview", other).json()
+        self.assertIsNone(empty["insights"])
+
     def test_other_students_cannot_open_it_and_faculty_use_their_own(self):
         owner, other = self.student(), self.student()
         row_id = self.converse(owner, [("엽록체는 어떤 역할을 하나요?", "goal_orientation")])

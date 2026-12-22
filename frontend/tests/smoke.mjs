@@ -1353,9 +1353,9 @@ console.log('OK: API origin confinement protects invite codes and tokens');
  const data = {
   session: { status: 'OPEN', course_title: '생물' },
   groups: [
-   { id: 'a1', slide_page: 3, submitted: true, submitted_at: null, legacy: false, change: 'deeper', moved: 1,
+   { id: 'a1', slide_page: 3, submitted: true, submitted_at: null, legacy: false, change: 'deeper', level: 'mid', change_label: '더 깊어졌어요', moved: 1,
      turns: [turn(1, '광합성이 뭐예요?', true, '정의', 'shallow'), turn(2, '그냥 알려 주세요', false, '요청', null)] },
-   { id: 'b2', slide_page: null, submitted: true, submitted_at: null, legacy: false, change: 'same', moved: 1,
+   { id: 'b2', slide_page: null, submitted: true, submitted_at: null, legacy: false, change: 'same', level: 'deep', change_label: '깊이를 지켰어요', moved: 1,
      turns: [turn(3, '호흡과 뭐가 다른가요?', true, '비교', 'mid')] },
    { id: 'c3', slide_page: null, submitted: false, submitted_at: null, legacy: true, turns: [{ text: '예전 질문이에요', coach: null }] }],
   summary: { questions: 2, turns: 3, moved: 2, arrived: false, counted: 2, goal: 10 },
@@ -1371,7 +1371,12 @@ console.log('OK: API origin confinement protects invite codes and tokens');
  assert.ok(text.includes('한눈에 보기') && text.includes('2 / 10') && text.includes('8번 더 하면 도착해요'), 'summary with the way to the arrival');
  assert.ok(text.includes('질문 1') && text.includes('질문 2') && text.includes('질문 3'), 'every question on the one page');
  assert.ok(text.includes('3쪽 · 전송됨') && text.includes('수업이 끝나 보내지 못함') === false && text.includes('작성 중'), 'sent state per question while the class is open');
- assert.ok(text.includes('더 깊어졌어요') && text.includes('깊이를 지켰어요'), 'change per question');
+ assert.ok(text.includes('더 깊어졌어요') && text.includes('깊이를 지켰어요'), 'change per question, worded by the server');
+ // the tag is the server's wording only: an older response with no label draws none, and a single question never claims one
+ const oldShape = new FakeNode('div');
+ win.QU.dashboard.renderOverview(oldShape, { ...data, groups: data.groups.map((g) => ({ ...g, change_label: undefined })) }, {});
+ assert.ok(!oldShape.textContent.includes('깊이를 지켰어요') && !oldShape.textContent.includes('더 깊어졌어요'), 'no label, no tag');
+ assert.ok(!text.includes('아직 패턴') && !text.includes('다음 수업 때 해 볼 것'), 'no insights in the response, no insight cards');
  assert.ok(text.includes('예전 기준으로 판정되어 분석에는 넣지 않았어요'), 'legacy question is listed, not analysed');
  assert.ok(text.includes('질문 종류 분포') && text.includes('얕은 질문') && text.includes('질문이 아닌 말') && text.includes('정의 1'), 'mix of kinds');
  assert.ok(text.includes('오늘의 라이딩'), 'one ride for all questions');
@@ -1561,4 +1566,62 @@ console.log('OK: API origin confinement protects invite codes and tokens');
  const screen = html.slice(html.indexOf('id="screen-feedback"'), html.indexOf('id="screen-dashboard"'));
  for (const word of ['얕음', '중간', '깊음', '얕은', '깊은', '인과']) assert.ok(!screen.includes(word) && !rating.includes(word), `no level word: ${word}`);
  console.log('OK: class rating screen — required stars, optional review, gate before the analysis, privacy copy');
+}
+
+// 학생 대시보드 분석 결과: 패턴 · 빌드업 · 좋은 점/아쉬운 점 · 다음 수업 행동 (서버가 계산한 insights를 그대로 그린다)
+{
+ const dashSrc = fs.readFileSync(path.join(root, 'assets/qu-dashboard.js'), 'utf8');
+ const sample = JSON.parse(fs.readFileSync(path.join(root, 'tools/dashboard-preview/overview.json'), 'utf8'));
+ class N { constructor(t){this.tag=t;this.attrs={};this.kids=[];this.className='';this.textContent_=null;}
+  setAttribute(k,v){this.attrs[k]=v;} addEventListener(){} append(...c){this.kids.push(...c);} replaceChildren(...c){this.kids=c;}
+  set textContent(v){this.kids=[];this.textContent_=String(v);} get textContent(){return (this.textContent_||'')+this.kids.map((k)=>k.textContent).join(' ');} }
+ const doc = { createElement: (t) => new N(t), createElementNS: (ns, t) => new N(t), createTextNode: (t) => { const n = new N('#text'); n.textContent_ = String(t); return n; } };
+ const ctx = vm.createContext({ window: {}, document: doc, Node: N, console });
+ vm.runInContext(`window.QU = { el: (tag, attrs = {}, ...children) => { const node = document.createElement(tag);
+   for (const [k, v] of Object.entries(attrs)) { if (v === undefined || v === null || v === false) continue;
+     if (k === 'class') node.className = v; else if (k === 'text') node.textContent = v; else node.setAttribute(k, v === true ? '' : String(v)); }
+   for (const c of children.flat()) { if (c === null || c === undefined || c === false) continue; node.append(c instanceof Node ? c : document.createTextNode(String(c))); }
+   return node; } };`, ctx);
+ vm.runInContext(dashSrc, ctx);
+ const all = (n) => [n, ...n.kids.flatMap((k) => (k instanceof N ? all(k) : []))];
+ const cls = (n) => String(n.className || n.attrs.class || '');
+ const box = new N('div');
+ ctx.window.QU.dashboard.renderOverview(box, sample, { course: '생물' });
+ const text = box.textContent;
+ // each part of the analysis is on the page
+ for (const frag of ['내 질문 패턴', '빌드업', '좋은 점과 아쉬운 점', '다음 수업 때 해 볼 것', '써 볼 질문 틀'])
+  assert.ok(text.includes(frag), `the page shows ${frag}`);
+ assert.ok(!text.includes('잘된 점'), 'the old praise card gives way to the review (no duplicate)');
+ const ins = sample.insights;
+ for (const p of ins.patterns) assert.ok(text.includes(p.title) && text.includes(p.detail), `pattern ${p.code}`);
+ for (const s of ins.review.strengths) assert.ok(text.includes(s.title) && text.includes(s.principle), `strength ${s.title}`);
+ for (const a of ins.actions) assert.ok(text.includes(a.title) && text.includes(a.how) && text.includes(a.frame), `action ${a.code}`);
+ assert.ok(text.includes(ins.buildup.message), 'the build-up sentence');
+ // build-up: one bar (or a stop dot) per turn, sized by SVG attributes only
+ const bars = all(box).filter((n) => cls(n).includes('qd-bu-bar'));
+ const dots = all(box).filter((n) => cls(n).includes('qd-bu-stop'));
+ assert.equal(bars.length + dots.length, ins.buildup.steps.length, 'every turn is a bar or a stop');
+ assert.equal(dots.length, ins.buildup.steps.filter((s) => !s.level).length);
+ assert.ok(bars.every((b) => Number(b.attrs.height) > 0 && !('style' in b.attrs)), 'bar heights are attributes');
+ const heights = (lv) => bars.filter((b) => cls(b).includes('lv-' + lv)).map((b) => Number(b.attrs.height));
+ assert.ok(Math.max(...heights('shallow')) < Math.min(...heights('mid')) && Math.max(...heights('mid')) < Math.min(...heights('deep')), 'deeper is taller');
+ // the tag follows the server's wording, and nothing on the page sets a style or injects HTML
+ assert.ok(all(box).every((n) => !('style' in n.attrs)), 'CSP: no style attributes');
+ assert.ok(!/innerHTML|insertAdjacentHTML|\.style\.|cssText/.test(dashSrc), 'no HTML strings or style writes in the dashboard code');
+ // empty sides are plain sentences, never invented praise or blame
+ const thin = new N('div');
+ ctx.window.QU.dashboard.renderOverview(thin, { ...sample, insights: { ...ins, review: { strengths: [], gaps: [{ principle: '질문으로 묻기', title: '질문이 아닌 말이 많았어요', detail: '5번 중 3번', why: '물음표로 끝나게 써 보세요', quote: null }] }, actions: [] } }, {});
+ assert.ok(thin.textContent.includes('아직 뽑을 좋은 점이 없어요'), 'no strengths: said plainly');
+ assert.ok(thin.textContent.includes('질문이 아닌 말이 많았어요') && !thin.textContent.includes('눈에 띄는 아쉬운 점은 없어요'));
+ const onlyGood = new N('div');
+ ctx.window.QU.dashboard.renderOverview(onlyGood, sample, {});
+ assert.ok(onlyGood.textContent.includes('눈에 띄는 아쉬운 점은 없어요'), 'no gaps: said plainly');
+ assert.ok(!thin.textContent.includes('다음 수업 때 해 볼 것'), 'no actions, no card');
+ // nothing to say at all: the review card is hidden
+ const quiet = new N('div');
+ ctx.window.QU.dashboard.renderOverview(quiet, { ...sample, insights: { ...ins, review: { strengths: [], gaps: [] } } }, {});
+ assert.ok(!quiet.textContent.includes('좋은 점과 아쉬운 점'));
+ // other students never appear in this analysis
+ for (const word of ['다른 학생', '평균', '순위']) assert.ok(!text.includes(word), `no ${word}`);
+ console.log('OK: 학생 대시보드 분석 결과 — patterns, build-up bars, good points and gaps, next-class actions');
 }
