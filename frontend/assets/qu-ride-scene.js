@@ -208,73 +208,156 @@
   }
 
   /* ---------- 1인칭 차 앞부분 ---------- */
+  const CARBON = '#12151D';
+  /** 둥근 사각형 경로(ctx.roundRect가 없는 브라우저에서도 돈다). */
+  function rr(ctx, x, y, w, h, r) {
+    const k = Math.min(r, w / 2, h / 2);
+    ctx.beginPath(); ctx.moveTo(x + k, y);
+    ctx.arcTo(x + w, y, x + w, y + h, k); ctx.arcTo(x + w, y + h, x, y + h, k);
+    ctx.arcTo(x, y + h, x, y, k); ctx.arcTo(x, y, x + w, y, k);
+    ctx.closePath();
+  }
   /** 바퀴 한 개. (cx, cy)는 바퀴 중심, rx·ry는 반지름, side는 -1(왼쪽)·1(오른쪽), turns는 구른 바퀴 수. */
   function wheel(ctx, cx, cy, rx, ry, side, turns, spin, accent) {
-    ctx.fillStyle = '#171B26';
-    ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, TAU); ctx.fill();
-    // 트레드: 위쪽 윗면의 줄무늬가 앞으로(위로) 흘러간다
+    ctx.fillStyle = 'rgba(0,0,0,0.26)';                 // 바닥에 닿는 그림자
+    ctx.beginPath(); ctx.ellipse(cx, cy + ry * 0.96, rx * 1.35, Math.max(1.5, ry * 0.09), 0, 0, TAU); ctx.fill();
+    // 타이어: 위에서 내려다본 트레드 면. 줄무늬가 앞(위)으로 흘러간다
     ctx.save();
-    ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, TAU); ctx.clip();
-    const K = 7; const period = (ry * 2) / K;
+    rr(ctx, cx - rx, cy - ry, rx * 2, ry * 2, rx * 0.62); ctx.clip();
+    ctx.fillStyle = '#151925'; ctx.fillRect(cx - rx, cy - ry, rx * 2, ry * 2);
+    const K = 8; const period = (ry * 2) / K;
     const off = (turns * K % 1 + 1) % 1;
-    ctx.fillStyle = 'rgba(255,255,255,0.1)';
-    for (let k = -1; k <= K; k += 1) ctx.fillRect(cx - rx, cy + ry - (k + off) * period, rx * 2, Math.max(1, period * 0.26));
-    ctx.fillStyle = 'rgba(255,255,255,0.12)'; // 윗면의 햇빛
-    ctx.beginPath(); ctx.ellipse(cx - side * rx * 0.1, cy - ry * 0.72, rx * 0.7, ry * 0.2, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.085)';
+    for (let k = -1; k <= K; k += 1) ctx.fillRect(cx - rx, cy + ry - (k + off) * period, rx * 2, Math.max(1, period * 0.24));
+    const shade = ctx.createLinearGradient(0, cy - ry, 0, cy + ry);  // 위는 햇빛, 아래는 그늘
+    shade.addColorStop(0, 'rgba(255,255,255,0.2)'); shade.addColorStop(0.35, 'rgba(255,255,255,0)'); shade.addColorStop(1, 'rgba(0,0,0,0.34)');
+    ctx.fillStyle = shade; ctx.fillRect(cx - rx, cy - ry, rx * 2, ry * 2);
+    const round = ctx.createLinearGradient(cx - rx, 0, cx + rx, 0);  // 바깥쪽 어깨는 어둡게
+    round.addColorStop(0, side < 0 ? 'rgba(0,0,0,0.34)' : 'rgba(0,0,0,0)'); round.addColorStop(0.5, 'rgba(0,0,0,0)'); round.addColorStop(1, side < 0 ? 'rgba(0,0,0,0)' : 'rgba(0,0,0,0.34)');
+    ctx.fillStyle = round; ctx.fillRect(cx - rx, cy - ry, rx * 2, ry * 2);
     ctx.restore();
-    // 안쪽 옆면(차 쪽): 어두운 면과 돌아가는 점선 띠
-    const fx = cx - side * rx * 0.3; const frx = rx * 0.6; const fry = ry * 0.88;
-    ctx.fillStyle = '#242A39';
+    // 안쪽 옆면(차 쪽): 어두운 면, 돌아가는 점선 띠, 휠 커버
+    const fx = cx - side * rx * 0.34; const frx = rx * 0.56; const fry = ry * 0.86;
+    ctx.fillStyle = '#1E2431';
     ctx.beginPath(); ctx.ellipse(fx, cy, frx, fry, 0, 0, TAU); ctx.fill();
-    const a = frx * 0.74; const b = fry * 0.76;
+    const a = frx * 0.78; const b = fry * 0.8;
     const perimeter = Math.PI * (3 * (a + b) - Math.sqrt((3 * a + b) * (a + 3 * b)));
     ctx.save();
-    ctx.strokeStyle = accent; ctx.lineWidth = Math.max(1.5, rx * 0.2);
-    ctx.setLineDash([perimeter / 12, perimeter / 12]);
+    ctx.strokeStyle = accent; ctx.lineWidth = Math.max(1.5, rx * 0.17);
+    ctx.setLineDash([perimeter / 14, perimeter / 14]);
     ctx.lineDashOffset = -turns * perimeter * 2;
     ctx.beginPath(); ctx.ellipse(fx, cy, a, b, 0, 0, TAU); ctx.stroke();
     ctx.restore();
-    // 빠를 때는 낱낱의 점선 대신 번진 띠
-    if (spin > 0.9) { ctx.strokeStyle = 'rgba(255,255,255,0.14)'; ctx.lineWidth = Math.max(1.5, rx * 0.26); ctx.beginPath(); ctx.ellipse(fx, cy, a, b, 0, 0, TAU); ctx.stroke(); }
-    ctx.fillStyle = '#8A93A6'; ctx.beginPath(); ctx.ellipse(fx, cy, frx * 0.22, fry * 0.2, 0, 0, TAU); ctx.fill();
+    if (spin > 0.9) { ctx.strokeStyle = 'rgba(255,255,255,0.13)'; ctx.lineWidth = Math.max(1.5, rx * 0.24); ctx.beginPath(); ctx.ellipse(fx, cy, a, b, 0, 0, TAU); ctx.stroke(); }
+    ctx.fillStyle = '#0C0F16'; ctx.beginPath(); ctx.ellipse(fx, cy, frx * 0.5, fry * 0.46, 0, 0, TAU); ctx.fill();   // 휠 커버
+    ctx.fillStyle = '#9099AD'; ctx.beginPath(); ctx.ellipse(fx, cy, frx * 0.17, fry * 0.15, 0, 0, TAU); ctx.fill();    // 허브 너트
+    ctx.fillStyle = 'rgba(255,255,255,0.16)';           // 옆면 윗부분의 빛 번짐
+    ctx.beginPath(); ctx.ellipse(fx - side * frx * 0.1, cy - fry * 0.62, frx * 0.5, fry * 0.1, 0, 0, TAU); ctx.fill();
   }
 
-  /** 운전석에서 본 앞머리와 앞바퀴. 원점은 화면 아래 가운데(y는 위로 음수)로 옮겨 둔 상태다. */
-  function drawCar(ctx, W, H, unit, s) {
-    const body = s.body;
-    const rx = Math.min(W * 0.07, 26 * unit);
-    const ry = rx * 2.05;
-    const wx = Math.min(W * 0.3, 150 * unit);
-    const wy = -ry * 0.62;
-    const nb = Math.min(W * 0.17, 66 * unit);          // 앞머리 아래 반폭
-    const nh = Math.min(H * 0.3, 78 * unit);           // 앞머리 높이
-    // 서스펜션 팔
-    ctx.strokeStyle = '#11151E'; ctx.lineWidth = Math.max(1.5, 2.4 * unit); ctx.lineCap = 'round';
-    [-1, 1].forEach((sd) => {
-      ctx.beginPath(); ctx.moveTo(sd * nb * 0.72, -nh * 0.22); ctx.lineTo(sd * (wx - rx * 0.6), wy - ry * 0.18); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(sd * nb * 0.8, -nh * 0.06); ctx.lineTo(sd * (wx - rx * 0.6), wy + ry * 0.16); ctx.stroke();
-    });
-    // 앞머리: 아래가 넓고 위로 좁아지는 둥근 몸체
-    const g = ctx.createLinearGradient(-nb, 0, nb, 0);
-    g.addColorStop(0, s.bodyDark); g.addColorStop(0.5, body); g.addColorStop(1, s.bodyDark);
-    ctx.fillStyle = g;
+  /** 앞머리 윤곽(오른쪽 절반을 거울처럼 되돌려 그린다). w는 폭 배율, t는 끝이 어디까지 오르는지(0~1). */
+  function nosePath(ctx, nb, nh, w, t) {
+    const top = -nh * t;
+    const P = [[0.9, -0.12, 0.55, -0.3, 0.42, -0.55], [0.3, -0.78, 0.22, -0.93, 0.17, -1]];
+    ctx.beginPath(); ctx.moveTo(-nb * w, nh * 0.1);
+    ctx.bezierCurveTo(-nb * P[0][0] * w, nh * P[0][1] * t, -nb * P[0][2] * w, nh * P[0][3] * t, -nb * P[0][4] * w, nh * P[0][5] * t);
+    ctx.bezierCurveTo(-nb * P[1][0] * w, nh * P[1][1] * t, -nb * P[1][2] * w, nh * P[1][3] * t, -nb * P[1][4] * w, top);
+    ctx.quadraticCurveTo(0, top - nh * 0.045 * t, nb * P[1][4] * w, top);
+    ctx.bezierCurveTo(nb * P[1][2] * w, nh * P[1][3] * t, nb * P[1][0] * w, nh * P[1][1] * t, nb * P[0][4] * w, nh * P[0][5] * t);
+    ctx.bezierCurveTo(nb * P[0][2] * w, nh * P[0][3] * t, nb * P[0][0] * w, nh * P[0][1] * t, nb * w, nh * 0.1);
+    ctx.closePath();
+  }
+  /** 프런트 윙의 한 장: 가운데가 앞으로 내민 얇은 띠. */
+  function plane(ctx, span, y, chord, rise) {
     ctx.beginPath();
-    ctx.moveTo(-nb, 0);
-    ctx.quadraticCurveTo(-nb * 0.92, -nh * 0.55, -nb * 0.3, -nh);
-    ctx.lineTo(nb * 0.3, -nh);
-    ctx.quadraticCurveTo(nb * 0.92, -nh * 0.55, nb, 0);
+    ctx.moveTo(-span, y + rise * 0.25); ctx.lineTo(-span * 0.32, y - rise * 0.2); ctx.lineTo(0, y - rise); ctx.lineTo(span * 0.32, y - rise * 0.2); ctx.lineTo(span, y + rise * 0.25);
+    ctx.lineTo(span, y + rise * 0.25 + chord * 0.8); ctx.lineTo(span * 0.32, y - rise * 0.2 + chord); ctx.lineTo(0, y - rise + chord * 1.2); ctx.lineTo(-span * 0.32, y - rise * 0.2 + chord); ctx.lineTo(-span, y + rise * 0.25 + chord * 0.8);
     ctx.closePath(); ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.28)';           // 가운데 햇빛 줄
-    ctx.beginPath(); ctx.moveTo(-nb * 0.1, -nh * 0.05); ctx.lineTo(-nb * 0.06, -nh * 0.98); ctx.lineTo(nb * 0.06, -nh * 0.98); ctx.lineTo(nb * 0.1, -nh * 0.05); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = '#11151E';                           // 앞머리 끝 날개
-    ctx.beginPath(); ctx.ellipse(0, -nh, nb * 0.34, Math.max(1.5, nh * 0.045), 0, 0, TAU); ctx.fill();
+  }
+
+  /** 운전석에서 본 F1 풍 앞부분: 가늘게 뻗은 앞머리, 다층 프런트 윙, 위시본 서스펜션, 둥근 앞바퀴. 원점은 화면 아래 가운데(y는 위로 음수). */
+  function drawCar(ctx, W, H, unit, s) {
+    const u = unit; const body = s.body; const dark = s.bodyDark;
+    const rx = Math.min(W * 0.052, 21 * u);
+    const ry = rx * 2.1;
+    const wx = Math.min(W * 0.3, 150 * u);
+    const wy = -ry * 0.52;
+    const nb = Math.min(W * 0.13, 52 * u);            // 앞머리 아래 반폭
+    const nh = Math.min(H * 0.31, 80 * u);            // 앞머리 끝까지 높이
+    const ws = (wx + rx) * 0.84;                      // 윙 반폭: 멀리 있어 바퀴 바깥보다 조금 좁게 보인다
+    const wingY = -nh;
+    const lit = clamp(s.lamp, 0, 1);
+    // 그림자: 윙 아래와 앞머리 옆
+    ctx.fillStyle = 'rgba(0,0,0,0.17)';
+    ctx.beginPath(); ctx.ellipse(0, wingY + 12 * u, ws * 0.96, Math.max(2, 4.4 * u), 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,0,0.13)';
+    ctx.beginPath(); ctx.ellipse(0, -nh * 0.22, nb * 1.7, nh * 0.34, 0, 0, TAU); ctx.fill();
+    // 사이드포드: 앞머리 양옆으로 넓게 깔린 어두운 어깨
+    const sp = ctx.createLinearGradient(0, 0, 0, -nh * 0.4);
+    sp.addColorStop(0, tone(dark, -0.45)); sp.addColorStop(1, tone(dark, -0.05));
+    ctx.fillStyle = sp;
+    [-1, 1].forEach((sd) => {
+      ctx.beginPath(); ctx.moveTo(sd * nb * 1.75, nh * 0.1);
+      ctx.bezierCurveTo(sd * nb * 1.6, -nh * 0.08, sd * nb * 1.1, -nh * 0.2, sd * nb * 0.55, -nh * 0.37);
+      ctx.lineTo(0, -nh * 0.2); ctx.lineTo(0, nh * 0.1); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = s.stripe; ctx.globalAlpha = 0.5 * lit + 0.1; ctx.lineWidth = Math.max(1, 1.2 * u);
+      ctx.beginPath(); ctx.moveTo(sd * nb * 1.7, -nh * 0.02); ctx.bezierCurveTo(sd * nb * 1.5, -nh * 0.12, sd * nb * 1.1, -nh * 0.22, sd * nb * 0.62, -nh * 0.36); ctx.stroke();
+      ctx.globalAlpha = 1;
+    });
+    // 서스펜션: 위·아래 위시본과 푸시로드(탄소 섬유색, 윗면에 가는 빛)
+    ctx.lineCap = 'round';
+    [-1, 1].forEach((sd) => {
+      const hx = sd * (wx - rx * 0.45);
+      const arms = [
+        [sd * nb * 0.62, -nh * 0.34, hx, wy - ry * 0.3, 2.4],
+        [sd * nb * 0.78, -nh * 0.16, hx, wy + ry * 0.26, 2.6],
+        [sd * nb * 0.5, -nh * 0.08, hx, wy - ry * 0.12, 1.6],
+      ];
+      arms.forEach(([x0, y0, x1, y1, lw]) => {
+        ctx.strokeStyle = '#0B0E15'; ctx.lineWidth = Math.max(1.2, lw * u);
+        ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+        ctx.strokeStyle = 'rgba(255,255,255,0.2)'; ctx.lineWidth = Math.max(0.6, lw * u * 0.32);
+        ctx.beginPath(); ctx.moveTo(x0, y0 - lw * u * 0.22); ctx.lineTo(x1, y1 - lw * u * 0.22); ctx.stroke();
+      });
+    });
+    // 프런트 윙: 맨 앞 메인 플레인, 그 뒤로 낮아지는 두 장의 플랩, 양끝 엔드플레이트
+    ctx.fillStyle = CARBON; plane(ctx, ws, wingY - 2 * u, 5.6 * u, 2.2 * u);
+    ctx.strokeStyle = s.stripe; ctx.globalAlpha = 0.35 + 0.65 * lit; ctx.lineWidth = Math.max(1, 1.5 * u);   // 윙 앞날의 띠
+    ctx.beginPath(); ctx.moveTo(-ws * 0.97, wingY - 1.4 * u); ctx.lineTo(-ws * 0.32, wingY - 3.8 * u); ctx.lineTo(0, wingY - 4.6 * u); ctx.lineTo(ws * 0.32, wingY - 3.8 * u); ctx.lineTo(ws * 0.97, wingY - 1.4 * u); ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = body; plane(ctx, ws * 0.95, wingY + 3 * u, 3.6 * u, 1.8 * u);
+    ctx.fillStyle = tone(body, 0.16); plane(ctx, ws * 0.9, wingY + 6.4 * u, 3.2 * u, 1.4 * u);
+    ctx.fillStyle = tone(dark, -0.2); plane(ctx, ws * 0.84, wingY + 9.6 * u, 2.6 * u, 1 * u);
+    [-1, 1].forEach((sd) => {
+      const ex = sd * ws;
+      ctx.fillStyle = CARBON;                            // 엔드플레이트: 바닥 발판과 위로 선 판
+      ctx.beginPath(); ctx.moveTo(ex - 2 * u, wingY + 12 * u); ctx.lineTo(ex + 2 * u, wingY + 12 * u); ctx.lineTo(ex + 1.3 * u, wingY - 8 * u); ctx.lineTo(ex - 1.3 * u, wingY - 7.4 * u); ctx.closePath(); ctx.fill();
+      ctx.fillRect(ex - 4 * u, wingY + 10.8 * u, 8 * u, Math.max(1, 1.4 * u));
+      ctx.fillStyle = s.stripe; ctx.globalAlpha = 0.35 + 0.65 * lit;
+      ctx.fillRect(ex - 1.3 * u, wingY - 8 * u, 2.6 * u, Math.max(1, 3 * u)); ctx.globalAlpha = 1;
+      ctx.fillStyle = 'rgba(255,255,255,0.16)'; ctx.fillRect(ex - 0.9 * u, wingY - 4 * u, Math.max(0.8, 0.9 * u), 13 * u);
+    });
+    // 앞머리(모노코크): 가운데가 잘록하고 끝이 가는 몸체
+    const g = ctx.createLinearGradient(-nb, 0, nb, 0);
+    g.addColorStop(0, tone(dark, -0.2)); g.addColorStop(0.3, body); g.addColorStop(0.5, tone(body, 0.14)); g.addColorStop(0.7, body); g.addColorStop(1, tone(dark, -0.2));
+    ctx.fillStyle = g; nosePath(ctx, nb, nh, 1, 1); ctx.fill();
+    ctx.save(); nosePath(ctx, nb, nh, 1, 1); ctx.clip();
+    const depth = ctx.createLinearGradient(0, 0, 0, -nh);   // 가까운 쪽 콕핏 그늘, 먼 끝은 살짝 어둡게
+    depth.addColorStop(0, 'rgba(0,0,0,0.34)'); depth.addColorStop(0.28, 'rgba(0,0,0,0)'); depth.addColorStop(0.8, 'rgba(0,0,0,0)'); depth.addColorStop(1, 'rgba(0,0,0,0.22)');
+    ctx.fillStyle = depth; ctx.fillRect(-nb, -nh * 1.1, nb * 2, nh * 1.3);
+    ctx.fillStyle = s.stripe; ctx.globalAlpha = 0.4 + 0.6 * lit;   // 가운데 띠(실패하면 흐려진다)
+    nosePath(ctx, nb, nh, 0.17, 1); ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = 'rgba(255,255,255,0.3)';                       // 윗면 하이라이트
+    nosePath(ctx, nb, nh, 0.045, 0.97); ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.28)'; ctx.lineWidth = Math.max(0.8, 0.9 * u);   // 패널 이음선
+    [0.32, 0.6].forEach((q) => { ctx.beginPath(); ctx.moveTo(-nb * (1 - q * 0.62), -nh * q); ctx.lineTo(nb * (1 - q * 0.62), -nh * q); ctx.stroke(); });
+    ctx.restore();
+    ctx.fillStyle = CARBON;                                         // 앞머리 끝(윙과 만나는 부분)
+    ctx.beginPath(); ctx.ellipse(0, -nh - 1 * u, nb * 0.2, Math.max(1.5, nh * 0.035), 0, 0, TAU); ctx.fill();
     // 바퀴
     wheel(ctx, -wx, wy, rx, ry, -1, s.turns, s.spin, s.stripe);
     wheel(ctx, wx, wy, rx, ry, 1, s.turns, s.spin, s.stripe);
-    // 앞머리 위 램프(실패 때 흐려짐)
-    ctx.fillStyle = '#FFFFFF'; ctx.globalAlpha = 0.4 + 0.6 * s.lamp;
-    circle(ctx, 0, -nh * 0.45, Math.max(2, 3.4 * unit));
-    ctx.globalAlpha = 1;
   }
 
   QU.rideScene = { pick, drawProp, drawCar, themes: Object.keys(THEMES), kinds: Object.keys(SHAPES), tone };

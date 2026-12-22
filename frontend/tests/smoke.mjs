@@ -1266,6 +1266,21 @@ console.log('OK: API origin confinement protects invite codes and tokens');
  assert.ok(car(0, 1.2).length > a.length, 'at speed the tyre side gets a blur band');
  assert.ok(!a.some((c) => c[0] === 'fillText' || c[0] === 'strokeText'), 'no text or brand on the car');
  assert.ok(a.some((c) => c[0] === 'ellipse'), 'the car is drawn with shapes');
+ // F1 풍 차체: 좁은 앞머리·다층 윙·엔드플레이트·위시본, 오래된 브라우저에서도 도는 둥근 모서리, 실패하면 띠가 흐려짐
+ assert.ok(!a.some((c) => c[0] === 'roundRect'), 'no roundRect: older browsers draw the tyres too');
+ assert.ok(a.filter((c) => c[0] === 'arcTo').length >= 8, 'two rounded tyres');
+ assert.ok(a.filter((c) => c[0] === 'bezierCurveTo').length >= 12, 'the nose is a long curved taper, not a block');
+ assert.ok(a.filter((c) => c[0] === 'fill').length >= 20, 'wing planes, end plates, nose, side pods and tyres are all drawn');
+ assert.ok(a.filter((c) => c[0] === 'stroke').length >= 12, 'wishbones, push rods and the wing edge line');
+ const alphas = (lamp) => { const {ctx, log} = recorder(); S.drawCar(ctx, 440, 190, 190 / 240, {turns: 0, spin: 0, lamp, body: '#E5484D', bodyDark: '#B3363B', stripe: '#F2C94C'}); return log.filter((c) => c[0] === 'set' && c[1] === 'globalAlpha').map((c) => c[2]); };
+ assert.ok(Math.min(...alphas(0)) < Math.min(...alphas(1)) - 0.1, 'when the answer is late the car\'s livery stripe dims');
+ for (const [w, h] of [[360, 160], [440, 330], [900, 700]]) {
+  const {ctx, log} = recorder(); S.drawCar(ctx, w, h, h / 240, {turns: 3.3, spin: 1.2, lamp: 1, body: '#E5484D', bodyDark: '#B3363B', stripe: '#F2C94C'});
+  const nums = log.flatMap((c) => c.slice(1)).filter((v) => typeof v === 'number');
+  assert.ok(nums.every(Number.isFinite), `${w}x${h}: every coordinate is a finite number`);
+  const reach = Math.max(...log.filter((c) => c[0] === 'moveTo' || c[0] === 'lineTo').map((c) => -c[2]));
+  assert.ok(reach <= h * 0.45, `${w}x${h}: the car stays in the lower part of the picture (reaches ${(reach / h * 100).toFixed(0)}%)`);
+ }
  console.log('OK: first-person car and roadside — rolling front tyres, themed irregular trees and bushes, speed ghost, no text');
 }
 
