@@ -33,7 +33,7 @@ from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, Uni
 from sqlalchemy.orm import Mapped, Session, mapped_column, undefer
 
 from . import engine_adapter as nit
-from . import presence, private_store
+from . import presence, private_store, wake
 from .guest import is_guest
 from .live_slides import LiveSlide, LiveTransition, QuestionSlide, build_snapshot, cached_live_page, notify, page_pdf, prepare_shared_page, revision, require_preview, source_pdf, visible_pages, wait_for_update, warm_live_pages
 from .live_timing import LiveTimingRoute, record_phase
@@ -1779,6 +1779,9 @@ def _dispatch_check(background_tasks, row_id, revision_id):
     # The Northflank worker polls queued checks; without it, run after the response.
     if not fit.worker_dispatches():
         background_tasks.add_task(fit.process, row_id, revision_id)
+    else:
+        # Wakes an idle worker sooner; the pending row itself is what it will claim.
+        background_tasks.add_task(wake.signal, "suitability")
 
 
 def _question_response(db, row):

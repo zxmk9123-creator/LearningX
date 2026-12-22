@@ -13,7 +13,7 @@ import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import private_store
+from . import private_store, wake
 
 
 def validate_config():
@@ -69,11 +69,16 @@ def suitability_loop(stopped, interval=1):
     from .suitability import poll_once as check_once
     print("learningx_suitability_worker_started", flush=True)
     empties = 0
+    gate = wake.IdleGate("suitability")
     while not stopped.is_set():
         if quiet_now():
             stopped.wait(60)
             continue
+        if not gate.should_poll(empties >= IDLE_AFTER_EMPTY_POLLS):
+            stopped.wait(min(idle_interval(interval, empties), 3))
+            continue
         try:
+            gate.polled()
             state = check_once()
             # Never log question text or model output; only the outcome.
             if state != "EMPTY":
@@ -97,11 +102,16 @@ def run(stop_event=None, poll_interval=None):
 
     print("learningx_worker_started", flush=True)
     empties = 0
+    gate = wake.IdleGate("ingest")
     while not stopped.is_set():
         if quiet_now():
             stopped.wait(60)
             continue
+        if not gate.should_poll(empties >= IDLE_AFTER_EMPTY_POLLS):
+            stopped.wait(idle_interval(interval, empties))
+            continue
         try:
+            gate.polled()
             result = poll_once()
             state = result.get("result", "UNKNOWN")
             # Never log teacher documents, student questions, S3 URLs or tokens.

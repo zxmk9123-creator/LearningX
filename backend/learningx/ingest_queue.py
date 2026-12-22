@@ -19,6 +19,7 @@ from time import monotonic
 
 from botocore.exceptions import ClientError
 from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
@@ -26,7 +27,7 @@ from sqlalchemy.orm import Session
 from .storage import Course, IngestJob, Material, SessionLocal, User
 from .guest import is_guest
 from .security import actor, require_course, session
-from . import engine_adapter as nit, private_store
+from . import engine_adapter as nit, private_store, wake
 
 logger = logging.getLogger(__name__)
 router=APIRouter(prefix="/v1")
@@ -115,6 +116,8 @@ async def _dispatch_job(job_id:str,attempt:int):
     if mode=="northflank_poll":
         # A separate always-on worker polls queued DB jobs. The committed row
         # itself is the durable dispatch event; no GitHub/Vercel credentials.
+        # The marker only wakes an idle worker sooner; it is not the dispatch itself.
+        await run_in_threadpool(wake.signal,"ingest")
         return
     if mode in ("vercel_queue","vercel_queues") or (not mode and os.getenv("NIT_QUEUE_ENABLED")=="1"):
         try:
