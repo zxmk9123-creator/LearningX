@@ -1,0 +1,925 @@
+{
+ "analysis": {
+  "session": {
+   "id": "sample",
+   "status": "CLOSED"
+  },
+  "joined": 12,
+  "analysed": {
+   "students": 12,
+   "questions": 14,
+   "legacy_rows": 0,
+   "counted_questions": "open class: sent only; closed class: all"
+  },
+  "distance": {
+   "sample": {
+    "n": 12,
+    "small": false,
+    "reference_only": true
+   },
+   "mean": 333.33,
+   "median": 300.0,
+   "mode": {
+    "bins": [
+     {
+      "from": 300.0,
+      "to": 400.0
+     }
+    ],
+    "count": 5,
+    "tied": false
+   },
+   "sd": 197.2,
+   "min": 100.0,
+   "max": 800.0,
+   "q1": 250.0,
+   "q3": 400.0,
+   "histogram": [
+    {
+     "from": 0.0,
+     "to": 100.0,
+     "count": 0
+    },
+    {
+     "from": 100.0,
+     "to": 200.0,
+     "count": 3
+    },
+    {
+     "from": 200.0,
+     "to": 300.0,
+     "count": 0
+    },
+    {
+     "from": 300.0,
+     "to": 400.0,
+     "count": 5
+    },
+    {
+     "from": 400.0,
+     "to": 500.0,
+     "count": 2
+    },
+    {
+     "from": 500.0,
+     "to": 600.0,
+     "count": 0
+    },
+    {
+     "from": 600.0,
+     "to": 700.0,
+     "count": 1
+    },
+    {
+     "from": 700.0,
+     "to": 800.0,
+     "count": 0
+    },
+    {
+     "from": 800.0,
+     "to": 900.0,
+     "count": 1
+    },
+    {
+     "from": 900.0,
+     "to": 1000.0,
+     "count": 0
+    },
+    {
+     "from": 1000.0,
+     "to": 1100.0,
+     "count": 0
+    },
+    {
+     "from": 1100.0,
+     "to": 1200.0,
+     "count": 0
+    },
+    {
+     "from": 1200.0,
+     "to": 1300.0,
+     "count": 0
+    },
+    {
+     "from": 1300.0,
+     "to": 1400.0,
+     "count": 0
+    },
+    {
+     "from": 1400.0,
+     "to": 1500.0,
+     "count": 0
+    },
+    {
+     "from": 1500.0,
+     "to": 1600.0,
+     "count": 0
+    },
+    {
+     "from": 1600.0,
+     "to": 1700.0,
+     "count": 0
+    },
+    {
+     "from": 1700.0,
+     "to": 1800.0,
+     "count": 0
+    },
+    {
+     "from": 1800.0,
+     "to": 1900.0,
+     "count": 0
+    },
+    {
+     "from": 1900.0,
+     "to": 2000.0,
+     "count": 0
+    },
+    {
+     "from": 2000.0,
+     "to": 2100.0,
+     "count": 0
+    },
+    {
+     "from": 2100.0,
+     "to": 2200.0,
+     "count": 0
+    },
+    {
+     "from": 2200.0,
+     "to": 2300.0,
+     "count": 0
+    },
+    {
+     "from": 2300.0,
+     "to": 2400.0,
+     "count": 0
+    },
+    {
+     "from": 2400.0,
+     "to": 2500.0,
+     "count": 0
+    },
+    {
+     "from": 2500.0,
+     "to": 2600.0,
+     "count": 0
+    },
+    {
+     "from": 2600.0,
+     "to": 2700.0,
+     "count": 0
+    },
+    {
+     "from": 2700.0,
+     "to": 2800.0,
+     "count": 0
+    },
+    {
+     "from": 2800.0,
+     "to": 2900.0,
+     "count": 0
+    },
+    {
+     "from": 2900.0,
+     "to": 3000.0,
+     "count": 0
+    },
+    {
+     "from": 3000.0,
+     "to": 3100.0,
+     "count": 0
+    }
+   ],
+   "normal": {
+    "points": [
+     {
+      "x": 50.0,
+      "y": 0.86
+     },
+     {
+      "x": 150.0,
+      "y": 1.58
+     },
+     {
+      "x": 250.0,
+      "y": 2.22
+     },
+     {
+      "x": 350.0,
+      "y": 2.42
+     },
+     {
+      "x": 450.0,
+      "y": 2.04
+     },
+     {
+      "x": 550.0,
+      "y": 1.33
+     },
+     {
+      "x": 650.0,
+      "y": 0.67
+     },
+     {
+      "x": 750.0,
+      "y": 0.26
+     },
+     {
+      "x": 850.0,
+      "y": 0.08
+     },
+     {
+      "x": 950.0,
+      "y": 0.02
+     },
+     {
+      "x": 1050.0,
+      "y": 0.0
+     },
+     {
+      "x": 1150.0,
+      "y": 0.0
+     },
+     {
+      "x": 1250.0,
+      "y": 0.0
+     },
+     {
+      "x": 1350.0,
+      "y": 0.0
+     },
+     {
+      "x": 1450.0,
+      "y": 0.0
+     },
+     {
+      "x": 1550.0,
+      "y": 0.0
+     },
+     {
+      "x": 1650.0,
+      "y": 0.0
+     },
+     {
+      "x": 1750.0,
+      "y": 0.0
+     },
+     {
+      "x": 1850.0,
+      "y": 0.0
+     },
+     {
+      "x": 1950.0,
+      "y": 0.0
+     },
+     {
+      "x": 2050.0,
+      "y": 0.0
+     },
+     {
+      "x": 2150.0,
+      "y": 0.0
+     },
+     {
+      "x": 2250.0,
+      "y": 0.0
+     },
+     {
+      "x": 2350.0,
+      "y": 0.0
+     },
+     {
+      "x": 2450.0,
+      "y": 0.0
+     },
+     {
+      "x": 2550.0,
+      "y": 0.0
+     },
+     {
+      "x": 2650.0,
+      "y": 0.0
+     },
+     {
+      "x": 2750.0,
+      "y": 0.0
+     },
+     {
+      "x": 2850.0,
+      "y": 0.0
+     },
+     {
+      "x": 2950.0,
+      "y": 0.0
+     },
+     {
+      "x": 3050.0,
+      "y": 0.0
+     }
+    ],
+    "reference_only": true
+   },
+   "arrived": {
+    "students": 0,
+    "of": 12
+   },
+   "ceiling": {
+    "max_m": 3000,
+    "questions": 10,
+    "note": "질문 10개에서 도착하고 끝나므로 3000m가 상한이에요. 상한 근처에 몰리면 정규분포 모양과 달라져요."
+   }
+  },
+  "depth": {
+   "questions": {
+    "counts": {
+     "shallow": 9,
+     "mid": 8,
+     "deep": 5
+    },
+    "n": 22,
+    "mean": 1.82,
+    "median": "mid",
+    "mode": [
+     "shallow"
+    ]
+   },
+   "students": {
+    "sample": {
+     "n": 12,
+     "small": false,
+     "reference_only": true
+    },
+    "mean": 1.79,
+    "median": 1.75,
+    "mode": {
+     "bins": [
+      {
+       "from": 2.0,
+       "to": 2.5
+      }
+     ],
+     "count": 4,
+     "tied": false
+    },
+    "sd": 0.66,
+    "min": 1.0,
+    "max": 3.0,
+    "q1": 1.38,
+    "q3": 2.0,
+    "histogram": [
+     {
+      "from": 1.0,
+      "to": 1.5,
+      "count": 3
+     },
+     {
+      "from": 1.5,
+      "to": 2.0,
+      "count": 3
+     },
+     {
+      "from": 2.0,
+      "to": 2.5,
+      "count": 4
+     },
+     {
+      "from": 2.5,
+      "to": 3.0,
+      "count": 0
+     },
+     {
+      "from": 3.0,
+      "to": 3.5,
+      "count": 2
+     }
+    ],
+    "normal": {
+     "points": [
+      {
+       "x": 1.25,
+       "y": 2.59
+      },
+      {
+       "x": 1.75,
+       "y": 3.62
+      },
+      {
+       "x": 2.25,
+       "y": 2.85
+      },
+      {
+       "x": 2.75,
+       "y": 1.26
+      },
+      {
+       "x": 3.25,
+       "y": 0.32
+      }
+     ],
+     "reference_only": true
+    }
+   }
+  },
+  "synthesis": {
+   "questions": 14,
+   "thesis": {
+    "first_level": {
+     "shallow": 9,
+     "mid": 2,
+     "deep": 3,
+     "none": 0
+    },
+    "shallow_share": 64,
+    "headline": "질문 14개 중 9개가 확인하는 질문으로 시작했어요."
+   },
+   "antithesis": {
+    "stalled_turns": 3,
+    "turns": 25,
+    "stalled_share": 12,
+    "reasons": {
+     "statement": 0,
+     "request": 2,
+     "understanding_gap": 1,
+     "off_topic": 0,
+     "unjudged": 0
+    },
+    "longest_no_advance_run": {
+     "0": 11,
+     "1": 3,
+     "2": 0,
+     "3+": 0
+    },
+    "headline": "전체 25번 중 3번은 질문으로 인정되지 않아 전진하지 못했어요."
+   },
+   "synthesis": {
+    "final_level": {
+     "shallow": 3,
+     "mid": 6,
+     "deep": 5,
+     "none": 0
+    },
+    "movement": {
+     "deeper": 6,
+     "same": 8,
+     "shallower": 0,
+     "unknown": 0
+    },
+    "deeper_share": 43,
+    "arrived_students": 0,
+    "headline": "질문 14개 중 6개는 고쳐 쓰는 동안 더 깊어졌어요."
+   }
+  },
+  "pages": {
+   "pages": [
+    {
+     "page": 2,
+     "questions": 4,
+     "students": 4,
+     "turns": 7,
+     "understanding_gap": 1,
+     "rewrites": 3,
+     "stalled": 1,
+     "stuck_questions": 0,
+     "question_turns": 6,
+     "deep_questions": 1,
+     "mean_depth": 1.67,
+     "confusion_score": 2,
+     "thin": false
+    },
+    {
+     "page": 3,
+     "questions": 6,
+     "students": 6,
+     "turns": 10,
+     "understanding_gap": 0,
+     "rewrites": 4,
+     "stalled": 1,
+     "stuck_questions": 1,
+     "question_turns": 9,
+     "deep_questions": 4,
+     "mean_depth": 2.22,
+     "confusion_score": 2,
+     "thin": false
+    },
+    {
+     "page": 4,
+     "questions": 3,
+     "students": 3,
+     "turns": 6,
+     "understanding_gap": 0,
+     "rewrites": 3,
+     "stalled": 1,
+     "stuck_questions": 0,
+     "question_turns": 5,
+     "deep_questions": 0,
+     "mean_depth": 1.4,
+     "confusion_score": 1,
+     "thin": false
+    },
+    {
+     "page": null,
+     "questions": 1,
+     "students": 1,
+     "turns": 2,
+     "understanding_gap": 0,
+     "rewrites": 1,
+     "stalled": 0,
+     "stuck_questions": 0,
+     "question_turns": 2,
+     "deep_questions": 0,
+     "mean_depth": 1.5,
+     "confusion_score": 0,
+     "thin": true
+    }
+   ],
+   "order": {
+    "confusion": [
+     3,
+     2,
+     4
+    ],
+    "curiosity": [
+     3,
+     2,
+     4,
+     null
+    ]
+   },
+   "confusion_rule": "혼란 점수 = 이해 부족 말(두 번 셈) + 전진하지 못한 말 + 고쳐 썼는데도 더 깊어지지 않은 질문"
+  },
+  "truncated": false
+ },
+ "students": {
+  "session": {
+   "id": "sample",
+   "status": "CLOSED"
+  },
+  "students": [
+   {
+    "number": 1,
+    "name": "김하늘",
+    "email": "student4@school.example",
+    "questions": 2,
+    "submitted": 2,
+    "turns": 4,
+    "counted": 4,
+    "distance_m": 800,
+    "arrived": false,
+    "mean_depth": 2.0,
+    "depth_level": "mid",
+    "first_level": "shallow",
+    "final_level": "mid",
+    "movement": "deeper",
+    "longest_no_advance": 0
+   },
+   {
+    "number": 2,
+    "name": "이도윤",
+    "email": "student1@school.example",
+    "questions": 1,
+    "submitted": 1,
+    "turns": 3,
+    "counted": 2,
+    "distance_m": 300,
+    "arrived": false,
+    "mean_depth": 1.5,
+    "depth_level": "mid",
+    "first_level": "shallow",
+    "final_level": "mid",
+    "movement": "deeper",
+    "longest_no_advance": 1
+   },
+   {
+    "number": 3,
+    "name": null,
+    "email": null,
+    "questions": 1,
+    "submitted": 1,
+    "turns": 1,
+    "counted": 1,
+    "distance_m": 100,
+    "arrived": false,
+    "mean_depth": 1.0,
+    "depth_level": "shallow",
+    "first_level": "shallow",
+    "final_level": "shallow",
+    "movement": "same",
+    "longest_no_advance": 0
+   },
+   {
+    "number": 4,
+    "name": null,
+    "email": null,
+    "questions": 1,
+    "submitted": 1,
+    "turns": 3,
+    "counted": 2,
+    "distance_m": 400,
+    "arrived": false,
+    "mean_depth": 2.0,
+    "depth_level": "mid",
+    "first_level": "mid",
+    "final_level": "mid",
+    "movement": "same",
+    "longest_no_advance": 1
+   },
+   {
+    "number": 5,
+    "name": "박서연",
+    "email": "student2@school.example",
+    "questions": 1,
+    "submitted": 1,
+    "turns": 1,
+    "counted": 1,
+    "distance_m": 300,
+    "arrived": false,
+    "mean_depth": 3.0,
+    "depth_level": "deep",
+    "first_level": "deep",
+    "final_level": "deep",
+    "movement": "same",
+    "longest_no_advance": 0
+   },
+   {
+    "number": 6,
+    "name": null,
+    "email": null,
+    "questions": 1,
+    "submitted": 1,
+    "turns": 2,
+    "counted": 2,
+    "distance_m": 300,
+    "arrived": false,
+    "mean_depth": 1.5,
+    "depth_level": "mid",
+    "first_level": "shallow",
+    "final_level": "mid",
+    "movement": "deeper",
+    "longest_no_advance": 0
+   },
+   {
+    "number": 7,
+    "name": "최민준",
+    "email": "student5@school.example",
+    "questions": 2,
+    "submitted": 2,
+    "turns": 3,
+    "counted": 3,
+    "distance_m": 600,
+    "arrived": false,
+    "mean_depth": 2.0,
+    "depth_level": "mid",
+    "first_level": "shallow",
+    "final_level": "deep",
+    "movement": "deeper",
+    "longest_no_advance": 0
+   },
+   {
+    "number": 8,
+    "name": null,
+    "email": null,
+    "questions": 1,
+    "submitted": 1,
+    "turns": 1,
+    "counted": 1,
+    "distance_m": 100,
+    "arrived": false,
+    "mean_depth": 1.0,
+    "depth_level": "shallow",
+    "first_level": "shallow",
+    "final_level": "shallow",
+    "movement": "same",
+    "longest_no_advance": 0
+   },
+   {
+    "number": 9,
+    "name": "정유진",
+    "email": "student3@school.example",
+    "questions": 1,
+    "submitted": 1,
+    "turns": 3,
+    "counted": 2,
+    "distance_m": 300,
+    "arrived": false,
+    "mean_depth": 1.5,
+    "depth_level": "mid",
+    "first_level": "shallow",
+    "final_level": "mid",
+    "movement": "deeper",
+    "longest_no_advance": 1
+   },
+   {
+    "number": 10,
+    "name": null,
+    "email": null,
+    "questions": 1,
+    "submitted": 1,
+    "turns": 1,
+    "counted": 1,
+    "distance_m": 100,
+    "arrived": false,
+    "mean_depth": 1.0,
+    "depth_level": "shallow",
+    "first_level": "shallow",
+    "final_level": "shallow",
+    "movement": "same",
+    "longest_no_advance": 0
+   },
+   {
+    "number": 11,
+    "name": "한지우",
+    "email": "student6@school.example",
+    "questions": 1,
+    "submitted": 1,
+    "turns": 1,
+    "counted": 1,
+    "distance_m": 300,
+    "arrived": false,
+    "mean_depth": 3.0,
+    "depth_level": "deep",
+    "first_level": "deep",
+    "final_level": "deep",
+    "movement": "same",
+    "longest_no_advance": 0
+   },
+   {
+    "number": 12,
+    "name": null,
+    "email": null,
+    "questions": 1,
+    "submitted": 1,
+    "turns": 2,
+    "counted": 2,
+    "distance_m": 400,
+    "arrived": false,
+    "mean_depth": 2.0,
+    "depth_level": "mid",
+    "first_level": "shallow",
+    "final_level": "deep",
+    "movement": "deeper",
+    "longest_no_advance": 0
+   }
+  ],
+  "legacy_rows": 0,
+  "truncated": false
+ },
+ "student": {
+  "session": {
+   "id": "sample",
+   "status": "CLOSED"
+  },
+  "student": {
+   "number": 1,
+   "name": "김하늘",
+   "email": "student4@school.example",
+   "joined_at": "2026-12-22T11:47:07.914211+00:00"
+  },
+  "ride": {
+   "number": 1,
+   "name": "김하늘",
+   "email": "student4@school.example",
+   "questions": 2,
+   "submitted": 2,
+   "turns": 4,
+   "counted": 4,
+   "distance_m": 800,
+   "arrived": false,
+   "mean_depth": 2.0,
+   "depth_level": "mid",
+   "first_level": "shallow",
+   "final_level": "mid",
+   "movement": "deeper",
+   "longest_no_advance": 0
+  },
+  "questions": [
+   {
+    "id": "c0bbd5b4d4404008b9f654e80f7bc914",
+    "page": 3,
+    "submitted": true,
+    "hidden": false,
+    "first": "광합성이 뭐예요?",
+    "final": "그 한계는 무엇이 정하나요?",
+    "rewrites": 2,
+    "first_level": "shallow",
+    "final_level": "deep",
+    "movement": "deeper",
+    "kinds": [
+     {
+      "label": "정의",
+      "level": "shallow",
+      "advanced": true
+     },
+     {
+      "label": "원인",
+      "level": "mid",
+      "advanced": true
+     },
+     {
+      "label": "판단",
+      "level": "deep",
+      "advanced": true
+     }
+    ],
+    "distance_m": 600
+   },
+   {
+    "id": "016556ac0a76403380c38c27781d22ee",
+    "page": 2,
+    "submitted": true,
+    "hidden": false,
+    "first": "엽록체 안의 틸라코이드는 왜 쌓여 있나요?",
+    "final": "엽록체 안의 틸라코이드는 왜 쌓여 있나요?",
+    "rewrites": 0,
+    "first_level": "mid",
+    "final_level": "mid",
+    "movement": "same",
+    "kinds": [
+     {
+      "label": "원인",
+      "level": "mid",
+      "advanced": true
+     }
+    ],
+    "distance_m": 800
+   }
+  ],
+  "legacy_rows": 0,
+  "feedback": {
+   "rating": 5,
+   "comment": "질문하다가 생각이 넓어졌어요"
+  }
+ },
+ "feedback": {
+  "session": {
+   "id": "sample",
+   "status": "CLOSED"
+  },
+  "rating": {
+   "average": 3.83,
+   "count": 6,
+   "distribution": {
+    "5": 2,
+    "4": 2,
+    "3": 1,
+    "2": 1,
+    "1": 0
+   }
+  },
+  "students": {
+   "eligible": 6,
+   "rated": 6,
+   "response_rate": 1.0
+  },
+  "reviews": [
+   {
+    "rating": 2,
+    "text": "조금 어려웠어요",
+    "at": "2026-12-22T11:47:08.807930",
+    "edited": false,
+    "name": "한지우",
+    "email": "student6@school.example"
+   },
+   {
+    "rating": 4,
+    "text": "쪽마다 질문이 쌓여서 좋았어요",
+    "at": "2026-12-22T11:47:08.800297",
+    "edited": false,
+    "name": "정유진",
+    "email": "student3@school.example"
+   },
+   {
+    "rating": 5,
+    "text": "다음에도 이렇게 하고 싶어요",
+    "at": "2026-12-22T11:47:08.793936",
+    "edited": false,
+    "name": "최민준",
+    "email": "student5@school.example"
+   },
+   {
+    "rating": 4,
+    "text": "처음엔 막혔는데 코치가 도와줬어요",
+    "at": "2026-12-22T11:47:08.780586",
+    "edited": false,
+    "name": "이도윤",
+    "email": "student1@school.example"
+   },
+   {
+    "rating": 5,
+    "text": "질문하다가 생각이 넓어졌어요",
+    "at": "2026-12-22T11:47:08.773372",
+    "edited": false,
+    "name": "김하늘",
+    "email": "student4@school.example"
+   }
+  ],
+  "truncated": false
+ },
+ "session": {
+  "id": "sample",
+  "status": "CLOSED",
+  "course_title": "생명과학 1",
+  "created_at": "2026-12-22T10:00:00+00:00",
+  "participants": 12
+ }
+}

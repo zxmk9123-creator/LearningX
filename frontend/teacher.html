@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/noto-sans-kr@5/400.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/noto-sans-kr@5/700.css">
 <link rel="stylesheet" href="assets/qu.css">
+<link rel="stylesheet" href="assets/qu-faculty.css">
 </head>
 <body>
 <header class="qu-header">
@@ -181,6 +182,7 @@
           <p class="sub" id="browse-hint">허용한 쪽은 학생이 송출 화면과 별개로 넘겨볼 수 있어요. 숨긴 슬라이드는 열리지 않아요.</p>
         </form>
         <hr>
+        <a class="btn block" id="live-dashboard" href="#courses">수업 대시보드 보기</a>
         <button class="btn block" type="button" id="end-class">수업 종료</button>
       </aside>
       <section class="stack" aria-label="들어온 질문">
@@ -200,16 +202,19 @@
     </div>
   </section>
 
-  <!-- 8 · 종료 -->
-  <section id="screen-end" class="qu-narrow" data-screen hidden>
-    <div><h1 class="page-title">수업을 마쳤어요</h1><p class="page-sub">입장 코드는 만료됐고, 학생들은 더 이상 질문을 보낼 수 없습니다.</p></div>
-    <div class="stats" id="end-stats"></div>
-    <div class="card stack">
-      <h3>전체 질문 내려받기</h3>
-      <p class="sub">처음 질문, 다시 쓴 질문, 수준, 시각이 담깁니다. 학생 정보는 없고 숨긴 질문은 빠집니다.</p>
-      <div><button class="btn lg" type="button" id="export-csv">CSV 내려받기</button></div>
+  <!-- 8 · 수업 대시보드 (수업 중에도, 끝난 뒤에도 같은 화면) -->
+  <section id="screen-dashboard" class="fd" data-screen hidden>
+    <div class="fd-head-row">
+      <div><h1 class="page-title" id="fd-title">수업 대시보드</h1><p class="page-sub" id="fd-sub"></p></div>
+      <div class="fd-actions">
+        <span class="fd-status" id="fd-status" role="status"></span>
+        <a class="btn" id="fd-live" href="#courses" hidden>수업 화면으로</a>
+        <button class="btn" type="button" id="fd-capture" aria-label="지금 보는 탭을 이미지로 저장" title="화면을 이미지로 저장" disabled>이미지로 저장</button>
+      </div>
     </div>
-    <a class="btn" href="#courses">내 수업으로</a>
+    <p class="fd-capture-note" id="fd-capture-note" role="status" aria-live="polite"></p>
+    <nav class="fd-tabs" id="fd-tabs" aria-label="대시보드 탭"></nav>
+    <div id="fd-view" aria-live="polite"></div>
   </section>
 </main>
 
@@ -236,6 +241,8 @@
 <script src="assets/qu-google.js"></script>
 <script src="assets/qu-live-protocol.js"></script>
 <script src="assets/qu-live.js"></script>
+<script src="assets/qu-capture.js"></script>
+<script src="assets/qu-faculty.js"></script>
 <script src="assets/qu-teacher.js"></script>
 </body>
 </html>

@@ -133,7 +133,15 @@ class FeedbackTests(unittest.TestCase):
         student = self.google_student("김하늘")
         self.close()
         self.assertEqual(self.rate(student, 2, "어려웠어요").json()["edited"], False)
+        first = self.req("GET", f"/v1/sessions/{self.sid}/feedback", self.faculty).json()
+        self.assertFalse(first["reviews"][0]["edited"], "a review written once is not marked edited (created/updated differ by microseconds)")
         again = self.rate(student, 5, "  다시 보니 좋았어요  ")
+        from datetime import timedelta
+        from learningx.feedback import SessionFeedback
+        with SessionLocal() as db:   # an edit made later than the first send
+            row = db.query(SessionFeedback).filter_by(session_id=self.sid).one()
+            row.updated_at = row.created_at + timedelta(minutes=5)
+            db.commit()
         self.assertEqual((again.json()["edited"], again.json()["comment"]), (True, "다시 보니 좋았어요"))
         body = self.req("GET", f"/v1/sessions/{self.sid}/feedback", self.faculty).json()
         self.assertEqual(body["rating"]["count"], 1)

@@ -100,6 +100,16 @@ v3 문서 12장의 20개 범주와 거리 m 위에서 학생·교수자 대시�
 - 고쳐 쓰기 자체는 혼란이 아니다(코치가 고쳐 쓰라고 하므로). 더 깊어지지 않은 채 고쳐 쓴 질문만 혼란으로 센다.
 - `truncated`: 질문이 읽기 한도(2000행)에 닿으면 참.
 
+### 교수자 화면 (수업 대시보드)
+
+`teacher.html#dashboard/{수업 id}[/탭[/학생 번호]]` — 탭: 수업 한눈에(기본) · `students` · `map` · `stats` · `reviews`. 수업 중에도 종료 뒤에도 같은 화면이고,
+내 수업의 「지난 수업 결과」와 수업 중 화면의 「수업 대시보드 보기」가 여기로 온다(예전 `#end/…` 주소도 여기로 보낸다).
+탭마다 필요한 응답만 부른다: 한눈에 = `/analysis` + `/feedback`, 학생별 = `/analysis/students`(학생을 누르면 `/analysis/students/{번호}`),
+질문 지도·통계 = `/analysis`, 후기 = `/feedback`. 수업이 진행 중이면 15초마다 조용히 다시 불러오고(숨긴 탭에서는 멈춤, 숫자가 같으면 다시 그리지 않음),
+끝난 수업은 한 번만 부른다. 「이미지로 저장」은 학생 화면과 같은 캡처 모듈(`qu-capture.js`)로 지금 탭을 이 기기에만 저장한다.
+CSV 내려받기 버튼은 없앴다(서버의 `GET /v1/sessions/{id}/export`는 그대로 남아 있다).
+- 미리보기: `frontend/tools/faculty-preview/index.html?tab=overview|students|student|map|stats|reviews`(백엔드 없이 `sample.json`, 실제 API 응답 모양).
+
 ## 질문 수준 안내 (학생 대시보드의 작은 곁 카드)
 
 학생 질문 대시보드 응답에 `guide`로 함께 내려간다(한 번 불러 한 페이지를 채운다). 교수자 화면용으로
