@@ -42,7 +42,7 @@ for(const html of [entry,teacher,student]){
 const studentSrc=fs.readFileSync(path.join(root,'assets','qu-student.js'),'utf8');
 assert.match(studentSrc,/const SAVED = 'qu\.class\.v1'/,'one storage key for the class token');
 assert.match(studentSrc,/saved\.write\(joinTicket \? null :/,'a school-account (Google) join never stores its token');
-for(const file of ['qu-api.js','qu-entry.js','qu-teacher.js','qu-student.js','qu-live.js','qu-live-protocol.js','qu-objective.js','qu-google.js','qu-dashboard.js','qu-ride.js','qu-ride-copy.js','qu-ride-terrain.js']){
+for(const file of ['qu-api.js','qu-entry.js','qu-teacher.js','qu-student.js','qu-live.js','qu-live-protocol.js','qu-objective.js','qu-google.js','qu-dashboard.js','qu-ride.js','qu-ride-copy.js','qu-ride-terrain.js','qu-ride-scene.js']){
  const src=fs.readFileSync(path.join(root,'assets',file),'utf8');
  // Only the student page may keep one thing: the anonymous class token, in this tab's session storage.
  const stripped=file==='qu-student.js'?src.replaceAll('sessionStorage.getItem(SAVED','').replaceAll('sessionStorage.setItem(SAVED','').replaceAll('sessionStorage.removeItem(SAVED',''):src;
@@ -878,6 +878,7 @@ console.log('OK: API origin confinement protects invite codes and tokens');
    document: {hidden: false, addEventListener(){}, removeEventListener(){}, createElement: () => makeEl()}});
   vm.runInContext(fs.readFileSync(path.join(root,'assets/qu-ride-copy.js'),'utf8'), ctx);
   if (withTerrain) vm.runInContext(fs.readFileSync(path.join(root,'assets/qu-ride-terrain.js'),'utf8'), ctx);
+  if (withTerrain) vm.runInContext(fs.readFileSync(path.join(root,'assets/qu-ride-scene.js'),'utf8'), ctx);
   vm.runInContext(fs.readFileSync(path.join(root,'assets/qu-ride.js'),'utf8'), ctx);
   return win.QU;
  };
@@ -1176,15 +1177,111 @@ console.log('OK: API origin confinement protects invite codes and tokens');
  const order = [...stuHtml.matchAll(/<script src="assets\/([^"]+)"/g)].map((m) => m[1]);
  assert.ok(order.indexOf('qu-ride-copy.js') < order.indexOf('qu-ride.js') && order.indexOf('qu-ride.js') < order.indexOf('qu-student.js'), 'copy, engine, then the screen');
  assert.ok(order.indexOf('qu-ride-copy.js') < order.indexOf('qu-ride-terrain.js') && order.indexOf('qu-ride-terrain.js') < order.indexOf('qu-ride.js'), 'terrain plan loads between the copy and the engine');
- for (const file of ['qu-ride.js', 'qu-ride-copy.js', 'qu-ride-terrain.js']) {
+ for (const file of ['qu-ride.js', 'qu-ride-copy.js', 'qu-ride-terrain.js', 'qu-ride-scene.js']) {
   const src = fs.readFileSync(path.join(root, 'assets', file), 'utf8');
   assert.doesNotMatch(src, /https?:\/\//, `${file} names no external host`);
   assert.doesNotMatch(src, /\.style\.[a-zA-Z]+\s*=|cssText/, `${file} sets no inline style`);
  }
  const copySrc = fs.readFileSync(path.join(root, 'assets/qu-ride-copy.js'), 'utf8');
  for (const word of ['얕음', '중간', '깊음', '인과 선행']) assert.ok(!copySrc.includes(word), `the copy never names levels or categories: ${word}`);
+ // 1인칭 차: 앞바퀴는 지나온 길만큼 구르고, 서 있으면 서 있는다
+ {
+  const w = stage({terrain: true, seed: 'wheel'});
+  const seen = [];
+  w.QU.rideScene.drawCar = (_c, _w, _h, _u, st) => seen.push({turns: st.turns, spin: st.spin});
+  w.ride.setJourney({meters: 0, questions: 0});
+  const first = seen[seen.length - 1];
+  assert.equal(first.spin, 0, 'standing still: the wheels do not spin');
+  await w.run(w.ride.advance({type: 'advance', tier: 'deep', meters_gained: 300, journey: {meters: 300, questions: 1, arrived: false}}));
+  const turns = seen.map((x) => x.turns);
+  assert.ok(turns.every((t, i) => i === 0 || t >= turns[i - 1]), 'the wheels only ever roll forward');
+  assert.ok(Math.abs(turns[turns.length - 1] - 300 / 40) < 0.7, `300 m of road is about 7.5 wheel turns (got ${turns[turns.length - 1].toFixed(2)})`);
+  assert.ok(Math.max(...seen.map((x) => x.spin)) > 0.9, 'at speed the wheels are drawn as a blur');
+  const settled = seen.length;
+  w.ride.setJourney({meters: 300, questions: 1});
+  assert.equal(seen[settled].turns, seen[settled - 1].turns, 'a redraw at rest does not turn the wheels');
+  assert.equal(seen[settled].spin, 0);
+ }
  assert.ok(fs.existsSync(path.join(root, 'assets/ride-fallback.svg')));
  console.log('OK: ride engine — exact distance profile, event decision, state machine, reduced motion, fallback, overlap, hygiene');
+}
+
+{
+ // 1인칭 차 앞머리·앞바퀴와 지형별 길가 사물(qu-ride-scene.js)
+ const win = {};
+ const sctx = vm.createContext({window: win, console});
+ vm.runInContext(fs.readFileSync(path.join(root, 'assets/qu-ride-scene.js'), 'utf8'), sctx);
+ const S = win.QU.rideScene;
+ assert.deepEqual([...S.themes].sort(), ['arctic', 'city', 'desert', 'forest', 'meadow', 'sea']);
+ const recorder = () => {
+  const log = [];
+  const ctx = new Proxy({}, {get: (t, k) => (k in t ? t[k] : (k === 'createLinearGradient' || k === 'createRadialGradient' ? () => ({addColorStop(){}}) : (...a) => { log.push([k, ...a]); })),
+   set: (t, k, v) => { t[k] = v; log.push(['set', k, v]); return true; }});
+  return {ctx, log};
+ };
+ const row = (theme, side, n = 400) => Array.from({length: n}, (_, i) => S.pick(theme, i, side));
+ const kindsOf = (theme) => new Set([...row(theme, -1), ...row(theme, 1)].filter(Boolean).map((p) => p.kind));
+ for (const theme of S.themes) {
+  const left = row(theme, -1); const right = row(theme, 1);
+  assert.deepEqual(row(theme, -1), left, `${theme}: the same stretch of road always has the same things beside it`);
+  const share = left.filter(Boolean).length / left.length;
+  assert.ok(share > 0.3 && share < 0.8, `${theme}: roadside things stand on ${(share * 100).toFixed(0)}% of the stretches`);
+  assert.notDeepEqual(left, right, `${theme}: the two sides are not mirror images`);
+  assert.ok(kindsOf(theme).size >= 3, `${theme}: more than two kinds of things`);
+  const at = left.map((p, i) => (p ? i : -1)).filter((i) => i >= 0);
+  const gaps = new Set(at.slice(1).map((i, k) => i - at[k]));
+  assert.ok(gaps.size >= 4, `${theme}: the spacing is irregular (${[...gaps].sort().join(',')})`);
+  for (const p of left.concat(right).filter(Boolean)) {
+   assert.ok(S.kinds.includes(p.kind), `${theme}: ${p.kind} has a drawing`);
+   assert.ok(p.off >= 1.2 && p.off < 5.5 && p.size > 0.6 && p.size < 1.4, `${theme}: ${p.kind} stands clear of the road`);
+  }
+ }
+ const has = (theme, ...kinds) => kinds.every((k) => kindsOf(theme).has(k));
+ assert.ok(has('meadow', 'tree', 'bush', 'flowers'), 'meadow: trees, bushes, flowers');
+ assert.ok(has('desert', 'cactus', 'shrub', 'rock') && !has('desert', 'pine') && !has('desert', 'palm'), 'desert: cactus, dry scrub, rock');
+ assert.ok(has('city', 'tower', 'lamp'), 'city: buildings and lamps');
+ assert.ok(has('sea', 'palm', 'reed', 'buoy'), 'sea: palms, beach grass, buoys');
+ assert.ok(has('arctic', 'snowpine', 'crag', 'mound'), 'arctic: snowy pines, ice, snow mounds');
+ assert.ok(has('forest', 'pine', 'fir', 'birch'), 'forest: pines, firs, birches');
+ assert.ok(!has('forest', 'cactus') && !has('arctic', 'palm') && !has('city', 'tree'), 'nothing out of place in a theme');
+ // every kind draws; a fast ride drags a faint ghost behind near things and not behind far ones
+ const palette = {accent: '#2F7D4A'};
+ for (const kind of S.kinds) {
+  const {ctx, log} = recorder();
+  S.drawProp(ctx, {kind, size: 1, tone: 0.5, n: 1, off: 1.5}, 100, 200, 90, palette, 0, 1);
+  assert.ok(log.length > 1, `${kind} draws something`);
+  assert.ok(!log.some((c) => c[0] === 'fillText' || c[0] === 'strokeText'), `${kind} writes no text`);
+ }
+ const ops = (streak, u) => { const {ctx, log} = recorder(); S.drawProp(ctx, {kind: 'tree', size: 1, tone: 0.5, n: 1, off: 1.5}, 100, 200, u, palette, streak, 1); return log.length; };
+ assert.ok(ops(1, 90) > ops(0, 90) * 1.8, 'a fast ride leaves a ghost behind a near tree');
+ assert.equal(ops(1, 10), ops(0, 10), 'far things get no ghost');
+ // car: the front tyres roll with the road and are drawn as a blur when fast; no text, no brand
+ const car = (turns, spin) => { const {ctx, log} = recorder(); S.drawCar(ctx, 440, 190, 190 / 240, {turns, spin, lamp: 1, body: '#E5484D', bodyDark: '#B3363B', stripe: '#F2C94C'}); return log; };
+ const a = car(0, 0.5); const b = car(0.05, 0.5);
+ const dashes = (log) => log.filter((c) => c[0] === 'set' && c[1] === 'lineDashOffset').map((c) => c[2]);
+ assert.equal(dashes(a).length, 2, 'two front wheels');
+ assert.notDeepEqual(dashes(a), dashes(b), 'the dashed band on the tyre side turns with the distance');
+ const treadY = (log) => log.filter((c) => c[0] === 'fillRect' && Math.abs(c[4] - c[4] | 0) === 0).map((c) => c[2].toFixed(2)).join();
+ assert.notEqual(treadY(a), treadY(b), 'the tread stripes move');
+ assert.ok(car(0, 1.2).length > a.length, 'at speed the tyre side gets a blur band');
+ assert.ok(!a.some((c) => c[0] === 'fillText' || c[0] === 'strokeText'), 'no text or brand on the car');
+ assert.ok(a.some((c) => c[0] === 'ellipse'), 'the car is drawn with shapes');
+ // F1 풍 차체: 좁은 앞머리·다층 윙·엔드플레이트·위시본, 오래된 브라우저에서도 도는 둥근 모서리, 실패하면 띠가 흐려짐
+ assert.ok(!a.some((c) => c[0] === 'roundRect'), 'no roundRect: older browsers draw the tyres too');
+ assert.ok(a.filter((c) => c[0] === 'arcTo').length >= 8, 'two rounded tyres');
+ assert.ok(a.filter((c) => c[0] === 'bezierCurveTo').length >= 12, 'the nose is a long curved taper, not a block');
+ assert.ok(a.filter((c) => c[0] === 'fill').length >= 20, 'wing planes, end plates, nose, side pods and tyres are all drawn');
+ assert.ok(a.filter((c) => c[0] === 'stroke').length >= 12, 'wishbones, push rods and the wing edge line');
+ const alphas = (lamp) => { const {ctx, log} = recorder(); S.drawCar(ctx, 440, 190, 190 / 240, {turns: 0, spin: 0, lamp, body: '#E5484D', bodyDark: '#B3363B', stripe: '#F2C94C'}); return log.filter((c) => c[0] === 'set' && c[1] === 'globalAlpha').map((c) => c[2]); };
+ assert.ok(Math.min(...alphas(0)) < Math.min(...alphas(1)) - 0.1, 'when the answer is late the car\'s livery stripe dims');
+ for (const [w, h] of [[360, 160], [440, 330], [900, 700]]) {
+  const {ctx, log} = recorder(); S.drawCar(ctx, w, h, h / 240, {turns: 3.3, spin: 1.2, lamp: 1, body: '#E5484D', bodyDark: '#B3363B', stripe: '#F2C94C'});
+  const nums = log.flatMap((c) => c.slice(1)).filter((v) => typeof v === 'number');
+  assert.ok(nums.every(Number.isFinite), `${w}x${h}: every coordinate is a finite number`);
+  const reach = Math.max(...log.filter((c) => c[0] === 'moveTo' || c[0] === 'lineTo').map((c) => -c[2]));
+  assert.ok(reach <= h * 0.45, `${w}x${h}: the car stays in the lower part of the picture (reaches ${(reach / h * 100).toFixed(0)}%)`);
+ }
+ console.log('OK: first-person car and roadside — rolling front tyres, themed irregular trees and bushes, speed ghost, no text');
 }
 
 {

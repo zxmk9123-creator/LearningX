@@ -97,6 +97,8 @@
   const CAM_H = 1000;
   const CURVE = (i) => 0.6 * (0.6 * Math.sin(i / 9) + 0.4 * Math.sin(i / 17 + 1)); // 진폭 ≤ 0.6
   const HILL = (i) => 400 * (0.5 * Math.sin(i / 23) + 0.5 * Math.sin(i / 41 + 1)); // 진폭 ≤ 400
+  const WHEEL_M = 40; // 바퀴가 한 바퀴 구르는 장면 거리(가상 m). 실제 둘레보다 길게 잡아 빠를 때도 줄무늬가 번쩍이지 않는다
+  const CAR = { body: '#E5484D', dark: '#B3363B', stripe: '#F2C94C' };
   const QUALITY = [
     { seg: 120, layers: 2, lines: true, dpr: 2 },
     { seg: 80, layers: 2, lines: true, dpr: 1.5 },
@@ -153,6 +155,7 @@
     C.grassB = shade(C.near.startsWith('#') ? C.near : '#3CC08A', 0.08);
 
     /* 지형: 모듈이 없으면 초원 하나로 이전과 똑같이 그린다. 시드가 같으면 계획도 같다. */
+    const S = QU.rideScene || null; // 1인칭 차 앞부분과 길가 사물(없으면 길만 그린다)
     const T = QU.rideTerrain || null;
     const plan = T ? T.plan(opts.seed) : [{ id: 'meadow', from: 0, km: 0 }];
     const meadowPal = { skyTop: C.skyTop, skyBottom: C.skyBottom, sun: C.sun, far: C.far, near: C.near, groundA: C.grassA, groundB: C.grassB, fog: '#FFFFFF', accent: C.gate };
@@ -193,6 +196,8 @@
     let stampTimer = 0;
     let trailTimer = 0;
     let confettiT0 = 0;     // 도착 폭죽이 시작된 시각(0이면 없음)
+    let wheelTurns = 0;     // 앞바퀴가 구른 바퀴 수(그리기용)
+    let wheelZ = 0;         // 마지막으로 그린 장면 위치
     const warn = (...a) => { if (typeof console !== 'undefined') console.warn('[ride]', ...a); };
 
     /* ---------- DOM 갱신 ---------- */
@@ -391,44 +396,13 @@
           ctx.fill();
         }
       };
-      const roadside = (Ps, i, p) => {
-        const every = Ps.props === 'tower' ? 8 : 6;
-        if (i % every !== 0) return;
-        const side = Math.floor(i / every) % 2 === 0 ? 1 : -1;
-        const u = p.w;
-        const x0 = p.x + side * u * (1.9 + 0.9 * rnd01(i + 3));
-        const y0 = p.y;
-        const r = rnd01(i);
-        ctx.fillStyle = Ps.accent;
-        if (Ps.props === 'cactus') {
-          const tw = u * 0.1; const th = u * (0.45 + 0.25 * r);
-          ctx.fillRect(x0 - tw / 2, y0 - th, tw, th);
-          ctx.fillRect(x0 - tw * 2.1, y0 - th * 0.6, tw * 1.6, tw * 0.8);
-          ctx.fillRect(x0 - tw * 2.1, y0 - th * 0.6 - tw * 1.6, tw * 0.8, tw * 1.7);
-          ctx.fillRect(x0 + tw * 0.5, y0 - th * 0.45, tw * 1.6, tw * 0.8);
-          ctx.fillRect(x0 + tw * 1.3, y0 - th * 0.45 - tw * 1.4, tw * 0.8, tw * 1.5);
-        } else if (Ps.props === 'tower') {
-          const bw = u * 0.34; const bh = u * (0.7 + 0.9 * r);
-          ctx.fillRect(x0 - bw / 2, y0 - bh, bw, bh);
-          ctx.fillStyle = C.white; ctx.globalAlpha = 0.5;
-          for (let row = 1; row < 5; row += 1) ctx.fillRect(x0 - bw * 0.3, y0 - bh + (bh * row) / 5.4, bw * 0.6, Math.max(1, bh * 0.04));
-          ctx.globalAlpha = 1;
-        } else if (Ps.props === 'buoy') {
-          const rr = u * 0.1;
-          ctx.beginPath(); ctx.arc(x0, y0 - rr, rr, 0, 6.2832); ctx.fill();
-          ctx.fillStyle = C.white; ctx.fillRect(x0 - rr, y0 - rr * 1.15, rr * 2, Math.max(1, rr * 0.35));
-        } else if (Ps.props === 'ice') {
-          const ih = u * (0.5 + 0.4 * r); const iw = u * 0.17;
-          ctx.beginPath(); ctx.moveTo(x0 - iw, y0); ctx.lineTo(x0 - iw * 0.2, y0 - ih); ctx.lineTo(x0 + iw, y0); ctx.closePath(); ctx.fill();
-          ctx.fillStyle = C.white; ctx.globalAlpha = 0.55;
-          ctx.beginPath(); ctx.moveTo(x0 - iw * 0.2, y0 - ih); ctx.lineTo(x0 + iw * 0.15, y0 - ih * 0.25); ctx.lineTo(x0 - iw * 0.45, y0 - ih * 0.25); ctx.closePath(); ctx.fill();
-          ctx.globalAlpha = 1;
-        } else if (Ps.props === 'pine') {
-          const ph = u * (0.6 + 0.35 * r); const pw = u * 0.2;
-          ctx.fillStyle = '#6B4F3A'; ctx.fillRect(x0 - pw * 0.12, y0 - ph * 0.2, pw * 0.24, ph * 0.2);
-          ctx.fillStyle = Ps.accent;
-          ctx.beginPath(); ctx.moveTo(x0 - pw, y0 - ph * 0.18); ctx.lineTo(x0, y0 - ph * 0.7); ctx.lineTo(x0 + pw, y0 - ph * 0.18); ctx.closePath(); ctx.fill();
-          ctx.beginPath(); ctx.moveTo(x0 - pw * 0.75, y0 - ph * 0.5); ctx.lineTo(x0, y0 - ph); ctx.lineTo(x0 + pw * 0.75, y0 - ph * 0.5); ctx.closePath(); ctx.fill();
+      // 길가 사물(나무·덤불 등): 지형마다 어울리는 것이 비정형으로 서고, 빠를수록 잔상이 끌린다
+      const streak = clamp(speed / SPEED.cruise, 0, 1.6);
+      const roadside = (id, Ps, i, p) => {
+        if (!S) return;
+        for (let side = -1; side <= 1; side += 2) {
+          const it = S.pick(id, i, side);
+          if (it) S.drawProp(ctx, it, p.x + side * p.w * it.off, p.y, p.w, Ps, streak, side);
         }
       };
       const segs = [];
@@ -489,8 +463,8 @@
           ctx.lineTo(sx, p1.y - r * 1.4); ctx.lineTo(sx - r, p1.y - r * 2.4);
           ctx.closePath(); ctx.fill();
         }
-        // 길가 사물: 지형마다 다르다(초원은 없다). 가까이는 키가 크고 멀리는 작게 보인다
-        if (QUALITY[q].layers > 1 && Ps.props && p1.w > 3) roadside(Ps, i, p1);
+        // 길가 사물: 지형마다 다르다. 가까이는 키가 크고 멀리는 작게 보인다
+        if (QUALITY[q].layers > 1 && p1.w > 3) roadside(plan[leg].id, Ps, i, p1);
         // 지형 관문: 새 구간이 시작되는 자리에 세운 아치
         for (let k = 1; k < plan.length; k += 1) if (gateZ[k] !== undefined && Math.floor(gateZ[k] / 2) === i) arch(PAL[k], p1);
       }
@@ -553,7 +527,7 @@
         ctx.globalAlpha = 1;
       }
 
-      // 헤드라이트와 핸들바·계기판 프레임(숫자는 그리지 않는다)
+      // 헤드라이트 번짐과 1인칭 차 앞부분(앞머리와 굴러가는 앞바퀴, 숫자는 그리지 않는다)
       g = ctx.createRadialGradient(W / 2, H * 0.98, 0, W / 2, H * 0.98, H * 0.55);
       g.addColorStop(0, C.white);
       g.addColorStop(1, 'rgba(255,255,255,0)');
@@ -562,24 +536,16 @@
       ctx.fillRect(0, H * 0.45, W, H * 0.55);
       ctx.globalAlpha = 1;
       const unit = H / 240;
-      ctx.save();
-      ctx.translate(W / 2, H);
-      ctx.rotate((tilt * Math.PI) / 180);
-      ctx.translate(0, Math.sin(now / 38) * shakeAmp * (speed > 1 ? 1 : 0) * unit);
-      ctx.fillStyle = C.edge;
-      ctx.fillRect(-W * 0.46, -28 * unit, W * 0.92, 7 * unit); // 바
-      ctx.fillStyle = C.road;
-      ctx.beginPath(); ctx.ellipse(-W * 0.43, -26 * unit, 14 * unit, 24 * unit, 0, 0, 6.2832); ctx.fill(); // 그립
-      ctx.beginPath(); ctx.ellipse(W * 0.43, -26 * unit, 14 * unit, 24 * unit, 0, 0, 6.2832); ctx.fill();
-      ctx.fillStyle = C.road;
-      ctx.beginPath(); ctx.arc(0, -6 * unit, 38 * unit, Math.PI, 0); ctx.closePath(); ctx.fill(); // 계기판
-      ctx.strokeStyle = C.white; ctx.globalAlpha = 0.55; ctx.lineWidth = 2 * unit;
-      ctx.beginPath(); ctx.arc(0, -6 * unit, 28 * unit, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke();
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = C.white; ctx.globalAlpha = 0.4 + 0.6 * lamp;
-      ctx.beginPath(); ctx.arc(0, -40 * unit, 4 * unit, 0, 6.2832); ctx.fill(); // 램프
-      ctx.globalAlpha = 1;
-      ctx.restore();
+      wheelTurns += clamp(z - wheelZ, 0, 12) / WHEEL_M; // 바퀴는 지나온 길만큼 구른다
+      wheelZ = z;
+      if (S) {
+        ctx.save();
+        ctx.translate(W / 2, H);
+        ctx.rotate((tilt * Math.PI) / 180);
+        ctx.translate(0, Math.sin(now / 38) * shakeAmp * (speed > 1 ? 1 : 0) * unit);
+        S.drawCar(ctx, W, H, unit, { turns: wheelTurns, spin: streak, lamp, body: CAR.body, bodyDark: CAR.dark, stripe: CAR.stripe });
+        ctx.restore();
+      }
 
       // 도착 폭죽: 양쪽 아래에서 쏘아 올려 포물선으로 떨어지는 색종이(시드 없는 고정 난수라 같은 모양)
       if (confettiT0 > 0) {
