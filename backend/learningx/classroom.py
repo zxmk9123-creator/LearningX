@@ -555,6 +555,20 @@ def _with_judged_turn(coaching: dict, previous: dict | None) -> dict:
     return {**coaching, "turns": turns} if turns else coaching
 
 
+# A coaching turn (the judgment and the reply together) waits for the model at most this many seconds; each call
+# to a model gets a share of it and a slow or failing call is repeated with the next model (gateway.py).
+COACH_TURN_S = max(10, int(os.getenv("NIT_COACH_TURN_S", "60") or 60))
+
+
+def _free_connection(db):
+    """End the request's transaction so its pooled database connection goes back before a long model wait. The next
+    query takes one again. Pending writes are left alone (nothing here writes before the model call, but a commit
+    must never publish half of someone else's change). Objects stay loaded: the session does not expire them."""
+    if db.new or db.dirty or db.deleted:
+        return
+    db.commit()
+
+
 def _coach(db, s: ClassSession, user: User, text: str, history: dict | None = None, anchor: dict | None = None) -> dict:
     # One round trip for the material, the course and its owner; kept for the rest of the
     # request so the suitability check reads them from the identity map.
@@ -569,7 +583,7 @@ def _coach(db, s: ClassSession, user: User, text: str, history: dict | None = No
     keep(db, m, c, owner)
     profile = session_profile(db, s.id)
     objective = coaching_payload(profile) if profile else None
-    with private_store.material_workspace(m) as out:
+    with private_store.material_workspace(m) as out, nit.turn_deadline(COACH_TURN_S):
         fingerprint = nit.evidence_fingerprint(out)
         context = {"material": m.id, "material_sha256": m.sha256, "evidence": fingerprint}
         if anchor and anchor.get("quote"):
@@ -585,6 +599,7 @@ def _coach(db, s: ClassSession, user: User, text: str, history: dict | None = No
         # If the model cannot judge it, nothing is stored and the student sends it again (spec 4.6).
         guest_class = bool(owner and is_guest(owner))
         judge_policy = judgments.judgment_policy()
+        # (the wait for the model is bounded below: COACH_TURN_S for the judgment and the reply together)
         # Context of a judgment (spec 4.3): the lesson (material and its signed evidence), the passage the student
         # picked, and the conversation. Course policy and objective profile do not change which category it is.
         judge_key = judgments.key_for(judgments.JUDGMENT, judge_policy, context, text)
@@ -593,6 +608,7 @@ def _coach(db, s: ClassSession, user: User, text: str, history: dict | None = No
         judge_seen = None
         use_model = not guest_class and nit.model_gateway() is not None
         if verdict is None and use_model:
+            _free_connection(db)   # the wait for the model must not hold a pooled database connection
             try:
                 decision, judge_seen = nit.judge_question(text, _judge_history(history), anchor.get("quote") if anchor else None)
             except nit.JudgeUnavailable as exc:
@@ -602,6 +618,8 @@ def _coach(db, s: ClassSession, user: User, text: str, history: dict | None = No
             proposal = judgments.judgment_decision(decision)
             verdict = judgments.record(db, judge_key, judgments.JUDGMENT, judge_policy, proposal)
             judge_source = "model" if verdict == proposal else "ledger"
+        if use_model:
+            _free_connection(db)   # the judgment above is stored now, so a resend after a failed reply reuses it
         try:
             options = {"objective": objective} if objective else {}
             if history:

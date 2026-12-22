@@ -582,5 +582,8 @@ body.tab-ask:has(#screen-coach:not([hidden]):not(.is-chat-locked)){padding-botto
 @keyframes slot-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 /* 실패 안내: 코치 말풍선과 모양을 달리해(모서리·테두리) 코치의 말로 보이지 않게 한다 */
 .coach-status{align-self:center;max-width:92%;padding:10px 16px;border:1px dashed var(--warn);border-radius:var(--radius-pill);background:var(--warn-soft);color:var(--warn-strong);font-size:14px;text-align:center}
+.coach-status.has-action{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px 12px;border-radius:var(--radius-xl)}
+.coach-retry{padding:.3rem .95rem;border:1px solid var(--warn-strong);border-radius:var(--radius-pill);background:var(--surface);color:var(--warn-strong);font:inherit;font-size:14px;font-weight:700;cursor:pointer}
+.coach-retry:hover{background:var(--warn-soft)}
 .coach-status.is-arrived{border-style:solid;border-color:var(--sage-600);background:var(--primary-soft);color:var(--primary-strong)}
 @media (min-width:960px){.ride-chip{display:none}}

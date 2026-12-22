@@ -74,7 +74,9 @@
 
   // How long a student waits for the coach. The server keeps calling the model until an answer comes (at most
   // NIT_LLM_COACH_CEILING, 300 s by default); the page waits a little longer than that.
-  const ASK_WAIT_MS = 330000;
+  // The server gives one coaching turn (judgment + reply) at most 60 s and tries another model when a call is slow
+  // or fails; the page waits a little longer than that, then offers to send the same question again.
+  const ASK_WAIT_MS = 75000;
 
   /* ---------- 상단 탭: 교수자 공유 교안 / 교안 열람 · 질문 ---------- */
   const tabs = { current: 'live' };
@@ -212,7 +214,7 @@
     $('thread').append(thinkingNode);
     rideWaiting(true);
     scrollThread();
-    // Never leave it spinning: a check that never resolves on screen ends the wait after 90 s.
+    // Never leave it spinning: a check that never resolves on screen ends the wait after ASK_WAIT_MS.
     thinkingGuard = setTimeout(() => hideThinking(), ASK_WAIT_MS);
   }
   function hideThinking(draftId) {
@@ -343,8 +345,11 @@
     return coachMsg(...parts);
   }
   // A status bubble is shaped unlike the coach's, and has no question in it (F8).
-  function statusBubble(text, kind) {
-    const node = el('div', { class: `coach-status${kind ? ` is-${kind}` : ''}`, role: 'status', text });
+  function statusBubble(text, kind, action) {
+    const node = action
+      ? el('div', { class: `coach-status has-action${kind ? ` is-${kind}` : ''}`, role: 'status' },
+        el('span', { text }), el('button', { type: 'button', class: 'coach-retry', text: action.label, onclick: action.run }))
+      : el('div', { class: `coach-status${kind ? ` is-${kind}` : ''}`, role: 'status', text });
     $('thread').append(node);
     if (nearBottom()) scrollThread();
     return node;
@@ -368,11 +373,27 @@
     if (!draft) $('q-input').placeholder = '내 생각을 이어서 적어 보세요';
   }
   // The server could not answer (judge or reply failed, offline, timed out): status only, nothing made up.
-  const OUTAGE = new Set([0, 502, 503, 504]);
+  const OUTAGE = new Set([0, 500, 502, 503, 504]);
   const isOutage = (err) => !!err && OUTAGE.has(err.status);
-  function showOutage(kind) {
+  function showOutage(kind, resendText) {
     playRide({ type: 'fail', kind: kind || 'network' });
-    statusBubble(rideCopy() ? rideCopy().failed : '잠시 응답이 늦어지고 있어요. 다시 시도해 주세요');
+    const message = rideCopy() ? rideCopy().failed : '잠시 응답이 늦어지고 있어요. 다시 시도해 주세요';
+    if (!resendText) { statusBubble(message); return; }
+    // "다시 보내기": the same words go out again as a new call (the earlier one stored nothing, or a stored answer
+    // is returned at once by the request id); the student's own bubble is not drawn twice.
+    const node = statusBubble(message, '', {
+      label: (rideCopy() && rideCopy().retry) || '다시 보내기',
+      run() {
+        if (st.sending) return;
+        node.remove();
+        retryText = resendText;
+        $('q-input').value = resendText;
+        updateComposer();
+        const form = $('composer');
+        if (typeof form.requestSubmit === 'function') form.requestSubmit();
+        else form.dispatchEvent(new Event('submit', { cancelable: true }));
+      },
+    });
   }
   /* ride:end */
 
@@ -380,6 +401,7 @@
   const DRAFT_LIMIT = 20;
   const EDIT_MULTIPLE_WARNING = '다듬기는 한 번에 하나만 가능해요. 질문을 하나만 선택해 주세요.';
   const REJECTION_MESSAGE = '반응만 적기보다 수업에서 궁금하거나 더 알아보고 싶은 내용을 적어 주세요.';
+  let retryText = null;   // set by the "다시 보내기" button: the next send repeats this text and draws no second bubble
   const drafts = new Map();
   const selected = new Map();
   const checking = new Set();
@@ -827,15 +849,17 @@
   $('composer').addEventListener('submit', async (e) => {
     e.preventDefault();
     const text = $('q-input').value.trim();
-    if ($('send').disabled) return;
+    if ($('send').disabled) { retryText = null; return; }
     if (st.current && batchSupported && selected.size > 1) {
       $('question-disclosure').open = true;
       $('question-batch-status').textContent = EDIT_MULTIPLE_WARNING;
       return;
     }
     const access = token;
+    const retried = retryText !== null && retryText === text;
+    retryText = null;
     st.sending = true; updateComposer(); paintDrafts();
-    meMsg(text);
+    if (!retried) meMsg(text);
     $('q-input').value = ''; $('q-input').style.height = '';
     showThinking();
     try {
@@ -887,7 +911,7 @@
       hideThinking();
       if (token !== access) return;
       if (err.status === 423) { await pollStatus(); }
-      if (isOutage(err)) showOutage();
+      if (isOutage(err)) showOutage(undefined, text);
       else coachMsg(el('span', { text: err.status === 423 ? '지금은 질문을 받지 않는 중이에요. 교수자가 다시 열면 이어서 보낼 수 있어요.'
         : err.status === 409 ? '이미 교수자에게 보낸 질문이에요. 새 질문을 써 주세요.' : `${err.message} 다시 보내 볼까요?` }));
       if (err.status === 423 && err.detail === 'CHAT_LOCKED') applyChat(false);

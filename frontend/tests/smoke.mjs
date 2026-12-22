@@ -693,7 +693,7 @@ console.log('OK: API origin confinement protects invite codes and tokens');
   $, drafts, token: 'test', st: {session: {id: 'class'}}, questionAnchor: null,
   liveView: null, pendingAsk: null, draftRead: 0, batchSupported: true, selected: new Map(),
   crypto: {randomUUID: () => String(requests.length)}, updateComposer(){}, paintDrafts(){},
-  ASK_WAIT_MS: 330000, meMsg(){}, scrollThread(){}, renderCoaching(){}, scheduleDraftPoll(){}, coachMsg(){}, hideThinking(){}, showThinking(){}, thinkingNode: null,
+  ASK_WAIT_MS: 75000, retryText: null, meMsg(){}, scrollThread(){}, renderCoaching(){}, scheduleDraftPoll(){}, coachMsg(){}, hideThinking(){}, showThinking(){}, thinkingNode: null,
   showDraftOutcome(draft){ outcomes.push(draft); },
   el: () => ({remove(){}}),
   api: async (url, options) => {
@@ -813,7 +813,7 @@ console.log('OK: API origin confinement protects invite codes and tokens');
  assert.ok(quApi.includes('function thinking(') && quApi.includes("role: 'status', 'aria-live': 'polite'"), 'shared indicator with a polite status');
  assert.ok(quStudent.includes('showThinking();') && !quStudent.includes("class: 'typing'"), 'student chat uses the indicator');
  assert.ok(quStudent.includes('if (thinkingNode) thinkingNode.draftId = draft.id;') && quStudent.includes('hideThinking(draft.id);'), 'kept until the pending check shows its coaching');
- assert.ok(quStudent.includes('setTimeout(() => hideThinking(), ASK_WAIT_MS)') && quStudent.includes('const ASK_WAIT_MS = 330000;'), 'never spins forever, but waits as long as the server keeps trying');
+ assert.ok(quStudent.includes('setTimeout(() => hideThinking(), ASK_WAIT_MS)') && quStudent.includes('const ASK_WAIT_MS = 75000;'), 'never spins forever: it waits a little longer than the 60 s the server gives one turn');
  assert.ok(!quStudent.includes('timeout: 90000') && quStudent.includes('timeout: ASK_WAIT_MS'), 'asking waits for the coach as long as the server does');
  assert.ok(quCss.includes('@keyframes qu-dot') && quCss.includes('.thinking-dots i{opacity:.7}.thinking-bar{display:none}'), 'animation with a reduced-motion fallback');
  console.log('OK: the chatbot shows an animated status while the AI answers');
@@ -1196,7 +1196,7 @@ console.log('OK: API origin confinement protects invite codes and tokens');
  const ctxBase = vm.createContext({window: win, console: {warn: (...a) => warnings.push(a.join(' ')), log(){}, error(){}}, setTimeout, clearTimeout,
   performance: {now: () => 0}, document: {hidden: false, addEventListener(){}, removeEventListener(){}}});
  load('qu-ride-copy.js'); load('qu-ride.js');
- const el = (tag, attrs = {}, ...kids) => ({tag, attrs, kids: kids.flat(), style: {vars: {}, setProperty(k, v) { this.vars[k] = v; }},
+ const el = (tag, attrs = {}, ...kids) => ({tag, attrs, kids: kids.flat(), remove(){ this.removed = true; }, style: {vars: {}, setProperty(k, v) { this.vars[k] = v; }},
   get text() { return attrs.text; }});
  const text = (node) => (node.attrs && node.attrs.text) || (node.kids || []).map(text).join('');
  const make = () => {
@@ -1209,10 +1209,10 @@ console.log('OK: API origin confinement protects invite codes and tokens');
    setJourney: (j) => calls.push(['setJourney', j.meters]), destroy(){}};
   const ctx = vm.createContext({window: win, console: {warn: (...a) => warnings.push(a.join(' ')), log(){}}, $, el,
    coachMsg: (...kids) => { const n = {kids}; messages.push(n); return n; }, nearBottom: () => true, scrollThread(){},
-   document: {querySelectorAll: () => []}, thread});
-  vm.runInContext(block + '\nthis.api = {renderRide, showOutage, isOutage, replyBubble, setRide(r){ ride = r; }, setSynced(v){ rideSynced = v; }, rideWaiting, statusBubble};', ctx);
+   document: {querySelectorAll: () => []}, thread, retryText: null, st: {sending: false}, updateComposer(){}});
+  vm.runInContext(block + '\nthis.api = {renderRide, showOutage, isOutage, replyBubble, setRide(r){ ride = r; }, setSynced(v){ rideSynced = v; }, rideWaiting, statusBubble, pendingRetry(){ return retryText; }};', ctx);
   ctx.api.setRide(controller);
-  return {api: ctx.api, calls, messages, thread, nodes, $};
+  return {api: ctx.api, calls, messages, thread, nodes, $, st: ctx.st};
  };
  const slotTexts = (msg) => msg.kids[0].kids.map((n) => [n.attrs.class, n.attrs.text, n.style.vars['--slot-delay']]);
 
@@ -1257,6 +1257,30 @@ console.log('OK: API origin confinement protects invite codes and tokens');
   assert.equal(t.thread[0].attrs.text, '잠시 응답이 늦어지고 있어요. 다시 시도해 주세요');
   assert.equal(t.thread[0].attrs.role, 'status');
   assert.ok(![0, 502, 503, 504].some((s) => !t.api.isOutage({status: s})) && !t.api.isOutage({status: 423}) && !t.api.isOutage({status: 409}), 'only outages, not a closed chat or a duplicate');
+ }
+ // A failed turn offers "다시 보내기": the same words go out again, once, without a second bubble of the student's own
+ {
+  const t = make(); const sent = [];
+  t.$('composer').requestSubmit = () => sent.push(t.$('q-input').value);
+  t.api.showOutage(undefined, '다시 보낼 질문이에요');
+  const bubble = t.thread[0];
+  assert.equal(bubble.attrs.class, 'coach-status has-action'); assert.equal(bubble.attrs.role, 'status');
+  assert.equal(text(bubble.kids[0]), '잠시 응답이 늦어지고 있어요. 다시 시도해 주세요');
+  const button = bubble.kids[1];
+  assert.equal(button.tag, 'button'); assert.equal(button.attrs.text, '다시 보내기'); assert.equal(button.attrs.type, 'button');
+  assert.deepEqual(t.calls, [['fail', 'network']]);
+  button.attrs.onclick();
+  assert.deepEqual(sent, ['다시 보낼 질문이에요'], 'the composer sends the same text again');
+  assert.equal(t.api.pendingRetry(), '다시 보낼 질문이에요', 'the send is marked as a resend, so no second student bubble is drawn');
+  assert.equal(bubble.removed, true, 'the failure bubble goes away once the resend starts');
+  // while a send is running the button does nothing
+  const u = make(); u.$('composer').requestSubmit = () => { throw new Error('must not send twice'); };
+  u.api.showOutage(undefined, '또 보내요'); u.st.sending = true;
+  u.thread[0].kids[1].attrs.onclick();
+  assert.equal(u.thread[0].removed, undefined, 'a running send keeps the bubble and sends nothing');
+  // a failure with no words to resend (a server status on a reloaded draft) offers no button
+  const v = make(); v.api.showOutage('judge');
+  assert.equal(v.thread[0].attrs.class, 'coach-status'); assert.equal(v.thread[0].kids.length, 0);
  }
  // T5: the tenth question adds the arrival bubble
  {
