@@ -37,8 +37,8 @@ from sqlalchemy.orm import Mapped, Session, mapped_column
 from .security import issue_token, secret, session
 from .storage import Base, User
 
-# Public endpoint of the learningx-pilot main branch (not a secret); override per environment.
-DEFAULT_AUTH_URL = "https://ep-late-darkness-biqqwodu.neonauth.c-5.ap-southeast-1.aws.neon.tech/neondb/auth"
+# Public endpoint of the learningx-pilot-3 main branch (not a secret); override per environment.
+DEFAULT_AUTH_URL = "https://ep-bold-wave-bixj0r04.neonauth.c-5.ap-southeast-1.aws.neon.tech/neondb/auth"
 JWKS_TTL_SECONDS = 600
 DEFAULT_ALLOWED_DOMAINS = "hanyang.ac.kr"
 STUDENT_TICKET_MINUTES = 30
