@@ -117,6 +117,9 @@ def _restrict_classroom_actor(request, claims, db, user):
         ("GET", "/v1/sessions/{session_id}/dashboard/me"),
         ("GET", "/v1/sessions/{session_id}/dashboard/me/overview"),
         ("GET", "/v1/sessions/{session_id}/dashboard/guide"),
+        # The class rating: asked after the class has ended, so the closed-class write block below skips it.
+        ("GET", "/v1/sessions/{session_id}/feedback/me"),
+        ("POST", "/v1/sessions/{session_id}/feedback"),
     }
     if (request.method,route) not in allowed:
         raise HTTPException(403,"Session token cannot access this endpoint")
@@ -173,5 +176,6 @@ def _restrict_classroom_actor(request, claims, db, user):
     db.info[CHAT_HINT] = (bound, bool(chat))
     if member is not None and not deleted:
         db.info[VERIFIED_COURSE] = (current.course_id, user.id, member.role, member)
-    if request.method == "POST" and current.status != "OPEN" and route != "/v1/auth/refresh":
+    if (request.method == "POST" and current.status != "OPEN" and route != "/v1/auth/refresh"
+            and route != "/v1/sessions/{session_id}/feedback"):
         raise HTTPException(423,"The class is not taking questions right now")

@@ -67,7 +67,7 @@
   }
   function showScreen(name) {
     for (const s of document.querySelectorAll('[data-screen]')) s.hidden = s.id !== 'screen-' + name;
-    if (name === 'join' || name === 'dashboard') hideTabs();
+    if (name === 'join' || name === 'dashboard' || name === 'feedback') hideTabs();
     window.scrollTo(0, 0);
   }
 
@@ -973,6 +973,9 @@
       if (read !== dashboardRead) return;
       st.session = Object.assign(st.session, data.session);
       const closed = st.session.status === 'CLOSED';
+      // A school-account student rates the class first; the analysis opens after the rating is sent.
+      if (closed && await ratingRequired(read)) return;
+      if (read !== dashboardRead) return;
       $('dashboard-closed').hidden = !closed;
       $('dashboard-back').hidden = closed;
       $('dashboard-rejoin').hidden = !closed;
@@ -982,6 +985,62 @@
       view.replaceChildren(el('p', { class: 'error', text: err.message }));
     }
   }
+
+  /* ---------- 수업 평가 (수업이 끝난 뒤, 학교 계정 학생) ---------- */
+  const STAR_WORDS = ['', '많이 아쉬웠어요', '조금 아쉬웠어요', '보통이에요', '좋았어요', '아주 좋았어요'];
+  const feedback = { rating: 0, sending: false };
+
+  function paintStars() {
+    for (const star of $('fb-stars').children) {
+      const n = Number(star.dataset.n);
+      star.classList.toggle('on', n <= feedback.rating);
+      star.setAttribute('aria-checked', String(n === feedback.rating));
+    }
+    $('fb-label').textContent = feedback.rating ? `${feedback.rating}점 · ${STAR_WORDS[feedback.rating]}` : '별을 눌러 점수를 골라 주세요';
+    $('fb-send').disabled = !feedback.rating || feedback.sending;
+  }
+
+  function buildStars() {
+    $('fb-stars').replaceChildren(...[1, 2, 3, 4, 5].map((n) => el('button', {
+      class: 'fb-star', type: 'button', role: 'radio', 'data-n': String(n), 'aria-checked': 'false',
+      'aria-label': `${n}점`, text: '★',
+      onclick: () => { feedback.rating = n; setError($('fb-error'), null); paintStars(); },
+    })));
+  }
+
+  // Asks the server where this student stands. Returns true when the rating screen took over.
+  // If the check itself fails the analysis is shown anyway: the gate never blocks the student's own work.
+  async function ratingRequired(read) {
+    let state;
+    try { state = await api(`/v1/sessions/${st.session.id}/feedback/me`); } catch { return false; }
+    if (read !== dashboardRead || !state.required) return false;
+    feedback.rating = 0; feedback.sending = false;
+    $('fb-comment').value = '';
+    $('fb-count').textContent = '0 / 500';
+    setError($('fb-error'), null);
+    buildStars();
+    paintStars();
+    showScreen('feedback');
+    return true;
+  }
+
+  $('fb-comment').addEventListener('input', () => {
+    $('fb-count').textContent = `${$('fb-comment').value.length} / 500`;
+  });
+  $('feedback-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!feedback.rating || feedback.sending) return;
+    feedback.sending = true; paintStars();
+    setError($('fb-error'), null);
+    try {
+      await api(`/v1/sessions/${st.session.id}/feedback`, { method: 'POST', body: { rating: feedback.rating, comment: $('fb-comment').value.trim() || null } });
+      feedback.sending = false;
+      showDashboard();
+    } catch (err) {
+      feedback.sending = false; paintStars();
+      setError($('fb-error'), `보내지 못했어요. 다시 눌러 주세요. (${err.message})`);
+    }
+  });
   $('dashboard-back').addEventListener('click', () => {
     showScreen('coach'); showTabs(); updateComposer();
   });

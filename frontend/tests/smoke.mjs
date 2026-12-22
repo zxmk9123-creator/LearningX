@@ -1490,3 +1490,35 @@ console.log('OK: API origin confinement protects invite codes and tokens');
  assert.doesNotMatch(fs.readFileSync(path.join(root,'student.html'),'utf8'), /\sstyle=/);
  console.log('OK: ride connected to the student screen — events, three-slot reply, outage bubble, arrival, waiting, fallbacks');
 }
+
+// 수업 평가: after the class ends, a school-account student rates (stars required, review optional) before the analysis
+{
+ const html = fs.readFileSync(path.join(root,'student.html'),'utf8');
+ const src = fs.readFileSync(path.join(root,'assets/qu-student.js'),'utf8');
+ const css = fs.readFileSync(path.join(root,'assets/qu-dashboard.css'),'utf8');
+ for (const id of ['screen-feedback', 'feedback-form', 'fb-stars', 'fb-comment', 'fb-send', 'fb-privacy', 'fb-error'])
+  assert.ok(html.includes(`id="${id}"`), `student.html has ${id}`);
+ assert.match(html, /id="fb-send"[^>]*disabled/, 'the send button starts disabled: the rating is required');
+ assert.match(html, /id="fb-comment"[^>]*maxlength="500"/, 'the review stops at 500 characters, as the server does');
+ assert.ok(!/id="fb-skip"|건너뛰기/.test(html), 'no way to skip the rating');
+ assert.match(html, /별점과 후기는 내 이름·학교 이메일과 함께 교수자에게 전달돼요/, 'the screen says who sees the review');
+ assert.ok(html.includes('수업이 끝나면 남기는 별점과 후기도 이름과 함께'), 'the join screen tells school-account students about it');
+ assert.ok(fs.readFileSync(path.join(root,'teacher.html'),'utf8').includes('수업 후기는 이름과 함께'), 'the teacher page role card says the same');
+ // the gate sits between the closed-class overview and the analysis, and only a closed class asks
+ assert.match(src, /closed && await ratingRequired\(read\)/);
+ assert.match(src, /api\(`\/v1\/sessions\/\$\{st\.session\.id\}\/feedback\/me`\)/);
+ assert.match(src, /method: 'POST', body: \{ rating: feedback\.rating, comment: \$\('fb-comment'\)\.value\.trim\(\) \|\| null \}/);
+ assert.match(src, /feedback\.sending = false;\s+showDashboard\(\);/, 'sending the rating opens the analysis');
+ assert.match(src, /catch \{ return false; \}/, 'if the check fails the analysis still opens');
+ assert.match(src, /name === 'feedback'\) hideTabs\(\)|name === 'feedback'\) hideTabs/, 'the rating screen has no tabs');
+ // five stars, one of them chosen, each a labelled radio button; no style attribute is set from script
+ assert.match(src, /\[1, 2, 3, 4, 5\]\.map\(\(n\) => el\('button'/);
+ assert.match(src, /role: 'radio'/);
+ assert.ok(css.includes('.fb-star.on'), 'chosen stars are drawn with a class');
+ const rating = src.slice(src.indexOf('수업 평가 (수업이 끝난 뒤'), src.indexOf("$('dashboard-back').addEventListener"));
+ assert.ok(rating.length > 500 && !/\.style\b|cssText|innerHTML|localStorage|cookie/.test(rating), 'the rating code stays inside the page rules');
+ // students never read level words on this screen
+ const screen = html.slice(html.indexOf('id="screen-feedback"'), html.indexOf('id="screen-dashboard"'));
+ for (const word of ['얕음', '중간', '깊음', '얕은', '깊은', '인과']) assert.ok(!screen.includes(word) && !rating.includes(word), `no level word: ${word}`);
+ console.log('OK: class rating screen — required stars, optional review, gate before the analysis, privacy copy');
+}
