@@ -7,6 +7,8 @@
    - 질문 여정: 턴마다 전진 여부와 이동 근거(질문 종류 · 한 일 · 근거 한 줄)
    - 오늘의 라이딩: 질문마다 한 구간, 깊은 질문일수록 긴 구간(숫자 없음)
    - 잘된 점: 기준마다 한 줄 + 짧은 인용(없으면 카드를 숨김)
+   - 분석 결과(전체 보기, 서버가 판정 결과로 계산): 내 질문 패턴 · 빌드업(깊이가 쌓인 막대) · 좋은 점/아쉬운 점(원칙별) ·
+     다음 수업 때 해 볼 것(써 볼 질문 틀 포함). 응답에 insights가 없으면(예전 응답) 기존 '잘된 점'만 보입니다.
    - 질문 수준 안내: 작은 벤다이어그램, 칩에 마우스를 올리거나 누르면 근거 한 줄
    CSP: 인라인 스타일이나 HTML 문자열 없이 DOM과 SVG 속성만 씁니다. */
 (() => {
@@ -196,7 +198,8 @@
   }
 
   /* ---------- 내 질문 전체 ---------- */
-  const CHANGE = { deeper: '더 깊어졌어요', same: '깊이를 지켰어요', shallower: '범위를 좁혔어요' };
+  // The server says what the tag is (it knows whether a depth was really kept). Without it, no tag is drawn.
+  const changeText = (g) => (typeof g.change_label === 'string' && g.change_label ? g.change_label : null);
   const LEVEL_NAME = { shallow: '얕은 질문', mid: '중간 질문', deep: '깊은 질문', none: '질문이 아닌 말' };
 
   function stat(value, label) {
@@ -239,7 +242,7 @@
     return el('div', { class: 'qd-ghead' },
       el('b', { text: `질문 ${index + 1}` }),
       el('span', { class: 'qd-gmeta', text: [g.slide_page ? `${g.slide_page}쪽` : '', sent, when].filter(Boolean).join(' · ') }),
-      !g.legacy && g.change && CHANGE[g.change] ? el('span', { class: `qd-gchange ${g.change}`, text: CHANGE[g.change] }) : null);
+      !g.legacy && changeText(g) ? el('span', { class: `qd-gchange ${g.change} lv-held-${g.level || 'none'}`, text: changeText(g) }) : null);
   }
 
   function groupedJourney(groups, closed) {
@@ -248,6 +251,65 @@
         groupHeader(g, i, closed),
         g.legacy ? el('p', { class: 'qd-msg', text: '예전 기준으로 판정되어 분석에는 넣지 않았어요.' }) : null,
         el('ol', { class: 'qd-turns' }, g.turns.map(turnItem))))));
+  }
+
+
+  /* ---------- 분석 결과: 패턴 · 빌드업 · 좋은 점/아쉬운 점 · 다음 수업 행동 ---------- */
+  function patterns(items) {
+    if (!items || !items.length) return null;
+    return card('내 질문 패턴', '이번 수업에서 읽힌 습관', el('ul', { class: 'qd-pat' }, items.map((p) =>
+      el('li', { class: `qd-pat-${p.code}` }, el('b', { text: p.title }), el('small', { text: p.detail })))));
+  }
+
+  /* 빌드업: 말 하나마다 막대 하나. 높이는 깊이, 질문이 아닌 말은 바닥의 점. 모든 크기는 SVG 속성으로만 정합니다. */
+  function buildup(b) {
+    if (!b || !b.steps || !b.steps.length) return null;
+    const n = b.steps.length, H = 96, BASE = 82, UNIT = 22, LEFT = 8, W = 340;
+    const slot = Math.min(26, (W - LEFT * 2) / n), bar = Math.max(4, Math.min(18, slot - 4));
+    const parts = [svg('line', { x1: LEFT, y1: BASE + 1, x2: W - LEFT, y2: BASE + 1, class: 'qd-bu-base' })];
+    b.steps.forEach((s, i) => {
+      const x = LEFT + slot * i + (slot - bar) / 2;
+      if (s.level) {
+        const h = UNIT * ({ shallow: 1, mid: 2, deep: 3 }[s.level] || 1);
+        parts.push(svg('rect', { x, y: BASE - h, width: bar, height: h, rx: Math.min(4, bar / 2), class: `qd-bu-bar lv-${s.level}` }));
+      } else {
+        parts.push(svg('circle', { cx: x + bar / 2, cy: BASE - 4, r: Math.min(3.5, bar / 2), class: 'qd-bu-stop' }));
+      }
+      if (n <= 18) parts.push(svg('text', { x: x + bar / 2, y: BASE + 14, 'text-anchor': 'middle', class: 'qd-bu-no', text: String(s.turn) }));
+    });
+    const picture = svg('svg', { viewBox: `0 0 ${W} ${H + 8}`, class: 'qd-bu', role: 'img',
+      'aria-label': '빌드업: ' + b.steps.map((s) => `${s.turn}번 ${s.level ? LEVEL_NAME[s.level] : '질문이 아닌 말'}`).join(', ') }, ...parts);
+    const legend = el('p', { class: 'qd-bu-legend' },
+      el('span', { class: 'lv-shallow', text: '■ 얕은 질문' }), el('span', { class: 'lv-mid', text: '■ 중간 질문' }),
+      el('span', { class: 'lv-deep', text: '■ 깊은 질문' }), el('span', { class: 'lv-none', text: '● 질문이 아닌 말' }));
+    return card('빌드업', '질문이 쌓이며 깊이가 어떻게 변했는지', picture, legend,
+      b.message ? el('p', { class: 'qd-msg', text: b.message }) : null);
+  }
+
+  function reviewItem(r, tone) {
+    return el('li', { class: `qd-rv-item ${tone}` },
+      el('span', { class: 'qd-rv-principle', text: r.principle }),
+      el('b', { text: r.title }), el('p', { text: r.detail }),
+      r.quote ? el('q', { text: r.quote }) : null,
+      r.why ? el('p', { class: 'qd-rv-why', text: `→ ${r.why}` }) : null);
+  }
+
+  function review(r) {
+    if (!r || (!r.strengths.length && !r.gaps.length)) return null;
+    const column = (title, tone, items, none) => el('div', { class: `qd-rv-col ${tone}` }, el('h3', { text: title }),
+      items.length ? el('ul', { class: 'qd-rv' }, items.map((x) => reviewItem(x, tone))) : el('p', { class: 'qd-rv-none', text: none }));
+    return card('좋은 점과 아쉬운 점', '질문이 쌓인 흐름과 질문 원칙으로 읽었어요',
+      el('div', { class: 'qd-rv-cols' },
+        column('좋은 점', 'good', r.strengths, '아직 뽑을 좋은 점이 없어요. 질문을 고쳐 쓰며 키워 보세요.'),
+        column('아쉬운 점', 'gap', r.gaps, '눈에 띄는 아쉬운 점은 없어요.')));
+  }
+
+  function actions(items) {
+    if (!items || !items.length) return null;
+    return card('다음 수업 때 해 볼 것', '이번 질문에서 바로 이어지는 행동이에요', el('ol', { class: 'qd-act' }, items.map((a) =>
+      el('li', {}, el('span', { class: 'qd-act-when', text: a.moment }), el('b', { text: a.title }), el('p', { text: a.how }),
+        a.frame ? el('div', { class: 'qd-act-frame' }, el('small', { text: a.kind ? `써 볼 질문 틀 · ${a.kind}` : '써 볼 질문 틀' }),
+          el('code', { text: a.frame })) : null))));
   }
 
   function renderOverview(container, data, { course = '' } = {}) {
@@ -260,12 +322,14 @@
         el('p', { class: 'qd-msg', text: '질문을 보내면 여기에서 전체 질문을 한 번에 분석해 드려요.' }))));
       return;
     }
+    const ins = data.insights || null;   // older responses have none: the page then shows what it always did
     container.replaceChildren(el('div', { class: 'qd' }, head,
       el('div', { class: 'qd-grid' },
         el('div', { class: 'qd-col' }, overviewSummary(data.summary), data.growth ? growth(data.growth) : null,
-          groupedJourney(data.groups, closed)),
-        el('div', { class: 'qd-col' }, ride(data.ride), mix(data.mix, data.summary.turns),
-          highlights(data.highlights || []), guide(data.guide)))));
+          ins ? review(ins.review) : null, ins ? actions(ins.actions) : null, groupedJourney(data.groups, closed)),
+        el('div', { class: 'qd-col' }, ins ? patterns(ins.patterns) : null, ins ? buildup(ins.buildup) : null,
+          ride(data.ride), mix(data.mix, data.summary.turns),
+          ins ? null : highlights(data.highlights || []), guide(data.guide)))));
   }
 
   /* ---------- 한 페이지 ---------- */
