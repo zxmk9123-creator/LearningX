@@ -87,6 +87,12 @@ PostgreSQL 환경에는 `postgresql+psycopg://...`을 사용하세요. 서버리
 
 교수자는 후보 목록의 `page`, `block_id`, `block_sha256`을 직접 검토해 승인 요청해야 합니다. 학생 응답에는 교안 원문이 담기지 않습니다.
 
+## 워커의 DB 조회 줄이기 (Neon 컴퓨트 절약)
+
+Northflank 워커(`python -m learningx.northflank_worker`)는 작업이 없을 때 DB를 조회하지 않고, API가 작업을 만들 때 남기는 작은 신호 파일(저장소의 `wake/ingest`, `wake/suitability`, 시각만 담김)만 확인합니다. 신호가 바뀌면 DB를 조회하고, 신호가 없어도 `NIT_WORKER_SAFETY_POLL_SECONDS`(기본 1800초)마다 한 번은 조회합니다. 신호를 읽을 수 없으면 예전처럼 계속 조회하므로 작업이 사라지지는 않습니다. 값을 `0`으로 두면 이 기능이 꺼집니다.
+
+수업이 없는 시간대가 정해져 있다면 `NIT_WORKER_QUIET_HOURS`(예: `0-10`, 기본 한국시간)로 그 시간 동안 조회를 아예 멈출 수 있습니다. 상태 확인에는 DB를 거치지 않는 `/health`를 쓰고 `/health/db`는 쓰지 않아야 컴퓨트가 잠들 수 있습니다.
+
 ## 테스트
 
 ```bash
