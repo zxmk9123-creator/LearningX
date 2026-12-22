@@ -89,6 +89,9 @@ def violations(slots, instruction, internal_codes=()):
 def soft_flags(slots, question, earlier_follow_ups=()):
     """Codes recorded beside the reply without blocking it (spec 8.2).
 
+    missing_slot also makes reply() ask once more (the first incomplete reply is kept as a fallback); the flag stays
+    on a reply that is still incomplete after that.
+
     outside_lesson and over_length are not produced yet: there is no reliable way to tell content outside the
     lesson, and the length limit is still to be decided (spec 11).
     """

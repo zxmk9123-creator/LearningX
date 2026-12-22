@@ -60,6 +60,9 @@ const quTeacher=fs.readFileSync(path.join(root,'assets/qu-teacher.js'),'utf8');
 for(const ep of ['/v1/faculty/guest','/uploads/initiate','/candidates','/approve','/policy','/sessions','/board','/project','/export'])assert.ok(quTeacher.includes(ep),`teacher flow calls ${ep}`);
 const quStudent=fs.readFileSync(path.join(root,'assets/qu-student.js'),'utf8');
 for(const ep of ['/v1/join','/questions','/revisions','/submit','/mine'])assert.ok(quStudent.includes(ep),`student flow calls ${ep}`);
+assert.match(quStudent,/closed && withJourney\.has\(q\.id\)/,'a closed class still lists unsent questions that have a journey');
+assert.match(quStudent,/\(q\.submitted \|\| closed\) && withJourney/,'the journey button opens for unsent questions once the class has ended');
+console.log('OK: after the class ends, unsent questions keep their journey dashboard');
 console.log(`OK: ${pages.length} linked HTML pages, Question-up contract hooks, token hygiene, CSP hygiene, Vercel headers`);
 
 // Exercise the actual request client without network: a shared link must never
