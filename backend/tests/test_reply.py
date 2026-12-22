@@ -50,6 +50,20 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(slots["follow_up"], "그 뒤에는 무엇이 속도를 막을까요?")
         self.assertNotIn("생각 중", " ".join(slots.values()))
 
+    def test_a_missing_closing_tag_does_not_lose_the_slot(self):
+        slots = inv.parse_slots("<짚기>질문의 뜻을 짚었어요.<답변>설명입니다.</답변>\n< 역질문 >무엇이 다를까요?")
+        self.assertEqual(slots, {"gist": "질문의 뜻을 짚었어요.", "answer": "설명입니다.", "follow_up": "무엇이 다를까요?"})
+        self.assertEqual(inv.parse_slots("<역질문>무엇이 다를까요?</질문>")["follow_up"], "무엇이 다를까요?")
+
+    def test_a_sentence_cut_off_by_the_output_limit_is_dropped(self):
+        slots = inv.parse_slots("<짚기>뜻을 짚었어요.</짚기><답변>첫 문장입니다. 둘째 문장이 여기서 끊")
+        self.assertEqual((slots["answer"], slots["follow_up"]), ("첫 문장입니다.", ""))
+        self.assertEqual(inv.parse_slots("<짚기>짚었어요.</짚기><역질문>무엇이 다")["follow_up"], "")
+
+    def test_a_closing_question_written_inside_the_answer_is_moved(self):
+        slots = inv.parse_slots("<짚기>짚었어요.</짚기><답변>p.20에 있습니다. 다른 사례도 있나요?</답변>")
+        self.assertEqual((slots["answer"], slots["follow_up"]), ("p.20에 있습니다.", "다른 사례도 있나요?"))
+
     def test_an_empty_answer_slot_is_normal(self):
         slots = inv.parse_slots("<짚기>질문의 뜻을 짚었어요.</짚기><답변></답변><역질문>어디가 궁금한가요?</역질문>")
         self.assertEqual(slots["answer"], "")
@@ -223,6 +237,34 @@ class CallTests(unittest.TestCase):
             self.assertEqual(made.gist, "빛의 세기와 속도를 연결해 보려는 질문이군요.", second)
             self.assertEqual(made.soft_flags, ["missing_slot"])
 
+    def test_the_second_request_names_the_missing_slot(self):
+        gw = Fake(self.GIST_ONLY, GOOD)
+        ask(gw)
+        self.assertEqual(gw.calls[1][0], rp.INSTRUCTION)
+        self.assertTrue(gw.calls[1][1].startswith(gw.calls[0][1]))
+        self.assertIn("<역질문> 칸이 빠졌습니다", gw.calls[1][1])
+        self.assertNotIn("<짚기> 칸", gw.calls[1][1])
+
+    def test_two_incomplete_replies_complete_each_other(self):
+        made = ask(Fake(self.GIST_ONLY, "<답변>어느 지점까지는 빨라집니다.</답변><역질문>그 뒤에는 무엇이 막을까요?</역질문>"))
+        self.assertEqual((made.gist, made.answer, made.follow_up, made.soft_flags),
+                         ("빛의 세기와 속도를 연결해 보려는 질문이군요.", "어느 지점까지는 빨라집니다.", "그 뒤에는 무엇이 막을까요?", []))
+
+    GARBLED = ("<짚기>사례를 찾고 계시군요.</짚기><답변>교육을 표준화했습니다. 좌석과 테이\ufffd트를 두었습니다. 맛이 일정해졌습니다.</답변>"
+               "<역질문>다른 기업은 어떻게 했을까요?</역질문>")
+
+    def test_a_garbled_reply_is_asked_once_more(self):
+        made = ask(Fake(self.GARBLED, GOOD))
+        self.assertEqual((made.regenerated, made.soft_flags), (True, []))
+
+    def test_a_broken_character_never_reaches_the_student(self):
+        for second in (self.GARBLED, GatewayTimeout("x")):
+            made = ask(Fake(self.GARBLED, second))
+            self.assertEqual(made.answer, "교육을 표준화했습니다. 맛이 일정해졌습니다.")
+            self.assertEqual(made.soft_flags, ["garbled"])
+        with self.assertRaises(rp.ReplyFailed):
+            ask(Fake("<짚기>깨\ufffd진 글</짚기>", "<짚기>깨\ufffd진 글</짚기>"))
+
     def test_a_refused_first_reply_is_not_kept_as_a_fallback(self):
         with self.assertRaises(rp.ReplyFailed):
             ask(Fake("<짚기>As an AI language model I cannot say.</짚기>", GatewayFailure("boom")))
@@ -251,7 +293,7 @@ class CallTests(unittest.TestCase):
         env = {"NIT_LLM_BASE_URL": "https://llm.test/v1", "NIT_LLM_API_KEY": "k" * 20, "NIT_LLM_MODEL": "m"}
         with patch.dict(os.environ, env):
             g = rp.make_gateway()
-        self.assertEqual((g.temperature, g.json_mode, g.max_tokens, g.patient), (0.7, False, 650, True))
+        self.assertEqual((g.temperature, g.json_mode, g.max_tokens, g.patient), (0.7, False, 1200, True))
 
     def test_nothing_about_the_student_or_the_reply_reaches_the_logs(self):
         log = logging.getLogger("test-reply")
