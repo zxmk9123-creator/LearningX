@@ -1,6 +1,7 @@
 /* 주행 엔진: 1인칭 오토바이 주행 장면(Canvas 2D 의사 3D 도로)과 거리계·알림 줄의 상태 기계.
    프런트 디자인 명세 3~5장. 네트워크를 부르지 않고, DOM은 #ride 안쪽만 만진다.
    화면 코드(qu-student.js)는 판정·문구 선택·API를 맡고, 여기서는 그리기와 연출만 맡는다.
+   지형(qu-ride-terrain.js): 1km 지점을 지날 때마다 사막·도심·바다·북극·숲 중 하나로 길의 풍경이 바뀐다.
    수치(지속시간·속도 배수 등)는 명세의 가정값이다. 의존성 0개, 인라인 스타일·외부 호스트 없음(CSP). */
 (() => {
   'use strict';
@@ -46,6 +47,26 @@
   const plainMeters = (n) => String(Math.round(n));
   const easeOutCubic = (x) => 1 - Math.pow(1 - x, 3);
   const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
+  const easeInvOutCubic = (y) => 1 - Math.pow(1 - clamp(y, 0, 1), 1 / 3);
+  const smooth = (x) => { const u = clamp(x, 0, 1); return u * u * (3 - 2 * u); };
+  const rnd01 = (n) => { const x = Math.sin(n * 12.9898) * 43758.5453; return x - Math.floor(x); };
+  const withAlpha = (c, a) => {
+    const m = /^#([0-9a-f]{6})$/i.exec(c);
+    if (m) { const n = parseInt(m[1], 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
+    return String(c).replace(/^rgb\((.*)\)$/, `rgba($1,${a})`);
+  };
+  /** 이동 거리계가 b(m)에 닿는 순간의 장면 위치: 관문은 그 자리의 길 위에 세워 거리계와 풍경이 같은 순간에 바뀐다.
+      거리계는 이벤트 시간의 80% 동안 easeOutCubic으로 m0에서 target까지 오른다(advanceSpec.update). */
+  const gateZAt = (z0, m0, target, b, D, vs, vp) => z0 + posAt(0.8 * D * easeInvOutCubic((b - m0) / (target - m0)), D, vs, vp);
+  /** 지형 모양별 산·건물 높이(0~1 안팎). u는 가로 위치(px + 패럴랙스). */
+  const tri = (x) => 1 - Math.abs((((x / Math.PI) % 2) + 2) % 2 - 1);
+  function ridgeHeight(kind, u, f1, f2) {
+    if (kind === 'dunes') return 0.42 + 0.34 * Math.sin(u * f1 * 0.55) + 0.1 * Math.sin(u * f2 * 0.4 + 0.7);
+    if (kind === 'peaks') return 0.22 + 0.62 * tri(u * f1 * 0.9) * (0.6 + 0.4 * Math.sin(u * f2 * 0.6 + 2));
+    if (kind === 'swell') return 0.1 + 0.34 * Math.pow(Math.max(0, Math.sin(u * f1 * 0.5)), 3);
+    if (kind === 'conifer') return 0.48 + 0.18 * Math.sin(u * f1) + 0.2 * tri(u * 0.05);
+    return 0.55 + 0.3 * Math.sin(u * f1) + 0.15 * Math.sin(u * f2 + 1.3); // hills(초원)
+  }
 
   /** 서버 응답 하나 → 주행 이벤트 하나 (명세 3.1). 범주·수준 이름은 읽지 않는다. */
   function decide(resp) {
@@ -127,6 +148,15 @@
     C.grassA = C.near;
     C.grassB = shade(C.near.startsWith('#') ? C.near : '#3CC08A', 0.08);
 
+    /* 지형: 모듈이 없으면 초원 하나로 이전과 똑같이 그린다. 시드가 같으면 계획도 같다. */
+    const T = QU.rideTerrain || null;
+    const plan = T ? T.plan(opts.seed) : [{ id: 'meadow', from: 0, km: 0 }];
+    const meadowPal = { skyTop: C.skyTop, skyBottom: C.skyBottom, sun: C.sun, far: C.far, near: C.near, groundA: C.grassA, groundB: C.grassB, fog: '#FFFFFF', accent: C.gate };
+    const PAL = plan.map((leg) => (T ? T.palette(leg.id, meadowPal) : Object.assign({ ridges: ['hills', 'hills'], props: '' }, meadowPal)));
+    const mix = (a, b, t) => (T ? T.mixColor(a, b, t) : (t < 0.5 ? a : b));
+    const terrainEl = $('#ride-terrain');
+    const stampEl = $('#ride-stamp');
+
     /* 상태 */
     let state = 'idle';
     let meters = 0;
@@ -153,6 +183,10 @@
     let gainTimer = 0;
     let idleSoon = 0;
     let destroyed = false;
+    const gateZ = [];       // k번째 지형 관문의 장면 위치(가상 m). 거리계가 그 지점에 닿는 이벤트가 시작될 때 길 위에 놓인다
+    let entered = 0;        // 지금까지 들어선 가장 먼 구간 번호
+    let terrainLive = '';   // 이번 이벤트에서 들어선 구간의 스크린 리더 문장
+    let stampTimer = 0;
     const warn = (...a) => { if (typeof console !== 'undefined') console.warn('[ride]', ...a); };
 
     /* ---------- DOM 갱신 ---------- */
@@ -178,6 +212,59 @@
       gainTimer = later(() => gain.classList.remove('is-on'), hold);
     };
     const hideGainNow = () => { unlater(gainTimer); gain.classList.remove('is-on'); };
+
+    /* ---------- 지형 구간 ---------- */
+    const legName = (k) => (copy.terrain && copy.terrain[plan[k].id]) || '';
+    const trail = () => { const out = []; for (let k = 0; k <= entered; k += 1) out.push(legName(k)); return out.filter(Boolean); };
+    function paintTerrain() {
+      if (!terrainEl) return;
+      terrainEl.textContent = legName(entered);
+      terrainEl.setAttribute('data-terrain', plan[entered].id);
+      terrainEl.hidden = !terrainEl.textContent;
+    }
+    function showStamp(text) {
+      if (!stampEl) return;
+      unlater(stampTimer);
+      stampEl.textContent = text;
+      stampEl.classList.add('is-on');
+      stampTimer = later(() => stampEl.classList.remove('is-on'), 2800);
+    }
+    const hideStampNow = () => { unlater(stampTimer); if (stampEl) stampEl.classList.remove('is-on'); };
+    /** 거리계가 k번째 관문에 닿았다: 칩·표어·스크린 리더 문장과 ride:terrain 이벤트(게이미피케이션이 걸리는 자리). */
+    function enterLeg(k) {
+      entered = k;
+      paintTerrain();
+      const name = legName(k);
+      if (name) {
+        showStamp(copy.terrainEnter(plan[k].km, name));
+        terrainLive = copy.live.terrain(plan[k].km, name);
+      }
+      if (typeof CustomEvent === 'function' && container.dispatchEvent) {
+        container.dispatchEvent(new CustomEvent('ride:terrain', { detail: { index: k, id: plan[k].id, km: plan[k].km, from: plan[k].from, visited: trail() } }));
+      }
+    }
+    function syncLegs(m) {
+      while (entered + 1 < plan.length && Number.isFinite(m) && m >= plan[entered + 1].from) enterLeg(entered + 1);
+    }
+    /** 이 이벤트 동안 거리계가 넘는 관문을 길 위에 세운다. */
+    function placeGates(spec) {
+      for (let k = 1; k < plan.length; k += 1) {
+        const b = plan[k].from;
+        if (gateZ[k] === undefined && b > spec.m0 && b <= spec.target) {
+          gateZ[k] = gateZAt(spec.z0, spec.m0, spec.target, b, spec.D, spec.vs, spec.vp);
+        }
+      }
+    }
+    const legAtWorld = (wz) => { let idx = 0; for (let k = 1; k < plan.length; k += 1) if (gateZ[k] !== undefined && wz >= gateZ[k]) idx = k; return idx; };
+    /** 카메라가 관문을 지나는 동안 하늘·먼 풍경이 이전 구간에서 새 구간으로 섞인다. */
+    function skyMix() {
+      for (let k = 1; k < plan.length; k += 1) {
+        const g = gateZ[k];
+        if (g !== undefined && z >= g - 40 && z < g + 25) return { a: k - 1, b: k, t: smooth((z - (g - 40)) / 65) };
+      }
+      const idx = legAtWorld(z);
+      return { a: idx, b: idx, t: 1 };
+    }
 
     /* ---------- 크기와 품질 ---------- */
     let cw = 0;
@@ -217,42 +304,63 @@
       const camY = CAM_H + HILL(base) + (HILL(base + 1) - HILL(base)) * pct;
       const curveNow = CURVE(base);
 
+      // 지형: 카메라가 지나는 구간. 관문 가까이에서는 이전·다음 구간의 하늘과 먼 풍경이 섞인다
+      const sm = skyMix();
+      const PA = PAL[sm.a];
+      const PB = PAL[sm.b];
+      const blend = (key) => (sm.a === sm.b ? PA[key] : mix(PA[key], PB[key], sm.t));
+
       // 하늘과 해의 번짐
       let g = ctx.createLinearGradient(0, 0, 0, horizon);
-      g.addColorStop(0, C.skyTop);
-      g.addColorStop(1, C.skyBottom);
+      g.addColorStop(0, blend('skyTop'));
+      g.addColorStop(1, blend('skyBottom'));
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, W, horizon + 1);
+      const sunColor = blend('sun');
       g = ctx.createRadialGradient(W * 0.64, horizon, 0, W * 0.64, horizon, H * 0.42);
-      g.addColorStop(0, C.sun);
-      g.addColorStop(1, 'rgba(255,185,143,0)');
+      g.addColorStop(0, sunColor);
+      g.addColorStop(1, withAlpha(sunColor, 0));
       ctx.globalAlpha = 0.32;
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, W, horizon + 1);
       ctx.globalAlpha = 1;
 
-      // 먼 산, 가까운 산(패럴랙스 0.1, 0.25)
-      const ridge = (color, parallax, amp, f1, f2, shift) => {
+      // 먼 산, 가까운 산(패럴랙스 0.1, 0.25). 구간마다 모양이 다르다: 언덕·모래언덕·빌딩·섬·얼음 봉우리·침엽수
+      const ridge = (kind, color, parallax, amp, f1, f2, shift, alpha) => {
         const off = zu * parallax + curveNow * 600 * parallax + shift;
+        ctx.globalAlpha = alpha;
         ctx.fillStyle = color;
-        ctx.beginPath();
-        ctx.moveTo(0, horizon + 1);
-        for (let x = 0; ; x += 8) {
-          const xx = Math.min(x, W);
-          const u = xx + off;
-          const hgt = 0.55 + 0.3 * Math.sin(u * f1) + 0.15 * Math.sin(u * f2 + 1.3);
-          ctx.lineTo(xx, horizon - amp * hgt);
-          if (xx >= W) break;
+        if (kind === 'city') {
+          const bw = Math.max(14, W / 26) * (parallax > 0.2 ? 1.3 : 1);
+          const salt = parallax > 0.2 ? 3 : 0;
+          for (let col = Math.floor(off / bw); col * bw - off < W; col += 1) {
+            const h = amp * 1.25 * (0.25 + 0.75 * rnd01(col * 7 + salt));
+            ctx.fillRect(col * bw - off, horizon - h, bw * 0.9, h + 1);
+          }
+        } else {
+          ctx.beginPath();
+          ctx.moveTo(0, horizon + 1);
+          for (let x = 0; ; x += 8) {
+            const xx = Math.min(x, W);
+            const hgt = ridgeHeight(kind, xx + off, f1, f2);
+            ctx.lineTo(xx, horizon - amp * hgt);
+            if (xx >= W) break;
+          }
+          ctx.lineTo(W, horizon + 1);
+          ctx.closePath();
+          ctx.fill();
         }
-        ctx.lineTo(W, horizon + 1);
-        ctx.closePath();
-        ctx.fill();
+        ctx.globalAlpha = 1;
       };
-      ridge(C.far, 0.1, H * 0.16, 0.0042 * (1600 / Math.max(W, 400)), 0.011, 0);
-      if (QUALITY[q].layers > 1) ridge(C.near, 0.25, H * 0.09, 0.0075 * (1600 / Math.max(W, 400)), 0.019, 400);
+      const skyline = (P_, alpha) => {
+        ridge(P_.ridges[0], P_.far, 0.1, H * 0.16, 0.0042 * (1600 / Math.max(W, 400)), 0.011, 0, alpha);
+        if (QUALITY[q].layers > 1) ridge(P_.ridges[1], P_.near, 0.25, H * 0.09, 0.0075 * (1600 / Math.max(W, 400)), 0.019, 400, alpha);
+      };
+      if (sm.a === sm.b) skyline(PA, 1);
+      else { skyline(PA, 1 - sm.t); skyline(PB, sm.t); }
 
-      // 풀밭
-      ctx.fillStyle = C.grassA;
+      // 바닥: 먼 끝의 구간 색으로 깔고, 도로 세그먼트마다 자기 구간의 색으로 덮는다
+      ctx.fillStyle = PAL[legAtWorld((base + QUALITY[q].seg) * 2)].groundA;
       ctx.fillRect(0, horizon, W, H - horizon);
 
       // 도로 세그먼트: 가까운 것부터 투영하고 먼 것부터 그린다
@@ -260,6 +368,61 @@
       const proj = (wx, wy, zr) => {
         const s = depth / zr;
         return { x: W / 2 + s * wx * (W / 2), y: horizon + s * (camY - wy) * (H / 2), w: s * ROAD * (W / 2) };
+      };
+      const arch = (Pk, p) => {
+        const half = p.w * 1.45;
+        const hgt = p.w * 1.35;
+        const bar = Math.max(2, p.w * 0.16);
+        ctx.fillStyle = Pk.accent;
+        ctx.fillRect(p.x - half - bar / 2, p.y - hgt, bar, hgt);
+        ctx.fillRect(p.x + half - bar / 2, p.y - hgt, bar, hgt);
+        ctx.fillRect(p.x - half - bar / 2, p.y - hgt, half * 2 + bar, bar * 1.2);
+        ctx.fillStyle = C.white;
+        for (let j = 0; j < 5; j += 1) {
+          ctx.beginPath();
+          ctx.arc(p.x - half + (half * 2 * j) / 4, p.y - hgt + bar * 0.6, Math.max(1, bar * 0.3), 0, 6.2832);
+          ctx.fill();
+        }
+      };
+      const roadside = (Ps, i, p) => {
+        const every = Ps.props === 'tower' ? 8 : 6;
+        if (i % every !== 0) return;
+        const side = Math.floor(i / every) % 2 === 0 ? 1 : -1;
+        const u = p.w;
+        const x0 = p.x + side * u * (1.9 + 0.9 * rnd01(i + 3));
+        const y0 = p.y;
+        const r = rnd01(i);
+        ctx.fillStyle = Ps.accent;
+        if (Ps.props === 'cactus') {
+          const tw = u * 0.1; const th = u * (0.45 + 0.25 * r);
+          ctx.fillRect(x0 - tw / 2, y0 - th, tw, th);
+          ctx.fillRect(x0 - tw * 2.1, y0 - th * 0.6, tw * 1.6, tw * 0.8);
+          ctx.fillRect(x0 - tw * 2.1, y0 - th * 0.6 - tw * 1.6, tw * 0.8, tw * 1.7);
+          ctx.fillRect(x0 + tw * 0.5, y0 - th * 0.45, tw * 1.6, tw * 0.8);
+          ctx.fillRect(x0 + tw * 1.3, y0 - th * 0.45 - tw * 1.4, tw * 0.8, tw * 1.5);
+        } else if (Ps.props === 'tower') {
+          const bw = u * 0.34; const bh = u * (0.7 + 0.9 * r);
+          ctx.fillRect(x0 - bw / 2, y0 - bh, bw, bh);
+          ctx.fillStyle = C.white; ctx.globalAlpha = 0.5;
+          for (let row = 1; row < 5; row += 1) ctx.fillRect(x0 - bw * 0.3, y0 - bh + (bh * row) / 5.4, bw * 0.6, Math.max(1, bh * 0.04));
+          ctx.globalAlpha = 1;
+        } else if (Ps.props === 'buoy') {
+          const rr = u * 0.1;
+          ctx.beginPath(); ctx.arc(x0, y0 - rr, rr, 0, 6.2832); ctx.fill();
+          ctx.fillStyle = C.white; ctx.fillRect(x0 - rr, y0 - rr * 1.15, rr * 2, Math.max(1, rr * 0.35));
+        } else if (Ps.props === 'ice') {
+          const ih = u * (0.5 + 0.4 * r); const iw = u * 0.17;
+          ctx.beginPath(); ctx.moveTo(x0 - iw, y0); ctx.lineTo(x0 - iw * 0.2, y0 - ih); ctx.lineTo(x0 + iw, y0); ctx.closePath(); ctx.fill();
+          ctx.fillStyle = C.white; ctx.globalAlpha = 0.55;
+          ctx.beginPath(); ctx.moveTo(x0 - iw * 0.2, y0 - ih); ctx.lineTo(x0 + iw * 0.15, y0 - ih * 0.25); ctx.lineTo(x0 - iw * 0.45, y0 - ih * 0.25); ctx.closePath(); ctx.fill();
+          ctx.globalAlpha = 1;
+        } else if (Ps.props === 'pine') {
+          const ph = u * (0.6 + 0.35 * r); const pw = u * 0.2;
+          ctx.fillStyle = '#6B4F3A'; ctx.fillRect(x0 - pw * 0.12, y0 - ph * 0.2, pw * 0.24, ph * 0.2);
+          ctx.fillStyle = Ps.accent;
+          ctx.beginPath(); ctx.moveTo(x0 - pw, y0 - ph * 0.18); ctx.lineTo(x0, y0 - ph * 0.7); ctx.lineTo(x0 + pw, y0 - ph * 0.18); ctx.closePath(); ctx.fill();
+          ctx.beginPath(); ctx.moveTo(x0 - pw * 0.75, y0 - ph * 0.5); ctx.lineTo(x0, y0 - ph); ctx.lineTo(x0 + pw * 0.75, y0 - ph * 0.5); ctx.closePath(); ctx.fill();
+        }
       };
       const segs = [];
       let x = 0;
@@ -285,7 +448,10 @@
       for (let k = segs.length - 1; k >= 0; k -= 1) {
         const { i, p1, p2 } = segs[k];
         const band = Math.floor(i / 3) % 2 === 0;
-        if (!band) { ctx.fillStyle = C.grassB; ctx.fillRect(0, p2.y, W, p1.y - p2.y + 1); }
+        const leg = legAtWorld(i * 2);
+        const Ps = PAL[leg];
+        ctx.fillStyle = band ? Ps.groundA : Ps.groundB;
+        ctx.fillRect(0, p2.y, W, p1.y - p2.y + 1);
         const quad = (c, a, b, wa, wb) => {
           ctx.fillStyle = c;
           ctx.beginPath();
@@ -316,13 +482,18 @@
           ctx.lineTo(sx, p1.y - r * 1.4); ctx.lineTo(sx - r, p1.y - r * 2.4);
           ctx.closePath(); ctx.fill();
         }
+        // 길가 사물: 지형마다 다르다(초원은 없다). 가까이는 키가 크고 멀리는 작게 보인다
+        if (QUALITY[q].layers > 1 && Ps.props && p1.w > 3) roadside(Ps, i, p1);
+        // 지형 관문: 새 구간이 시작되는 자리에 세운 아치
+        for (let k = 1; k < plan.length; k += 1) if (gateZ[k] !== undefined && Math.floor(gateZ[k] / 2) === i) arch(PAL[k], p1);
       }
 
       // 지평선의 안개
+      const fogColor = blend('fog');
       g = ctx.createLinearGradient(0, horizon - H * 0.05, 0, horizon + H * 0.07);
-      g.addColorStop(0, 'rgba(255,255,255,0)');
-      g.addColorStop(0.5, 'rgba(255,255,255,0.55)');
-      g.addColorStop(1, 'rgba(255,255,255,0)');
+      g.addColorStop(0, withAlpha(fogColor, 0));
+      g.addColorStop(0.5, withAlpha(fogColor, 0.55));
+      g.addColorStop(1, withAlpha(fogColor, 0));
       ctx.fillStyle = g;
       ctx.fillRect(0, horizon - H * 0.05, W, H * 0.12);
 
@@ -462,6 +633,7 @@
           spec.vp = peakSpeed(ev.meters_gained, spec.D, spec.vs);
           spec.z0 = z;
           spec.q0 = questions;
+          placeGates(spec);
           setState('advancing');
           showGain(ev.meters_gained, t.ms + 1200);
           if (!reduced && !fallback && visible) { lineCount = t.lines; shakeAmp = t.shake; }
@@ -473,6 +645,7 @@
           fovBonus = t.fov * clamp(speed / spec.vp, 0, 1);
           shownMeters = spec.m0 + (spec.target - spec.m0) * easeOutCubic(Math.min(1, e / (spec.D * 0.8)));
           showOdo(shownMeters);
+          syncLegs(shownMeters);
           const toQ = ev.journey && Number.isFinite(ev.journey.questions) ? ev.journey.questions : spec.q0 + 1;
           beacon = beaconSize(spec.q0) + (beaconSize(toQ) - beaconSize(spec.q0)) * (0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, e / spec.D)));
           return e >= spec.D;
@@ -481,6 +654,7 @@
           meters = spec.target;
           shownMeters = meters;
           showOdo(meters);
+          syncLegs(meters);
           z = spec.z0 + ev.meters_gained;
           speed = 0; fovBonus = 0; lineCount = 0; shakeAmp = 0;
           if (ev.journey && Number.isFinite(ev.journey.questions)) questions = ev.journey.questions; else questions += 1;
@@ -489,11 +663,14 @@
             arrivedLatch = true;
             gate = 1;
             setState('arrived');
-            setLive(copy.live.arrive(plainMeters(meters)));
+            const names = trail();
+            setLive([copy.live.arrive(plainMeters(meters)), terrainLive, names.length > 1 ? copy.live.trail(names) : ''].filter(Boolean).join(' '));
+            if (names.length > 1) showStamp(copy.terrainTrail(names));
           } else {
             idleOrArrived();
-            setLive(copy.live.advance(ev.meters_gained, plainMeters(meters)));
+            setLive([copy.live.advance(ev.meters_gained, plainMeters(meters)), terrainLive].filter(Boolean).join(' '));
           }
+          terrainLive = '';
           draw(clock());
           settle(spec);
         },
@@ -641,6 +818,7 @@
     showOdo(0);
     clearNotice();
     gain.classList.remove('is-on');
+    paintTerrain();
     resize();
 
     const api = {
@@ -650,6 +828,13 @@
         finishAll();
         meters = j.meters;
         shownMeters = meters;
+        z = meters; // 새로고침 뒤: 지나온 관문은 길 뒤에 두고 지금 구간으로 시작한다
+        gateZ.length = 0;
+        entered = T ? T.indexAt(plan, meters) : 0;
+        for (let k = 1; k <= entered; k += 1) gateZ[k] = plan[k].from;
+        terrainLive = '';
+        hideStampNow();
+        paintTerrain();
         questions = Number.isFinite(j.questions) ? j.questions : 0;
         arrivedLatch = !!j.arrived;
         beacon = beaconSize(questions);
@@ -709,11 +894,17 @@
         if (canvas.removeEventListener) canvas.removeEventListener('contextlost', onLost);
         if (fallbackImg && fallbackImg.parentNode) fallbackImg.parentNode.removeChild(fallbackImg);
         odo.textContent = '';
+        if (terrainEl) terrainEl.textContent = '';
+        if (stampEl) { stampEl.textContent = ''; stampEl.classList.remove('is-on'); }
         gain.textContent = '';
         notice.textContent = '';
         live.textContent = '';
       },
+      // 지금까지 지나온 구간 이름(처음 → 지금)
+      visited() { return trail(); },
       // 테스트가 읽는 값
+      get plan() { return plan.map((l) => ({ ...l })); },
+      get terrain() { return plan[entered].id; },
       get state() { return state; },
       get meters() { return meters; },
       get quality() { return q; },
@@ -721,5 +912,5 @@
     return api;
   }
 
-  QU.ride = { mount, decide, core: { TIERS, SPEED, tierOf, peakSpeed, speedAt, posAt, beaconSize, formatMeters, plainMeters, FIRST_BEACON } };
+  QU.ride = { mount, decide, core: { TIERS, SPEED, tierOf, peakSpeed, speedAt, posAt, beaconSize, formatMeters, plainMeters, FIRST_BEACON, gateZAt, easeOutCubic } };
 })();

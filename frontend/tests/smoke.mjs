@@ -41,7 +41,7 @@ for(const html of [entry,teacher,student]){
 const studentSrc=fs.readFileSync(path.join(root,'assets','qu-student.js'),'utf8');
 assert.match(studentSrc,/const SAVED = 'qu\.class\.v1'/,'one storage key for the class token');
 assert.match(studentSrc,/saved\.write\(joinTicket \? null :/,'a school-account (Google) join never stores its token');
-for(const file of ['qu-api.js','qu-entry.js','qu-teacher.js','qu-student.js','qu-live.js','qu-live-protocol.js','qu-objective.js','qu-google.js','qu-dashboard.js','qu-ride.js','qu-ride-copy.js']){
+for(const file of ['qu-api.js','qu-entry.js','qu-teacher.js','qu-student.js','qu-live.js','qu-live-protocol.js','qu-objective.js','qu-google.js','qu-dashboard.js','qu-ride.js','qu-ride-copy.js','qu-ride-terrain.js']){
  const src=fs.readFileSync(path.join(root,'assets',file),'utf8');
  // Only the student page may keep one thing: the anonymous class token, in this tab's session storage.
  const stripped=file==='qu-student.js'?src.replaceAll('sessionStorage.getItem(SAVED','').replaceAll('sessionStorage.setItem(SAVED','').replaceAll('sessionStorage.removeItem(SAVED',''):src;
@@ -868,12 +868,13 @@ console.log('OK: API origin confinement protects invite codes and tokens');
  const fixtures = JSON.parse(fs.readFileSync(path.join(root,'tests/fixtures/ride-responses.json'),'utf8'));
  const warnings = [];
  const consoleStub = {warn: (...a) => warnings.push(a.join(' ')), log(){}, error(){}};
- const load = () => {
+ const load = (withTerrain = false) => {
   const win = {};
   const ctx = vm.createContext({window: win, console: consoleStub, setTimeout, clearTimeout, performance: {now: () => 0},
    CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init && init.detail; } },
    document: {hidden: false, addEventListener(){}, removeEventListener(){}, createElement: () => makeEl()}});
   vm.runInContext(fs.readFileSync(path.join(root,'assets/qu-ride-copy.js'),'utf8'), ctx);
+  if (withTerrain) vm.runInContext(fs.readFileSync(path.join(root,'assets/qu-ride-terrain.js'),'utf8'), ctx);
   vm.runInContext(fs.readFileSync(path.join(root,'assets/qu-ride.js'),'utf8'), ctx);
   return win.QU;
  };
@@ -887,20 +888,21 @@ console.log('OK: API origin confinement protects invite codes and tokens');
  }
  const fakeCtx = new Proxy({}, {get: (t, k) => (k in t ? t[k] : (k === 'createLinearGradient' || k === 'createRadialGradient' ? () => ({addColorStop(){}}) : () => {})),
   set: (t, k, v) => { t[k] = v; return true; }});
- function stage({canvas = true, reduced = false} = {}) {
+ function stage({canvas = true, reduced = false, terrain = false, seed} = {}) {
   const parts = {canvas: makeEl(), '#ride-odo': makeEl(), '#ride-gain': makeEl(), '#ride-notice': makeEl(), '#ride-live': makeEl()};
+  if (terrain) { parts['#ride-terrain'] = makeEl(); parts['#ride-stamp'] = makeEl(); }
   if (canvas) parts.canvas.getContext = () => fakeCtx;
   const container = Object.assign(makeEl(), {querySelector: (sel) => parts[sel] || null});
   let t = 0; const rafs = [];
-  const QU = load();
-  const ride = QU.ride.mount(container, {now: () => t, raf: (fn) => rafs.push(fn), caf(){}, reducedMotion: reduced});
+  const QU = load(terrain);
+  const ride = QU.ride.mount(container, {now: () => t, raf: (fn) => rafs.push(fn), caf(){}, reducedMotion: reduced, seed});
   const tick = () => { t += 16; rafs.splice(0).forEach((fn) => fn(t)); };
   const run = async (promise, limit = 8000) => {
    let done = false; promise.then(() => { done = true; });
    for (let i = 0; i < limit / 16 && !done; i += 1) { tick(); await Promise.resolve(); }
    assert.ok(done, 'the event finished in time');
   };
-  return {QU, ride, container, parts, run, tick, odo: () => parts['#ride-odo'].textContent, state: () => container.getAttribute('data-state')};
+  return {QU, ride, container, parts, run, tick, terrainEvents: () => container.events.filter((e) => e.type === 'ride:terrain'), odo: () => parts['#ride-odo'].textContent, state: () => container.getAttribute('data-state')};
  }
  const QU0 = load();
  const core = QU0.ride.core;
@@ -1057,13 +1059,92 @@ console.log('OK: API origin confinement protects invite codes and tokens');
   assert.throws(() => QU0.ride.mount(bare, {}), /markup/);
   s.ride.destroy();
  }
+ // Terrain legs: a new landscape every 1 km, random in distance (0-400 m after the mark) and in kind, fixed per seed
+ {
+  const TQ = load(true);
+  const TR = TQ.rideTerrain;
+  const plans = Array.from({length: 300}, (_, i) => TR.plan(`seed-${i}`));
+  assert.deepEqual(TR.plan('same'), TR.plan('same'), 'the same seed draws the same road');
+  const firsts = new Set(); const jitters = new Set();
+  for (const legs of plans) {
+   assert.equal(legs.length, 4); assert.deepEqual({id: legs[0].id, from: legs[0].from}, {id: 'meadow', from: 0}, 'every journey starts on the meadow');
+   assert.equal(new Set(legs.map((l) => l.id)).size, 4, 'no terrain repeats in one journey');
+   legs.slice(1).forEach((leg, i) => {
+    const k = i + 1; const jitter = leg.from - k * 1000;
+    assert.equal(leg.km, k); assert.ok(jitter >= 0 && jitter <= 400 && jitter % 100 === 0, `leg ${k} starts 0-400 m after the ${k} km mark in 100 m steps (${leg.from})`);
+    assert.ok(Object.keys(TR.TERRAINS).includes(leg.id));
+    if (k === 1) { firsts.add(leg.id); jitters.add(jitter); }
+   });
+  }
+  assert.equal(firsts.size, 5, 'every terrain can be the first change'); assert.equal(jitters.size, 5, 'every 100 m offset happens');
+  const legs = TR.plan('x');
+  assert.deepEqual([0, 999, legs[1].from - 1, legs[1].from, legs[2].from, legs[3].from + 5000, NaN].map((m) => TR.indexAt(legs, m)), [0, 0, 0, 1, 2, 3, 0]);
+  assert.equal(TR.mixColor('#000000', '#FFFFFF', 0.5), 'rgb(128,128,128)'); assert.equal(TR.mixColor('#102030', 'rgb(0,0,0)', 0), 'rgb(16,32,48)'); assert.equal(TR.mixColor('nope', '#fff', 0.2), 'nope');
+  assert.equal(TR.seedFrom('s1', 'tok'), TR.seedFrom('s1', 'tok')); assert.notEqual(TR.seedFrom('s1', 'tok'), TR.seedFrom('s1', 'tok2')); assert.notEqual(TR.seedFrom('s1', 'tok'), TR.seedFrom('s2', 'tok'));
+  assert.ok(!TR.seedFrom('s1', 'tok').includes('tok'), 'the token itself is not part of the seed');
+  assert.notEqual(TR.seedFrom('s1', null), TR.seedFrom('s1', null), 'without a token every visit draws a new road');
+  // the gate stands where the odometer reaches the mark: scene position and odometer agree at that instant
+  const c0 = TQ.ride.core;
+  for (const [m0, gain, vs] of [[900, 300, 0], [950, 200, 35], [1050, 100, 35], [0, 300, 0]]) {
+   const tier = c0.tierOf(gain); const D = c0.TIERS[tier].ms / 1000; const vp = c0.peakSpeed(gain, D, vs); const b = m0 + Math.round(gain * 0.4);
+   const gz = c0.gateZAt(10, m0, m0 + gain, b, D, vs, vp);
+   assert.ok(gz > 10 && gz <= 10 + gain + 1e-6, 'the gate lies on the stretch driven in this event');
+   let lo = 0; let hi = D; for (let i = 0; i < 60; i += 1) { const mid = (lo + hi) / 2; if (10 + c0.posAt(mid, D, vs, vp) < gz) lo = mid; else hi = mid; }
+   const odo = m0 + gain * c0.easeOutCubic(Math.min(1, lo / (D * 0.8)));
+   assert.ok(Math.abs(odo - b) < 0.5, `odometer ${odo.toFixed(2)} meets the mark ${b} where the bike meets the gate`);
+  }
+  // engine: crossing a mark switches the chip once, shows the stamp, tells screen readers, and fires ride:terrain
+  const crossing = async (reduced) => {
+   const s = stage({terrain: true, seed: 'alpha', reduced});
+   const plan = s.ride.plan; const b1 = plan[1].from; const name1 = s.QU.rideCopy.terrain[plan[1].id];
+   assert.equal(s.parts['#ride-terrain'].textContent, '초원'); assert.equal(s.parts['#ride-terrain'].getAttribute('data-terrain'), 'meadow');
+   s.ride.setJourney({meters: b1 - 100, questions: 4, arrived: false});
+   await s.run(s.ride.advance({tier: 'shallow', meters_gained: 100, journey: {meters: b1, questions: 5, arrived: false}}));
+   assert.equal(s.terrainEvents().length, 1, `the ${b1} m mark itself counts as crossed`);
+   assert.deepEqual(JSON.parse(JSON.stringify(s.terrainEvents()[0].detail)), {index: 1, id: plan[1].id, km: 1, from: b1, visited: ['초원', name1]});
+   assert.equal(s.parts['#ride-terrain'].textContent, name1); assert.equal(s.parts['#ride-terrain'].getAttribute('data-terrain'), plan[1].id);
+   assert.equal(s.parts['#ride-stamp'].textContent, s.QU.rideCopy.terrainEnter(1, name1)); assert.ok(s.parts['#ride-stamp'].classList.contains('is-on'));
+   assert.ok(s.parts['#ride-live'].textContent.endsWith(s.QU.rideCopy.live.terrain(1, name1)), 'the live line names the new landscape');
+   await s.run(s.ride.advance({tier: 'mid', meters_gained: 200, journey: {meters: b1 + 200, questions: 6, arrived: false}}));
+   assert.equal(s.terrainEvents().length, 1, 'a mark counts once');
+   assert.ok(!s.parts['#ride-live'].textContent.includes(s.QU.rideCopy.live.terrain(1, name1)), 'the next announcement does not repeat it');
+   s.ride.destroy();
+  };
+  await crossing(false); await crossing(true);
+  {
+   const s = stage({terrain: true, seed: 'alpha'}); const plan = s.ride.plan; const b1 = plan[1].from;
+   s.ride.setJourney({meters: b1 - 400, questions: 2, arrived: false});
+   await s.run(s.ride.advance({tier: 'shallow', meters_gained: 100, journey: {meters: b1 - 300, questions: 3, arrived: false}}));
+   assert.equal(s.terrainEvents().length, 0, 'no change before the mark'); assert.equal(s.ride.terrain, 'meadow');
+   // a refresh restores the landscape of the odometer silently
+   s.ride.setJourney({meters: plan[2].from + 50, questions: 8, arrived: false});
+   assert.equal(s.terrainEvents().length, 0, 'restoring a journey announces nothing'); assert.equal(s.ride.terrain, plan[2].id);
+   assert.equal(s.parts['#ride-terrain'].textContent, s.QU.rideCopy.terrain[plan[2].id]); assert.ok(!s.parts['#ride-stamp'].classList.contains('is-on'));
+   assert.deepEqual(Array.from(s.ride.visited()), ['초원', 1, 2].map((k) => (k === '초원' ? k : s.QU.rideCopy.terrain[plan[k].id])));
+   // the tenth question ends the count: the trail is shown and no landscape changes after it
+   await s.run(s.ride.advance({tier: 'mid', meters_gained: 200, journey: {meters: plan[2].from + 250, questions: 10, arrived: true}}));
+   const names = s.ride.visited();
+   assert.equal(s.parts['#ride-stamp'].textContent, s.QU.rideCopy.terrainTrail(names)); assert.ok(s.parts['#ride-live'].textContent.includes(s.QU.rideCopy.live.trail(names)));
+   assert.equal(s.terrainEvents().length, 0); assert.equal(s.state(), 'arrived');
+   s.ride.destroy();
+   assert.equal(s.parts['#ride-terrain'].textContent, '', 'destroy clears the chip');
+  }
+  // without the terrain module (or the chip) the engine still runs as before
+  { const s = stage({seed: 'alpha'}); assert.equal(s.ride.terrain, 'meadow'); assert.equal(s.ride.plan.length, 1); s.ride.destroy(); }
+  const copyNames = Object.values(TQ.rideCopy.terrain).join(' ');
+  for (const word of ['얕음', '중간', '깊음', '얕은', '깊은', '인과']) assert.ok(!copyNames.includes(word) && !TQ.rideCopy.terrainEnter(1, '숲').includes(word), `no level word in terrain copy: ${word}`);
+  assert.deepEqual(Object.keys(TQ.rideCopy.terrain).sort(), ['meadow', ...Object.keys(TR.TERRAINS)].sort(), 'every terrain has a name');
+  console.log('OK: ride terrain — seeded legs every 1 km (0-400 m jitter), gates meet the odometer, chip/stamp/live/event, silent restore, trail on arrival');
+ }
+
  // T13 (new files): the markup is in place but hidden until the screen code connects it
  const stuHtml = fs.readFileSync(path.join(root,'student.html'),'utf8');
  assert.match(stuHtml, /<div id="ride" class="ride" data-state="idle" role="group" aria-label="이동 거리" hidden>/);
- for (const id of ['ride-canvas', 'ride-odo', 'ride-gain', 'ride-notice', 'ride-live', 'ride-chip']) assert.ok(stuHtml.includes(`id="${id}"`), id);
+ for (const id of ['ride-canvas', 'ride-odo', 'ride-gain', 'ride-notice', 'ride-live', 'ride-chip', 'ride-terrain', 'ride-stamp']) assert.ok(stuHtml.includes(`id="${id}"`), id);
  const order = [...stuHtml.matchAll(/<script src="assets\/([^"]+)"/g)].map((m) => m[1]);
  assert.ok(order.indexOf('qu-ride-copy.js') < order.indexOf('qu-ride.js') && order.indexOf('qu-ride.js') < order.indexOf('qu-student.js'), 'copy, engine, then the screen');
- for (const file of ['qu-ride.js', 'qu-ride-copy.js']) {
+ assert.ok(order.indexOf('qu-ride-copy.js') < order.indexOf('qu-ride-terrain.js') && order.indexOf('qu-ride-terrain.js') < order.indexOf('qu-ride.js'), 'terrain plan loads between the copy and the engine');
+ for (const file of ['qu-ride.js', 'qu-ride-copy.js', 'qu-ride-terrain.js']) {
   const src = fs.readFileSync(path.join(root, 'assets', file), 'utf8');
   assert.doesNotMatch(src, /https?:\/\//, `${file} names no external host`);
   assert.doesNotMatch(src, /\.style\.[a-zA-Z]+\s*=|cssText/, `${file} sets no inline style`);
