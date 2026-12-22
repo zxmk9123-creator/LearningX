@@ -231,5 +231,21 @@ class CallTests(unittest.TestCase):
         self.assertNotIn(SECRET, "\n".join(captured.output))
 
 
+class ExplicitPageTests(unittest.TestCase):
+    """The pages a student names (moved here from the removed coaching module with the same rule)."""
+
+    def test_named_pages_are_found(self):
+        from learningx.engine_adapter import explicit_source_pages as pages
+        self.assertEqual(pages("p.3 그래프는 왜 그런가요?"), {3})
+        self.assertEqual(pages("2쪽, 5페이지, 7슬라이드 비교"), {2, 5, 7})
+        self.assertEqual(pages("P12 설명이 궁금해요"), {12})
+
+    def test_other_numbers_are_not_pages(self):
+        from learningx.engine_adapter import explicit_source_pages as pages
+        self.assertEqual(pages("3가지 요인은 무엇인가요?"), set())
+        self.assertEqual(pages("abc3쪽 은 무엇인가요?"), set())
+        self.assertEqual(pages("0쪽은 없어요"), set())
+
+
 if __name__ == "__main__":
     unittest.main()

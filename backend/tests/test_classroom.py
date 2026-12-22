@@ -44,12 +44,14 @@ class ClassroomTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        # These tests observe the level pipeline (still used by the faculty board) through the
-        # student response, so they run with the transition flag that shows levels to students.
-        cls._levels_visible = patch.dict(os.environ, {"NIT_STUDENT_LEVEL_VISIBLE": "1"})
-        cls._levels_visible.start()
         cls.client = TestClient(app)
         cls.client.__enter__()
+
+    @staticmethod
+    def stored_level(row_id):
+        """The level kept for a question (what the faculty board filters by); students never get it."""
+        with SessionLocal() as db:
+            return db.get(classroom.SessionQuestion, row_id).level
 
     def setUp(self):
         out = Path(TEMP.name) / "private" / "mat"
@@ -75,7 +77,6 @@ class ClassroomTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls._levels_visible.stop()
         cls.client.__exit__(None, None, None)
 
     def req(self, method, path, token=None, **kw):
@@ -163,7 +164,9 @@ class ClassroomTests(unittest.TestCase):
         self.assertEqual(self.req("GET", path + "/live", second).json()["index"], [])
         expected = [{"id": question["id"], "level": "mid", "page": 1,
                      "text": "질문의 근거는 무엇인가요?", "anchor": anchor}]
-        self.assertEqual(self.req("GET", path + "/live", first).json()["index"], expected)
+        # A student's own index never carries the level; the faculty's does.
+        self.assertEqual(self.req("GET", path + "/live", first).json()["index"], [{**expected[0], "level": None}])
+        self.assertNotIn("level", question)
         self.req("POST", f"/v1/session-questions/{question['id']}/submit", first)
         live = self.req("GET", path + "/live", self.tf).json()
         self.assertEqual(live["index"], expected)
@@ -175,12 +178,13 @@ class ClassroomTests(unittest.TestCase):
             })
         self.assertEqual(response.status_code, 201, response.text)
         unassessed = response.json()
-        self.assertEqual(unassessed["level"], classroom.UNASSESSED)
-        self.assertEqual(self.req("GET", path + "/live", first).json()["index"], expected)
+        self.assertNotIn("level", unassessed)
+        self.assertEqual(self.stored_level(unassessed["id"]), classroom.UNASSESSED)
+        self.assertEqual(self.req("GET", path + "/live", first).json()["index"], [{**expected[0], "level": None}])
         submitted = self.req("POST", f"/v1/session-questions/{unassessed['id']}/submit", first)
         self.assertEqual(submitted.status_code, 200, submitted.text)
         self.assertEqual(self.req("GET", path + "/live", self.tf).json()["index"], expected)
-        self.assertEqual(self.req("GET", path + "/live", first).json()["index"], expected)
+        self.assertEqual(self.req("GET", path + "/live", first).json()["index"], [{**expected[0], "level": None}])
         self.assertIn(unassessed["id"], {item["id"] for item in self.req(
             "GET", path + "/board", self.tf).json()["items"]})
         self.assertIn(unassessed["id"], {item["id"] for item in self.req(
@@ -420,17 +424,18 @@ class ClassroomTests(unittest.TestCase):
             a = self.req("POST", f"/v1/sessions/{sid}/questions", ts, json={"question": "의제설정 이론은 누가 만들었나요?"})
         self.assertEqual(a.status_code, 201, a.text)
         body = a.json()
-        self.assertEqual(body["level"], "shallow")
+        self.assertNotIn("level", body)
+        self.assertEqual(self.stored_level(body["id"]), "shallow")
         self.assertNotIn("model_observability", body["coaching"])
         self.assertNotIn("id", body["coaching"]["evidence_refs"][0])
         rid = body["id"]
         with model_judges("analyze"), patch.object(nit, "coach_question", return_value=coaching("analyze")):
             r = self.req("POST", f"/v1/session-questions/{rid}/revisions", ts, json={"text": "의제설정 이론과 프레이밍 이론은 무엇이 다른가요?"})
-        self.assertEqual(r.json()["level"], "mid")
+        self.assertEqual(self.stored_level(rid), "mid")
         with model_judges("evaluate"), patch.object(nit, "coach_question", return_value=coaching("evaluate")):
             r = self.req("POST", f"/v1/session-questions/{rid}/revisions", ts,
                          json={"text": "의제설정 이론을 유튜브 추천 알고리즘에 적용하면 언론의 영향력은 어떻게 달라지나요?"})
-        self.assertEqual(r.json()["level"], "deep")
+        self.assertEqual(self.stored_level(rid), "deep")
         # Another student cannot revise or submit someone else's question.
         self.assertEqual(self.req("POST", f"/v1/session-questions/{rid}/submit", ts2).status_code, 404)
         # Unsubmitted questions are invisible on the board.

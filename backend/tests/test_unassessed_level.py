@@ -49,17 +49,18 @@ def fallback(reason, level="analyze"):
 class UnassessedLevelTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        # These tests observe the level pipeline (still used by the faculty board) through the
-        # student response, so they run with the transition flag that shows levels to students.
-        cls._levels_visible = patch.dict(os.environ, {"NIT_STUDENT_LEVEL_VISIBLE": "1"})
-        cls._levels_visible.start()
         cls.client = TestClient(app)
         cls.client.__enter__()
 
     @classmethod
     def tearDownClass(cls):
-        cls._levels_visible.stop()
         cls.client.__exit__(None, None, None)
+
+    @staticmethod
+    def level_of(row_id):
+        """The level kept for a question (the faculty board's filter); a student response never carries it."""
+        with SessionLocal() as db:
+            return db.get(SessionQuestion, row_id).level
 
     def setUp(self):
         folder = Path(TEMP.name) / ("lesson-" + uid())
@@ -113,10 +114,10 @@ class UnassessedLevelTests(unittest.TestCase):
                               ("model_validation_or_transport_failed", "analyze")]:
             with self.subTest(reason=reason):
                 _, body = self.ask(fallback(reason, level))
-                self.assertEqual(body["level"], "unassessed")
-                self.assertEqual(body["coaching"]["level"], "unassessed")
-                self.assertIsNone(body["coaching"]["question_level"], "no borrowed level reaches the student")
-                self.assertTrue(body["coaching"]["follow_up_question"], "the fallback question is still shown")
+                self.assertEqual(self.level_of(body["id"]), "unassessed")
+                self.assertNotIn("level", body)
+                self.assertTrue({"level", "question_level", "follow_up_question", "feedback"}.isdisjoint(body["coaching"]),
+                                "no level and no old field reaches the student")
                 with SessionLocal() as db:
                     row = db.get(SessionQuestion, body["id"])
                     self.assertEqual((row.level, row.first_level), ("unassessed", "unassessed"))
@@ -135,7 +136,7 @@ class UnassessedLevelTests(unittest.TestCase):
                              json={"question": "이 실험에서 두 집단의 차이는 무엇인가요?"})
         self.assertEqual(asked.status_code, 201, asked.text)
         self.assertEqual(calls, [False], "no model call is attempted without a configured model")
-        self.assertEqual(asked.json()["level"], "unassessed")
+        self.assertEqual(self.level_of(asked.json()["id"]), "unassessed")
         with patch.object(nit, "model_gateway", return_value=object()), patch.object(nit, "coach_question", side_effect=coach):
             with_model = self.req("POST", f"/v1/sessions/{self.session_id}/questions", student,
                                   json={"question": "두 집단의 평균 차이는 어떤 근거로 설명하나요?"})
@@ -147,10 +148,9 @@ class UnassessedLevelTests(unittest.TestCase):
                                    ("evaluate", "deep"), ("create", "deep")]:
             with self.subTest(model_level=model_level):
                 _, body = self.ask(validated(model_level))
-                self.assertEqual(body["level"], level)
-                self.assertEqual(body["coaching"]["question_level"], model_level)
+                self.assertEqual(self.level_of(body["id"]), level)
         _, unknown = self.ask(validated("memorize"))
-        self.assertEqual(unknown["level"], "unassessed", "an unknown model level is not guessed")
+        self.assertEqual(self.level_of(unknown["id"]), "unassessed", "an unknown model level is not guessed")
 
     def test_board_counts_filters_and_csv_keep_unassessed_apart(self):
         deep_student, deep = self.ask(validated("evaluate"))
@@ -179,17 +179,17 @@ class UnassessedLevelTests(unittest.TestCase):
         revise = f"/v1/session-questions/{body['id']}/revisions"
         with model_judges("analyze"), patch.object(nit, "coach_question", return_value=validated("analyze")):
             revised = self.req("POST", revise, student, json={"text": "두 집단의 차이를 어떤 자료로 확인할 수 있나요?"}).json()
-        self.assertEqual(revised["level"], "mid")
+        self.assertEqual(self.level_of(body["id"]), "mid")
         with patch.object(nit, "model_gateway", return_value=None), \
                 patch.object(nit, "coach_question", return_value=fallback("model_timeout")):
             again = self.req("POST", revise, student, json={"text": "두 집단의 차이를 다른 자료로도 확인할 수 있나요?"}).json()
-        self.assertEqual(again["level"], "unassessed", "a later failed judgment does not keep an old level")
+        self.assertEqual(self.level_of(body["id"]), "unassessed", "a later failed judgment does not keep an old level")
         with SessionLocal() as db:
             # Spec 4.5 (stage 2): a first turn that was unassessed hands the starting level to the first turn
             # that was a question (here the validated revision), and later turns never rewrite it.
             self.assertEqual(db.get(SessionQuestion, body["id"]).first_level, "mid")
         mine = self.req("GET", f"/v1/sessions/{self.session_id}/mine", student).json()["items"][0]
-        self.assertEqual((mine["level"], mine["level_label"]), ("unassessed", "판정 보류"))
+        self.assertTrue({"level", "level_label"}.isdisjoint(mine), "a student's own list carries no level")
 
     def test_existing_rows_are_marked_by_the_correction_script(self):
         from scripts.mark_unassessed_levels import mark

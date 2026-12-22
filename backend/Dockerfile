@@ -33,7 +33,8 @@ RUN python -m pip install --no-cache-dir -r /app/requirements.txt
 COPY . /app
 RUN test -f /app/nit_engine/scripts/ingest.py \
     && test -f /app/nit_engine/scripts/verified_coaching.py \
-    && test -f /app/nit_engine/runtime/coaching.py \
+    && test -f /app/nit_engine/runtime/judge.py \
+    && test -f /app/nit_engine/runtime/reply.py \
     && python -m compileall -q /app/learningx /app/nit_engine \
     && groupadd --gid 10001 learningx \
     && useradd --uid 10001 --gid 10001 --no-create-home learningx

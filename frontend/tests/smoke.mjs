@@ -101,14 +101,14 @@ console.log('OK: API origin confinement protects invite codes and tokens');
  const student = vm.createContext({NO_MODEL_TEXT: '판정 보류 안내', hideRide(){ hidden.push(true); }, rideCopy: () => ({noModel: '판정 보류 안내'}),
   statusBubble: (text, kind) => bubbles.push([text, kind]), renderRide: (c) => rendered.push(c)});
  vm.runInContext(quStudent.slice(start, end) + '\nthis.renderCoaching = renderCoaching;', student);
- student.renderCoaching('unassessed', {status: 'no_model'});
+ student.renderCoaching({status: 'no_model'});
  assert.equal(hidden.length, 1, 'a class without a model hides the stage');
  assert.deepEqual(bubbles, [['판정 보류 안내', undefined]], 'and shows one plain status bubble');
  assert.ok(!JSON.stringify(bubbles).includes('얕은') && !JSON.stringify(bubbles).includes('깊은'), 'no level words');
- student.renderCoaching('deep', {follow_up_question: '옛 필드', level_visible: true});
+ student.renderCoaching({follow_up_question: '옛 필드', level_visible: true});
  assert.equal(bubbles.length, 2, 'an old-shape response only gets the status bubble: no plant, level badge or frame');
  assert.equal(rendered.length, 0);
- student.renderCoaching('mid', {reply: {gist: 'a', answer: 'b', follow_up: 'c'}, advanced: true, meters_gained: 200});
+ student.renderCoaching({reply: {gist: 'a', answer: 'b', follow_up: 'c'}, advanced: true, meters_gained: 200});
  assert.equal(rendered.length, 1, 'a ride response goes to the ride renderer');
  console.log('OK: unassessed questions show no level, keep their own filter; the student renderer shows only ride replies or a status bubble');
 }
@@ -844,7 +844,7 @@ console.log('OK: API origin confinement protects invite codes and tokens');
   'LEVEL_MARKS', 'THINK_MARKS', 'TEMPLATES', 'BLANK', 'question_frames', 'c.reframe', '처음 질문 다시 쓰기', 'c.reflection', 'level_visible', 'levelsVisible'])
   assert.ok(!quStudent.includes(gone), `qu-student.js no longer has ${gone}`);
  assert.ok(!/\.plant-|\.growth\b|\.opts?\b|\.flow\b|\.support\b/.test(fs.readFileSync(path.join(root,'assets/qu.css'),'utf8')), 'no plant, growth, option or flow CSS');
- assert.ok(quStudent.includes('res.level ? el(') && quStudent.includes('q.level ? el('), 'the sent and mine screens keep their own level badge until the backend drops levels');
+ assert.ok(!/\.level\b/.test(quStudent) && !quStudent.includes('levelText'), 'the student screen reads no level (the server no longer sends one)');
  console.log('OK: the student screen carries no plant, level marks, flow panel or question frames');
 { const stu = fs.readFileSync(path.join(root,'assets/qu-student.js'),'utf8');
   const html = fs.readFileSync(path.join(root,'student.html'),'utf8');

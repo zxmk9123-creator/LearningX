@@ -25,8 +25,10 @@ from learningx.classroom import SessionQuestion
 from learningx.security import issue_token
 from learningx.storage import Course, Material, Member, Question, SessionLocal, User, uid
 
-COACHING = {"mode": "MODEL_VALIDATED", "question_level": "analyze", "feedback": "근거를 구체화해 보세요.",
-            "follow_up_question": "두 개념은 어떤 기준으로 구별할 수 있을까요?", "evidence_refs": [{"id": "p1:b1", "page": 1}]}
+COACHING = {"mode": "MODEL_VALIDATED", "question_level": "analyze", "path": "model",
+            "reply": {"gist": "근거를 구체화해 보려는 질문이군요.", "answer": "",
+                      "follow_up": "두 개념은 어떤 기준으로 구별할 수 있을까요?"},
+            "evidence_refs": [{"id": "p1:b1", "page": 1}]}
 CLEAN = "토론 뒤 평균이 극단으로 이동한 이유를 분포로 설명할 수 있나요?"
 
 
@@ -267,10 +269,10 @@ class SuitabilityTests(unittest.TestCase):
                     self.assertIsNotNone(body["coaching"])
                 else:
                     self.assertEqual(body["message"], fit.REJECTION_MESSAGE)
-                    self.assertIsNone(body["level"])
+                    self.assertNotIn("level", body)
                     self.assertIsNone(body["coaching"])
                     saved = self.mine(token)[body["id"]]
-                    self.assertIsNone(saved["level_label"])
+                    self.assertNotIn("level_label", saved)
                     self.assertIsNone(saved["text"])
                 self.assertEqual(self.batch(token, [body]).status_code, 409)
                 blocked = self.req("POST", f"/v1/session-questions/{body['id']}/submit", token)
@@ -293,7 +295,7 @@ class SuitabilityTests(unittest.TestCase):
                 body = self.ask(token, text)
                 self.assertEqual(set(body["suitability"]["reason_codes"]), {"confession", "abusive_language"})
                 self.assertEqual(body["message"], fit.REJECTION_MESSAGE)
-                self.assertIsNone(body["level"])
+                self.assertNotIn("level", body)
                 self.assertIsNone(body["coaching"])
                 self.assertIsNone(self.mine(token)[body["id"]]["text"])
                 self.assertEqual(self.batch(token, [body]).status_code, 409)
@@ -460,7 +462,7 @@ class SuitabilityTests(unittest.TestCase):
         body = self.ask(token)
         self.assertEqual(body["suitability"]["status"], "eligible")
         self.assertTrue(body["revision_id"])
-        self.assertEqual(body["coaching"]["follow_up_question"], COACHING["follow_up_question"])
+        self.assertEqual(body["coaching"]["reply"]["follow_up"], COACHING["reply"]["follow_up"])
         blocked = self.ask(token, "제 번호는 010-2222-3333 입니다. 분포가 궁금해요")
         self.assertEqual((blocked["suitability"]["status"], blocked["suitability"]["primary_reason"]),
                          ("needs_revision", "personal_or_private"))
@@ -483,7 +485,7 @@ class SuitabilityTests(unittest.TestCase):
             body = self.ask(token)
         self.assertEqual(body["suitability"]["status"], "pending", "ask waits for suitability before exposing coaching")
         self.assertEqual(body["suitability"]["mode"], "model")
-        self.assertIsNone(body["level"])
+        self.assertNotIn("level", body)
         self.assertIsNone(body["coaching"])
         later.assert_called_once_with(body["id"], body["revision_id"])
         fit.process(body["id"], body["revision_id"])
@@ -492,7 +494,7 @@ class SuitabilityTests(unittest.TestCase):
         rejected = self.mine(token)[off["id"]]
         self.assertEqual(rejected["suitability"]["reason_codes"], ["off_topic"])
         self.assertEqual(rejected["message"], fit.REJECTION_MESSAGE)
-        self.assertIsNone(rejected["level_label"])
+        self.assertNotIn("level_label", rejected)
         self.assertIsNone(rejected["coaching"])
         sent = self.gateway.calls[-1]
         self.assertEqual(set(sent), {"lesson", "question"}, "only lesson context and the question are sent")

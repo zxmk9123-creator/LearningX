@@ -2,7 +2,7 @@
 
 The engine is deliberately NOT reimplemented here. Install the reviewed engine
 under NIT_ENGINE_ROOT. It provides scripts/ingest.py, scripts/verified_coaching.py,
-runtime/coaching.py, runtime/gateway.py. No engine = ingestion/approval/coaching 503.
+runtime/gateway.py, runtime/judge.py, runtime/reply.py. No engine = ingestion/approval/coaching 503.
 """
 import hashlib
 import re
@@ -20,7 +20,7 @@ def root():
           else Path(__file__).resolve().parents[1]/"nit_engine")
     required=("scripts/ingest.py","scripts/parser_audit.py",
               "scripts/verified_coaching.py","scripts/text_normalization.py",
-              "runtime/coaching.py","runtime/gateway.py")
+              "runtime/gateway.py","runtime/judge.py","runtime/reply.py")
     if not all((path/rel).is_file() for rel in required):
         raise HTTPException(503,"Frozen NIT engine is not fully installed")
     return path.resolve()
@@ -30,9 +30,8 @@ def _modules():
     if str(p) not in sys.path:sys.path.insert(0,str(p))
     if str(p/"scripts") not in sys.path:sys.path.insert(0,str(p/"scripts"))
     from scripts.verified_coaching import approve, verify, block_digest, load_blocks
-    from runtime.coaching import run_coaching
     from runtime.gateway import OpenAICompatibleGateway
-    return approve,verify,block_digest,load_blocks,run_coaching,OpenAICompatibleGateway
+    return approve,verify,block_digest,load_blocks,OpenAICompatibleGateway
 
 def level_rubric():
     """(judgment policy version, question normalizer) from the category table."""
@@ -131,7 +130,7 @@ def live_text_copy(source:Path, out:Path):
     return target
 
 def candidates(out:Path):
-    _,_,block_digest,load_blocks,_,_=_modules()
+    _,_,block_digest,load_blocks,_=_modules()
     from scripts.evidence_gate import is_block_candidate
     doc,blocks=load_blocks(out)
     result=[]
@@ -153,7 +152,7 @@ def candidates(out:Path):
     return result
 
 def approve_material(out:Path, reviewer:str, selection:list[dict]):
-    approve,_,_,load_blocks,_,_=_modules()
+    approve,_,_,load_blocks,_=_modules()
     doc,_=load_blocks(out)
     signing=os.getenv("NIT_REVIEW_SIGNING_KEY","")
     if len(signing)<32:raise HTTPException(503,"Approval signing key not configured")
@@ -178,14 +177,20 @@ def reply_policy_version():
     from runtime.reply import policy_version
     return policy_version()
 
+def explicit_source_pages(question):
+    """Pages the student names ("p.3", "3쪽", "3페이지", "3슬라이드"), 1-based. A reference to a particular page is
+    answered from that page only, never from evidence on another page."""
+    return {int(m.group(1) or m.group(2)) for m in re.finditer(
+        r'(?<![가-힣A-Za-z0-9])(?:p\.?\s*(\d+)|(?:([1-9]\d*)\s*(?:쪽|페이지|슬라이드)))(?![가-힣A-Za-z0-9])',
+        question, re.IGNORECASE)}
+
 def _lesson_evidence(out:Path, question:str, policy:str, teacher_approved:bool, signing:str, student:str):
     """Excerpts of the faculty-signed lesson the reply may rest on. Verified before any model call; no signed
     evidence, or a course policy that denies coaching, raises PermissionError."""
     from verified_coaching import coach as signed_evidence_coach, verify as verify_signed_evidence
-    from runtime.coaching import _explicit_source_pages
     context=signed_evidence_coach(out,question,policy,teacher_approved,signing,student)
     items=context['evidence']
-    cited=_explicit_source_pages(question)
+    cited=explicit_source_pages(question)
     if not items:
         # Korean postpositions change lexical endings: recheck only the same signed pool with a conservative prefix match.
         def roots(text):
@@ -198,10 +203,9 @@ def _lesson_evidence(out:Path, question:str, policy:str, teacher_approved:bool, 
     return items
 
 def coach_question(out:Path, student:str, question:str, policy:str, teacher_approved:bool, *, use_model=True, objective=None, history=None,
-                   thinking=False, anchor=None, judgment=None, spent_ms=0):
+                   anchor=None, judgment=None, spent_ms=0):
     """The coach's reply to one remark (rebuild stage 3a): three slots written by the model from the judgment that
-    was already made. Returns the reply together with the old fields the screen still reads (reflection, support,
-    follow_up_question); the old fields are removed in stage 4. Raises ReplyUnavailable when no reply came."""
+    was already made. Raises ReplyUnavailable when no reply came."""
     _modules()
     from runtime import reply as reply_module
     from runtime.gateway import GatewayFailure
@@ -227,9 +231,6 @@ def coach_question(out:Path, student:str, question:str, policy:str, teacher_appr
     except reply_module.ReplyFailed as exc:raise ReplyUnavailable(exc.code,exc.attempts,exc.elapsed_ms) from None
     pages=sorted({e["page"] for e in evidence})
     return {"mode":"MODEL_VALIDATED","reply":{"gist":made.gist,"answer":made.answer,"follow_up":made.follow_up},
-            # Old fields (the screen reads these until stage 3b): the gist is the reflection, the answer a support bubble.
-            "reflection":made.gist or None,"follow_up_question":made.follow_up or None,
-            "support":{"type":"explain","text":made.answer,"evidence_refs":[]} if made.answer else None,
             "evidence_refs":[{"page":p} for p in pages],"evidence_mode":"matched" if evidence else "none",
             "soft_flags":made.soft_flags,"path":"model_retry" if made.regenerated else "model",
             "model_observability":{"ms":made.elapsed_ms,"calls":made.attempts,"model":made.model}}
@@ -242,11 +243,6 @@ def signed_evidence(out:Path):
     if len(signing)<32:raise HTTPException(503,"Approval verification key not configured")
     try:return verify(out,signing)
     except (PermissionError,ValueError,FileNotFoundError,KeyError):return []
-
-def thinking_module():
-    _modules()
-    from runtime import thinking
-    return thinking
 
 def evidence_fingerprint(out:Path):
     """Digest of the faculty-signed evidence set; a re-approval changes it."""

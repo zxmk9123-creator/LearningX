@@ -68,8 +68,7 @@ def is_category(code):
 def normalize(question):
     """Canonical form for comparing the same question (spacing/width/trailing marks).
 
-    A copy of level_rules.normalize. The old file is removed in stage 4; until then a test keeps the two
-    outputs identical.
+    Questions are compared in this form (the decision ledger key and the judge input).
     """
     text = unicodedata.normalize('NFKC', str(question or ''))
     text = re.sub(r'\s+', ' ', text).strip()
