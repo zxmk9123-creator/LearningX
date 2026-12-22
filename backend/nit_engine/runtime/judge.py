@@ -92,7 +92,10 @@ _HEAD = (
 )
 _TAIL = (
     "[갈리는 경우]\n"
-    "- 한 문장에 질문 범주가 둘 이상이면 가장 깊은 쪽을 고릅니다.\n"
+    "- 한 말에 질문 범주가 둘 이상이면(문장이 여럿이어도) 가장 깊은 쪽을 고릅니다.\n"
+    "- 문장이 여럿이면 첫 문장만 보지 말고 말 전체의 흐름으로 봅니다. 앞 문장이 자기 생각이나 배경 설명이어도 "
+    "뒤에서 실제로 묻거나 부탁하면 그 물음이 이 말의 기능입니다. 말을 맺는 문장이 묻는 말이면 그 문장으로 범주를 고르고, "
+    "앞 문장은 무엇을 두고 묻는지 읽는 데 씁니다. 묻거나 부탁하는 말이 끝까지 없을 때만 진술이나 이해 부족입니다.\n"
     '- 요청("알려 주세요"처럼 행동을 부탁하는 말)이 섞이면 대상이 있어도 request입니다.\n'
     "- 관계를 묻는 말은 인과를 묻는 것이면 causal_antecedent나 causal_consequence, 같고 다름을 묻는 것이면 "
     "comparison으로 봅니다. 그 밖은 말의 기능으로 판단합니다.\n"
@@ -108,7 +111,7 @@ def build_instruction():
     return _HEAD + "\n" + "\n".join(lines) + "\n\n" + _TAIL
 
 
-JUDGE_PROMPT_VERSION = 'judge-prompt-v2'
+JUDGE_PROMPT_VERSION = 'judge-prompt-v3'
 
 
 def policy_version():

@@ -77,7 +77,20 @@ class InstructionAndInputTest(unittest.TestCase):
         self.assertNotIn(">", text)
         self.assertNotIn('{"category"', text)
         self.assertIn('"category"의 값은 아래 목록에 있는 영문 코드 하나', text)
-        self.assertEqual(jd.JUDGE_PROMPT_VERSION, "judge-prompt-v2")
+        self.assertEqual(jd.JUDGE_PROMPT_VERSION, "judge-prompt-v3")
+
+    def test_a_remark_of_several_sentences_is_read_as_a_whole_not_from_its_first_sentence(self):
+        """A statement of the student's own idea followed by the real question was judged as a statement, so the
+        ride did not move. The instruction now says the closing question decides, and the whole remark is sent."""
+        text = jd.build_instruction()
+        self.assertIn("첫 문장만 보지 말고 말 전체의 흐름으로 봅니다", text)
+        self.assertIn("말을 맺는 문장이 묻는 말이면 그 문장으로 범주를 고르고", text)
+        self.assertIn("묻거나 부탁하는 말이 끝까지 없을 때만 진술이나 이해 부족입니다", text)
+        self.assertIn("한 말에 질문 범주가 둘 이상이면(문장이 여럿이어도)", text)
+        remark = ("모던한 이미지를 차용해 전문적인 인상을 전달하려는 것 같습니다. "
+                  "그런데 이미지만으로는 공신력을 얻기 어려울 것 같은데 이를 위해 어떤 것들이 요구되나요?")
+        sent = jd.build_user_message(remark)
+        self.assertTrue(sent.endswith("[학생의 마지막 말]\n" + remark), "both sentences reach the model, uncut")
 
     def test_instruction_lists_every_code_once_and_no_level_names(self):
         text = jd.build_instruction()
