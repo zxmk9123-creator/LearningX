@@ -38,6 +38,13 @@ _INTERNAL_FIXED = re.compile(r"(?i)question-category|judge-prompt|reply-prompt|n
                              r"|</?(?:짚기|답변|역질문)>")
 
 
+_ANY_SLOT_TAG = r"<\s*/?\s*(?:짚기|답변|역질문)\s*>"
+_SENTENCE = re.compile(r"(?<=[.?!。？！…])\s+")
+_ENDED = re.compile(r"[.?!。？！…~][\"'”’)\]]*$")
+# U+FFFD is what a broken byte sequence becomes; control characters never belong in a sentence.
+_GARBLED = re.compile("[\ufffd\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
 def squash(text):
     """Lower-case letters and digits only: spacing, punctuation and width are ignored."""
     return re.sub(r"[\W_]+", "", unicodedata.normalize("NFKC", str(text or ""))).lower()
@@ -58,13 +65,36 @@ def parse_slots(raw):
     """The three slots of a reply, or None when it has no usable slot at all (a format failure).
 
     Text outside the tags is dropped. Of repeated tags only the first counts. An empty slot is an empty string.
+    A slot whose closing tag is missing runs to the next tag; at the end of the text (an answer cut off by the
+    output limit) only its finished sentences are kept. When the closing question was written as the last sentence
+    of the answer instead of in its own slot, it is moved there.
     """
     text = str(raw or "")
     slots = {}
     for name, tag in SLOT_TAGS:
-        found = re.search(rf"<{tag}>(.*?)</{tag}>", text, re.S)
+        found = re.search(rf"<\s*{tag}\s*>(.*?)(?:{_ANY_SLOT_TAG}|(\Z))", text, re.S)
         slots[name] = " ".join(found.group(1).split()) if found else ""
+        if found and found.group(2) is not None:
+            slots[name] = _finished(re.sub(r"</[^<>]*>?$", "", slots[name]).strip())
+    if slots["answer"] and not slots["follow_up"]:
+        sentences = _SENTENCE.split(slots["answer"])
+        if len(sentences) > 1 and re.search(r"[?？][\"'”’)\]]*$", sentences[-1]):
+            slots["answer"], slots["follow_up"] = " ".join(sentences[:-1]), sentences[-1]
     return slots if any(slots.values()) else None
+
+
+def _finished(text):
+    """The text without a last sentence that was cut off."""
+    sentences = _SENTENCE.split(text)
+    return " ".join(sentences if _ENDED.search(sentences[-1]) else sentences[:-1])
+
+
+def drop_garbled(slots):
+    """(slots without the sentences that hold a broken character, whether there were any)."""
+    if not any(_GARBLED.search(text) for text in slots.values()):
+        return slots, False
+    return {name: " ".join(s for s in _SENTENCE.split(text) if not _GARBLED.search(s))
+            for name, text in slots.items()}, True
 
 
 def violations(slots, instruction, internal_codes=()):
