@@ -25,10 +25,12 @@
     const panel = el('div', { class: 'q-help-panel', id: `${box.id}-panel`, hidden: true });
     const toggle = el('button', { class: 'q-help-toggle', type: 'button', 'aria-expanded': 'false', 'aria-controls': panel.id,
       text: '질문 도움', onclick: () => open(panel.hidden) });
-    box.replaceChildren(el('div', { class: 'q-help-bar' }, toggle, el('span', { class: 'muted', text: '어떻게 물을지 막히면 눌러 보세요' })), panel);
+    const note = el('span', { hidden: true, text: ' 아래는 질문 예시입니다.' });
+    box.replaceChildren(el('div', { class: 'q-help-bar' }, toggle, el('span', { class: 'muted' }, '어떻게 물을지 막히면 눌러 보세요.', note)), panel);
 
     function open(show) {
       panel.hidden = !show;
+      note.hidden = !show;   // 접혀 있으면 아래에 예시가 없다
       toggle.setAttribute('aria-expanded', String(show));
       toggle.textContent = show ? '도움 닫기' : '질문 도움';
       if (show) paint();
