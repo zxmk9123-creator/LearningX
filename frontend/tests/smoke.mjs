@@ -37,18 +37,30 @@ assert.match(entry,/teacher\.html/);
   assert.doesNotMatch(tut,/\sstyle=/,'CSP forbids inline style attributes');
   assert.doesNotMatch(tut,/<script(?![^>]*\bsrc=)[^>]*>/,'CSP forbids inline scripts');
   assert.doesNotMatch(tsrc,/fetch\(|client\(|XMLHttpRequest|sendBeacon/,'the tutorial never talks to the server');
-  assert.deepEqual([...tut.matchAll(/<script src="assets\/([^"]+)"/g)].map(m=>m[1]),['qu-api.js','qu-ride-copy.js','qu-ride-terrain.js','qu-ride-scene.js','qu-ride.js','qu-tutorial.js'],'the class ride engine, then the tutorial');
+  assert.deepEqual([...tut.matchAll(/<script src="assets\/([^"]+)"/g)].map(m=>m[1]),['qu-api.js','qu-ride-copy.js','qu-ride-terrain.js','qu-ride-scene.js','qu-ride.js','qu-help.js','qu-tutorial.js'],'the class ride engine, then the tutorial');
   const ctx={window:{},document:{getElementById:()=>null}};
   vm.runInNewContext(tsrc,ctx);
   const {judge,GOALS}=ctx.window.QU.tutorial;
   for(const g of GOALS){
     assert.equal(judge(g.example).level,g.level,g.example);
-    for(const f of g.frames)assert.equal(judge(f.replace(/_{2,}/g,'언론')).level,g.level,f);
   }
   assert.equal(judge('언론이 문제라고 생각해요').reason,'statement');
   assert.equal(judge('의제설정을 설명해 주세요').reason,'request');
   assert.equal(judge('잘 모르겠어요').reason,'understanding_gap');
   console.log('OK: the pre-class tutorial is linked, offline and its examples earn the distance they promise');
+}
+// 질문 도움: 수업 화면에도 있고, 거리·수준을 말하지 않으며, 서버를 부르지 않는다.
+{ const src=fs.readFileSync(path.join(root,'assets/qu-help.js'),'utf8');
+  const stu=fs.readFileSync(path.join(root,'student.html'),'utf8');
+  assert.ok(stu.includes('id="question-help"')&&stu.indexOf('qu-help.js')<stu.indexOf('qu-student.js')&&stu.includes('qu-help.js'),'the class screen loads the question help');
+  assert.doesNotMatch(src,/fetch\(|client\(|XMLHttpRequest|sendBeacon/,'the help never talks to the server');
+  const ctx={window:{}};
+  vm.runInNewContext(src,ctx);
+  for(const g of ctx.window.QU.questionHelp.GROUPS){
+    assert.doesNotMatch([g.name,g.tip,...g.frames].join(' '),/\d|미터|거리|얕은|중간|깊은|멀리/,'the help shows no distance or level');
+    for(const f of g.frames)assert.match(f,/___.*\?$/,f);
+  }
+  console.log('OK: question help offers ways to ask, without distances or levels');
 }
 const teacher=fs.readFileSync(path.join(root,'teacher.html'),'utf8');
 for(const id of ['guest-start','course-list','upload-form','candidate-list','ai-consent','approve-start','board','level-filter','projector','live-dashboard','screen-dashboard','fd-tabs','fd-view','fd-capture','fd-live'])assert.match(teacher,new RegExp(`id="${id}"`));
@@ -62,7 +74,7 @@ for(const html of [entry,teacher,student]){
 const studentSrc=fs.readFileSync(path.join(root,'assets','qu-student.js'),'utf8');
 assert.match(studentSrc,/const SAVED = 'qu\.class\.v1'/,'one storage key for the class token');
 assert.match(studentSrc,/saved\.write\(joinTicket \? null :/,'a school-account (Google) join never stores its token');
-for(const file of ['qu-api.js','qu-entry.js','qu-tutorial.js','qu-teacher.js','qu-student.js','qu-live.js','qu-live-protocol.js','qu-objective.js','qu-google.js','qu-dashboard.js','qu-ride.js','qu-ride-copy.js','qu-ride-terrain.js','qu-ride-scene.js','qu-capture.js','qu-faculty.js']){
+for(const file of ['qu-api.js','qu-entry.js','qu-tutorial.js','qu-help.js','qu-teacher.js','qu-student.js','qu-live.js','qu-live-protocol.js','qu-objective.js','qu-google.js','qu-dashboard.js','qu-ride.js','qu-ride-copy.js','qu-ride-terrain.js','qu-ride-scene.js','qu-capture.js','qu-faculty.js']){
  const src=fs.readFileSync(path.join(root,'assets',file),'utf8');
  // Only the student page may keep one thing: the anonymous class token, in this tab's session storage.
  const stripped=file==='qu-student.js'?src.replaceAll('sessionStorage.getItem(SAVED','').replaceAll('sessionStorage.setItem(SAVED','').replaceAll('sessionStorage.removeItem(SAVED',''):src;

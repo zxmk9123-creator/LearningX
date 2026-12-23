@@ -569,3 +569,16 @@ body.tab-ask:has(#screen-coach:not([hidden]):not(.is-chat-locked)){padding-botto
 .tut-entry h2{font-size:18px}
 .tut-entry .sub{font-size:14px;margin-top:4px;word-break:keep-all}
 .login-card+.tut-entry{padding:24px 32px}
+
+/* 질문 도움(qu-help.js): 입력창 위 도움말. 수업 화면과 연습 화면이 같이 쓴다 */
+.q-help{max-width:900px;margin:0 auto 8px}
+.q-help-bar{display:flex;align-items:center;gap:10px}
+.q-help-toggle{flex:none;min-height:36px;padding:0 14px;border:1px solid var(--primary);border-radius:var(--radius-md);background:var(--surface);color:var(--primary);font-size:13px;font-weight:700;cursor:pointer}
+.q-help-toggle:hover,.q-help-toggle[aria-expanded="true"]{background:var(--primary-soft)}
+.q-help-panel{display:flex;flex-direction:column;gap:6px;margin-top:8px;max-height:42vh;overflow-y:auto}
+.q-help-kinds{display:flex;gap:4px;padding:4px;border-radius:var(--radius-lg);background:var(--surface-subtle)}
+.q-help-kind{flex:1;min-height:36px;padding:0 4px;border:0;border-radius:var(--radius-md);background:transparent;color:var(--text-sub);font-size:14px;cursor:pointer}
+.q-help-kind[aria-pressed="true"]{background:var(--surface);color:var(--primary-strong);font-weight:700;box-shadow:var(--shadow-xs)}
+.q-help-tip{font-size:13px;color:var(--text-sub);word-break:keep-all;padding:2px 4px}
+.q-help-frame{min-height:44px;padding:8px 12px;text-align:left;border:1px solid var(--border-strong);border-radius:var(--radius-lg);background:var(--surface);font-size:14px;line-height:1.5;cursor:pointer;word-break:keep-all}
+.q-help-frame:hover{border-color:var(--primary);background:var(--primary-soft)}

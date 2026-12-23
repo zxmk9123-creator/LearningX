@@ -822,6 +822,8 @@
     updateBatchButton();
     $('to-mine').hidden = st.sentCount === 0;
   }
+  // 질문 도움(qu-help.js): 없어도 질문은 그대로 쓸 수 있다.
+  st.help = window.QU.questionHelp && $('question-help') ? window.QU.questionHelp.mount($('question-help'), $('q-input')) : null;
   function blockQuestionPaste(event) {
     event.preventDefault();
     $('paste-status').textContent = '붙여넣기는 사용할 수 없어요. 질문을 직접 입력해 주세요.';
@@ -845,6 +847,7 @@
     e.preventDefault();
     const text = $('q-input').value.trim();
     if ($('send').disabled) { retryText = null; return; }
+    if (st.help && st.help.unfilled()) { $('paste-status').textContent = '빈칸을 내 말로 채운 뒤 보내 주세요.'; return; }
     if (st.current && batchSupported && selected.size > 1) {
       $('question-disclosure').open = true;
       $('question-batch-status').textContent = EDIT_MULTIPLE_WARNING;
@@ -855,6 +858,7 @@
     retryText = null;
     st.sending = true; updateComposer(); paintDrafts();
     if (!retried) meMsg(text);
+    if (st.help) st.help.sent();
     $('q-input').value = ''; $('q-input').style.height = '';
     showThinking();
     try {

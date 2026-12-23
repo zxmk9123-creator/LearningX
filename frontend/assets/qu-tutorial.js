@@ -4,7 +4,6 @@
 (() => {
   'use strict';
   const QU = (window.QU = window.QU || {});
-  const BLANK = /_{2,}/;
   const METERS = { shallow: 100, mid: 200, deep: 300 };
   const RANK = { shallow: 1, mid: 2, deep: 3 };
 
@@ -22,16 +21,14 @@
     return { level: 'shallow' };
   }
 
-  /* 단계별 목표와 도움말. 예시는 모두 judge()가 그 수준으로 읽는다(smoke.mjs가 확인). */
+  /* 단계별 목표. 예시는 모두 judge()가 그 수준으로 읽는다(smoke.mjs가 확인). */
   const GOALS = [
     { level: 'shallow', text: '먼저 교안에서 궁금한 점을 하나 물어보세요.',
-      example: '의제설정이 뭐예요?', frames: [] },
-    { level: 'mid', text: '이번에는 이유나 차이를 물어 200 m를 가 보세요.',
-      example: '언론이 자주 다루면 왜 사람들은 그 이슈를 중요하다고 여길까요?',
-      frames: ['___은(는) 왜 ___일까요?', '___와(과) ___은(는) 어떻게 다를까요?'] },
-    { level: 'deep', text: '마지막으로 조건이나 판단 기준을 물어 300 m를 가 보세요.',
-      example: '뉴스와 SNS 추천 중 어느 쪽의 영향이 더 큰지 무엇을 기준으로 판단할까요?',
-      frames: ['어떤 조건에서 ___이(가) ___할까요?', '___와(과) ___ 중 어느 쪽이 더 ___한지 무엇을 기준으로 판단할까요?'] },
+      example: '의제설정이 뭐예요?' },
+    { level: 'mid', text: '이번에는 이유나 차이를 물어보세요. 막히면 [질문 도움]을 눌러 보세요.',
+      example: '언론이 자주 다루면 왜 사람들은 그 이슈를 중요하다고 여길까요?' },
+    { level: 'deep', text: '마지막으로 조건이나 판단 기준을 물어보세요. [질문 도움]에 방법이 있어요.',
+      example: '뉴스와 SNS 추천 중 어느 쪽의 영향이 더 큰지 무엇을 기준으로 판단할까요?' },
   ];
   const REPLY = {
     shallow: { gist: '뜻이나 사실을 확인하는 질문이에요.',
@@ -91,6 +88,7 @@
     $('tut-pick-list').replaceChildren();
     $('tut-pick').hidden = true;
     input.value = '';
+    help.sent();
     go(2);
   });
 
@@ -115,24 +113,14 @@
     coach(el('span', { text: '교안을 보고 궁금한 점을 질문으로 써 보세요. 질문을 짚어 드리고, 답한 뒤 다시 물어볼게요.' }));
     paint();
   }
-  function fill(text) {
-    input.value = text;
-    paint();
-    input.focus();
-    const m = BLANK.exec(text);
-    if (m) input.setSelectionRange(m.index, m.index + m[0].length);
-  }
+  const help = QU.questionHelp.mount($('tut-help'), input);
+  $('tut-example').addEventListener('click', () => { input.value = GOALS[Math.min(s.best, 2)].example; help.sent(); paint(); input.focus(); });
   function paint() {
     const goal = GOALS[Math.min(s.best, 2)];
     const done = s.best >= 3;
     $('tut-goal').textContent = s.sent ? '연습을 마쳤어요. 다음으로 넘어가 보세요.'
-      : done ? '300 m까지 가 봤어요. 아래에서 질문을 골라 보내 보세요.' : goal.text;
-    $('tut-help').hidden = done;
-    if (!done) {
-      $('tut-frames').replaceChildren(
-        el('button', { class: 'tut-frame', type: 'button', text: '예시 질문 넣기', onclick: () => fill(goal.example) }),
-        ...goal.frames.map((f) => el('button', { class: 'tut-frame', type: 'button', text: f, onclick: () => fill(f) })));
-    }
+      : done ? '조건과 기준까지 물어봤어요. 아래에서 질문을 골라 보내 보세요.' : goal.text;
+    $('tut-example').hidden = done;
     $('tut-send').disabled = s.busy || !input.value.trim();
     $('tut-pick-send').disabled = !$('tut-pick-list').querySelector('input:checked');
     $('tut-to-3').className = s.sent ? 'btn primary' : 'btn';
@@ -145,8 +133,9 @@
     event.preventDefault();
     const text = input.value.trim();
     if (s.busy || !text) return;
-    if (BLANK.test(text)) { fill(input.value); $('tut-hint').textContent = '빈칸을 내 말로 채운 뒤 보내 주세요.'; return; }
+    if (help.unfilled()) { $('tut-hint').textContent = '빈칸을 내 말로 채운 뒤 보내 주세요.'; return; }
     s.busy = true;
+    help.sent();
     input.value = '';
     $('tut-hint').textContent = '';
     add(el('div', { class: 'msg me' }, el('div', { class: 'bubble', text })));

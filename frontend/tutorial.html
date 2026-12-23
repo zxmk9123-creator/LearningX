@@ -76,10 +76,7 @@
           <button class="btn primary" type="button" id="tut-pick-send" disabled>선택한 질문 보내기</button>
         </section>
         <div class="tut-composer">
-          <div class="tut-help" id="tut-help">
-            <span class="muted">연습용 도움말</span>
-            <div class="row" id="tut-frames"></div>
-          </div>
+          <div class="q-help" id="tut-help"></div>
           <form class="composer" id="tut-composer" novalidate>
             <label class="sr-only" for="tut-input">내 질문</label>
             <textarea id="tut-input" rows="2" maxlength="300" placeholder="궁금한 점을 질문으로 써 보세요" aria-describedby="tut-hint"></textarea>
@@ -87,7 +84,7 @@
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l15-7-5 15-2.5-6.5z" fill="#fff"/></svg>
             </button>
           </form>
-          <p class="muted" id="tut-hint" role="status"></p>
+          <div class="composer-hint"><span id="tut-hint" role="status"></span><button class="linkbtn" type="button" id="tut-example">예시 질문 넣기</button></div>
         </div>
       </div>
     </div>
@@ -111,7 +108,7 @@
     <ol class="tut-howto">
       <li><b>입장</b><span>교수자 화면의 6자리 코드를 넣거나 QR을 찍어요. 로그인하지 않으면 이름 없이 참여해요.</span></li>
       <li><b>교안 보기</b><span>‘교수자 공유 교안’에서 수업을 따라가요. ‘교안 열람 · 질문’에서는 글자를 골라 [이 부분으로 질문]을 누를 수 있어요.</span></li>
-      <li><b>질문하고 달리기</b><span>교수자가 채팅을 열면 질문해요. 붙여넣기는 안 되니 직접 써 주세요. 1 km마다 풍경이 바뀌고, 열 번째 질문에서 도착해요.</span></li>
+      <li><b>질문하고 달리기</b><span>교수자가 채팅을 열면 질문해요. 막히면 입력창 위 [질문 도움]을 눌러 보세요. 붙여넣기는 안 돼요. 1 km마다 풍경이 바뀌고, 열 번째 질문에서 도착해요.</span></li>
       <li><b>골라서 보내기</b><span>수업 중에는 내가 골라 보낸 질문만 교수자 화면에 보여요. 수업이 끝나면 보내지 않은 질문도 교수자의 수업 분석에 들어가요.</span></li>
       <li><b>내 질문 분석</b><span>오늘 내가 어떻게 물었는지 한눈에 볼 수 있어요.</span></li>
     </ol>
@@ -127,6 +124,7 @@
 <script src="assets/qu-ride-terrain.js"></script>
 <script src="assets/qu-ride-scene.js"></script>
 <script src="assets/qu-ride.js"></script>
+<script src="assets/qu-help.js"></script>
 <script src="assets/qu-tutorial.js"></script>
 </body>
 </html>
