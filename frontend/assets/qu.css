@@ -564,3 +564,8 @@ body.tab-ask:has(#screen-coach:not([hidden]):not(.is-chat-locked)){padding-botto
 .coach-retry:hover{background:var(--warn-soft)}
 .coach-status.is-arrived{border-style:solid;border-color:var(--sage-600);background:var(--primary-soft);color:var(--primary-strong)}
 @media (min-width:960px){.ride-chip{display:none}}
+
+/* 수업 전 2분 질문 연습 입구(index.html · student.html). 연습 화면 자체는 qu-tutorial.css */
+.tut-entry h2{font-size:18px}
+.tut-entry .sub{font-size:14px;margin-top:4px;word-break:keep-all}
+.login-card+.tut-entry{padding:24px 32px}
