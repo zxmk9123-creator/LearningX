@@ -264,13 +264,17 @@ class AnalysisApiTests(unittest.TestCase):
         self.assertEqual(got["feedback"], {"rating": 4, "comment": "재미있었어요"})
         self.assertIsNone(self.analysis("/students/2")["feedback"])
 
-    def test_open_class_counts_sent_questions_closed_class_counts_all(self):
+    def test_class_numbers_count_every_question_even_while_open(self):
         s = self.school("김하늘")
         self.ask(s, [("광합성이 뭐예요?", "definition")], send=True)
         self.ask(s, [("엽록체가 뭐예요?", "definition")], send=False)
-        self.assertEqual(self.analysis("/students")["students"][0]["questions"], 1)
+        # Class numbers use every question; one student's own detail still lists only what was sent while the class is open.
+        self.assertEqual(self.analysis("/students")["students"][0]["questions"], 2)
+        self.assertEqual(self.analysis()["analysed"]["questions"], 2)
+        self.assertEqual(len(self.analysis("/students/1")["questions"]), 1)
         self.req("PUT", f"/v1/sessions/{self.sid}/state", self.faculty, json={"status": "CLOSED"})
         self.assertEqual(self.analysis("/students")["students"][0]["questions"], 2)
+        self.assertEqual(len(self.analysis("/students/1")["questions"]), 2)
 
     def test_arrival_is_counted_after_ten_questions(self):
         s = self.school("김하늘")

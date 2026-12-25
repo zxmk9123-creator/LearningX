@@ -1672,7 +1672,7 @@ console.log('OK: API origin confinement protects invite codes and tokens');
  const walk = (n, f) => { f(n); n.kids.forEach((k) => walk(k, f)); };
  const all = (n) => { const out = []; walk(n, (x) => out.push(x)); return out; };
  const cl = (n) => (n.className && n.className.baseVal !== undefined ? n.className.baseVal : n.className) || n.attrs.class || '';
- assert.deepEqual([...F.TABS].map((t) => t[1]), ['수업 한눈에', '학생별', '질문 지도', '통계', '후기'], 'five tabs');
+ assert.deepEqual([...F.TABS].map((t) => t[1]), ['수업 한눈에', '질문 지도', '통계', '후기'], 'four tabs: no one-student screens');
  const sid = 'sample';
  // 수업 한눈에
  const ov = F.overview({ analysis: data.analysis, feedback: data.feedback }, { sessionId: sid, status: 'CLOSED' });
@@ -1681,44 +1681,11 @@ console.log('OK: API origin confinement protects invite codes and tokens');
  assert.ok(ovt.includes('참고용 · 12명'), 'fewer than 30 students: the distance is marked 참고용');
  assert.ok(all(ov).every((n) => !('style' in n.attrs)), 'CSP: no style attributes');
  assert.ok(all(ov).some((n) => n.tag === 'a' && n.attrs.href === '#dashboard/sample/map'), 'overview links to the question map');
- const openOv = F.overview({ analysis: data.analysis, feedback: data.feedback }, { sessionId: sid, status: 'OPEN' }).textContent;
- assert.ok(openOv.includes('수업 중에는 보낸 질문만 세요') && !ovt.includes('수업 중에는 보낸 질문만 세요'), 'an open class says only sent questions count');
+ assert.ok(!('students' in F) && !('student' in F), 'no per-student views');
  const few = JSON.parse(JSON.stringify(data.analysis)); few.distance.sample = { n: 3, small: true, reference_only: true };
  assert.ok(F.overview({ analysis: few, feedback: data.feedback }, { sessionId: sid, status: 'CLOSED' }).textContent.includes('표본 적음 · 3명'), 'under five: 표본 적음');
  const none = JSON.parse(JSON.stringify(data.analysis)); none.analysed.questions = 0; none.distance.sample = { n: 0, small: true, reference_only: true }; none.distance.mean = null;
  assert.ok(F.overview({ analysis: none, feedback: { ...data.feedback, rating: { average: null, count: 0, distribution: {} } } }, { sessionId: sid, status: 'OPEN' }).textContent.includes('아직 분석할 질문이 없어요'), 'an empty class says so');
- // 학생별
- const roster = data.students.students;
- const st = F.students(data.students, { sessionId: sid, sort: 'number', onlyAsked: false });
- const rows = all(st).filter((n) => n.tag === 'tr' && n.kids[0] && n.kids[0].tag === 'th' && n.kids[0].attrs.scope === 'row');
- assert.equal(rows.length, roster.length, 'one row per student who joined');
- const link = (r) => all(r).find((n) => n.tag === 'a');
- assert.equal(link(rows[0]).attrs.href, '#dashboard/sample/students/1');
- assert.equal(link(rows[0]).textContent, roster[0].name, 'a school-account student is shown by name');
- const anon = roster.find((s) => !s.name);
- assert.ok(rows.some((r) => link(r).textContent === `익명 ${anon.number}번`), 'a code-joined student is shown by join number');
- assert.ok(st.textContent.includes(roster[0].email), 'the school email is shown with the name');
- const byLong = F.students(data.students, { sessionId: sid, sort: 'long', onlyAsked: false });
- const longRows = all(byLong).filter((n) => n.tag === 'tr' && n.kids[0] && n.kids[0].attrs.scope === 'row');
- assert.equal(link(longRows[0]).textContent, roster.reduce((a, b) => (b.distance_m > a.distance_m ? b : a)).name, 'sorted by distance, longest first');
- const quietClass = JSON.parse(JSON.stringify(data.students)); quietClass.students[2].questions = 0; quietClass.students[2].submitted = 0;
- const asked = F.students(quietClass, { sessionId: sid, sort: 'number', onlyAsked: true });
- assert.equal(all(asked).filter((n) => n.tag === 'tr' && n.kids[0] && n.kids[0].attrs.scope === 'row').length, roster.length - 1, 'the filter hides students with no question');
- assert.ok(F.students({ students: [], truncated: false }, { sessionId: sid }).textContent.includes('아직 입장한 학생이 없어요'));
- let sorted = null;
- all(st).find((n) => n.tag === 'select').on.change({ target: { value: 'short' } }); // no handler given: must not throw
- const withHandler = F.students(data.students, { sessionId: sid, onSort: (v) => { sorted = v; } });
- all(withHandler).find((n) => n.tag === 'select').on.change({ target: { value: 'long' } });
- assert.equal(sorted, 'long', 'the sort menu reports its choice');
- // 학생 한 명
- const one = F.student(data.student, { sessionId: sid });
- const onet = one.textContent;
- const q0 = data.student.questions[0];
- for (const word of [data.student.student.name, q0.first, q0.final, `${q0.rewrites}번 고쳐 씀`, '이 학생의 수업 평가', data.student.feedback.comment, '코치와 주고받은 대화와 중간에 고친 문장은 보이지 않아요']) assert.ok(onet.includes(word), `student: ${word}`);
- assert.ok(all(one).some((n) => n.tag === 'a' && n.attrs.href === '#dashboard/sample/students'), 'a way back to the list');
- assert.ok(onet.includes('1. ') && onet.includes(q0.kinds[0].label), 'the kind of every turn is listed');
- const bare = JSON.parse(JSON.stringify(data.student)); bare.questions = []; bare.ride = null; bare.feedback = null;
- assert.ok(F.student(bare, { sessionId: sid }).textContent.includes('이 학생은 아직 질문이 없어요'));
  // 질문 지도
  const pageOf = (p) => (p === null ? '쪽 미상' : `${p}쪽`);
  const conf = F.map(data.analysis, { order: 'confusion' }).textContent;
