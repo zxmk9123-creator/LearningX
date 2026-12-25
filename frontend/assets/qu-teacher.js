@@ -1149,7 +1149,9 @@
     const again = () => dashPaint(d);
     let node;
     if (d.tab === 'overview') node = F.overview({ analysis: d.analysis, feedback: d.feedback }, { sessionId: d.id, status: d.session.status });
-    else if (d.tab === 'map') node = F.map(d.analysis, { order: d.order, onOrder: (v) => { d.order = v; again(); } });
+    else if (d.tab === 'map') node = F.map(d.analysis, { order: d.order, onOrder: (v) => { d.order = v; again(); },
+      loadQuestions: (page) => api(`/v1/sessions/${d.id}/analysis/pages/${page === null ? 'unknown' : page}`),
+      opened: d.opened, onOpen: (page, isOpen) => { if (isOpen) d.opened.add(page); else d.opened.delete(page); } });
     else if (d.tab === 'stats') node = F.stats(d.analysis, { curve: d.curve, onCurve: (v) => { d.curve = v; again(); } });
     else node = F.reviews(d.feedback);
     view.replaceChildren(node);
@@ -1184,6 +1186,7 @@
     const d = state.dash = {
       id: sessionId, session, tab,
       order: prev ? prev.order : 'confusion', curve: prev ? prev.curve : false, key: null,
+      opened: prev ? prev.opened : new Set(),   // slide pages whose question list is open
       analysis: prev ? prev.analysis : null, feedback: prev ? prev.feedback : null,
     };
     const cached = !!dashHas(d);
