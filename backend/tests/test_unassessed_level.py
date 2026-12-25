@@ -63,6 +63,7 @@ class UnassessedLevelTests(unittest.TestCase):
             return db.get(SessionQuestion, row_id).level
 
     def setUp(self):
+        self.enterContext(patch.object(classroom, "SEND_ONE_DEEP", False))  # these tests seed many sent questions
         folder = Path(TEMP.name) / ("lesson-" + uid())
         folder.mkdir(parents=True)
         (folder / "document.json").write_text(json.dumps({"pages": [{"page": 1, "blocks": []}]}))
@@ -91,11 +92,11 @@ class UnassessedLevelTests(unittest.TestCase):
         headers = {"Authorization": "Bearer " + token} if token else {}
         return self.client.request(method, path, headers=headers, **kw)
 
-    def ask(self, coaching, text=None):
+    def ask(self, coaching, text=None, student=None):
         # Distinct texts: the same question in a class replays its first decision (root ledger).
         self._asked = getattr(self, "_asked", 0) + 1
         text = text or f"{self._asked}번 실험에서 두 집단의 차이는 무엇인가요?"
-        student = self.req("POST", "/v1/join", json={"code": self.code}).json()["access_token"]
+        student = student or self.req("POST", "/v1/join", json={"code": self.code}).json()["access_token"]
         # A validated coaching comes with a model whose judgment names the matching tier (stage 2: the level
         # comes from the judgment). A fallback coaching stays without a model: no judgment, no level.
         judged = model_judges(coaching.get("question_level")) if coaching.get("mode") == "MODEL_VALIDATED" \
@@ -107,6 +108,29 @@ class UnassessedLevelTests(unittest.TestCase):
 
     def submit(self, student, row_id):
         self.assertEqual(self.req("POST", f"/v1/session-questions/{row_id}/submit", student).status_code, 200)
+
+    def test_a_student_sends_one_deep_question_and_it_is_final(self):
+        with patch.object(classroom, "SEND_ONE_DEEP", True):
+            student, shallow = self.ask(validated("clarify"))
+            self.assertIs(shallow["deep"], False)
+            refused = self.req("POST", f"/v1/session-questions/{shallow['id']}/submit", student)
+            self.assertEqual((refused.status_code, refused.json()["detail"]["code"]), (409, "not_deep"))
+            _, deep = self.ask(validated("evaluate"), student=student)
+            self.assertIs(deep["deep"], True)
+            _, other = self.ask(validated("evaluate"), student=student)
+            two = self.req("POST", f"/v1/sessions/{self.session_id}/questions/submit-batch", student, json={
+                "request_id": "two-items-" + uid()[:8], "items": [
+                    {"question_id": deep["id"], "revision_id": deep["revision_id"]},
+                    {"question_id": other["id"], "revision_id": other["revision_id"]}]})
+            self.assertEqual((two.status_code, two.json()["detail"]["code"]), (409, "one_question_only"))
+            sent = self.req("POST", f"/v1/session-questions/{deep['id']}/submit", student,
+                            json={"revision_id": deep["revision_id"]})
+            self.assertEqual(sent.status_code, 200, sent.text)
+            second = self.req("POST", f"/v1/session-questions/{other['id']}/submit", student,
+                              json={"revision_id": other["revision_id"]})
+            self.assertEqual((second.status_code, second.json()["detail"]["code"]), (409, "one_per_class"))
+            mine = self.req("GET", f"/v1/sessions/{self.session_id}/mine", student).json()["items"]
+            self.assertEqual({i["id"]: i["deep"] for i in mine}, {shallow["id"]: False, deep["id"]: True, other["id"]: True})
 
     def test_every_fallback_reason_is_unassessed(self):
         for reason, level in [("no_matching_approved_evidence", "clarify"), ("explicit_page_not_approved", "clarify"),

@@ -19,6 +19,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
 
 from learningx import neon_identity as ni
+from learningx import classroom
 from learningx.api import app
 try:
     from judge_stub import model_judges  # noqa: F401  (also installs the offline default judgment for the tests)
@@ -237,6 +238,7 @@ class FacultySeesGoogleStudentNames(NeonIdentityTests):
     faculty board only; anonymous students, the projector and the CSV stay anonymous."""
 
     def test_board_shows_who_asked_only_for_google_students(self):
+        self.enterContext(patch.object(classroom, "SEND_ONE_DEEP", False))  # seeds several sent questions
         folder = Path(TEMP.name) / ("lesson-" + uid())
         folder.mkdir(parents=True)
         (folder / "document.json").write_text(json.dumps({"pages": [{"page": 1, "blocks": []}]}))

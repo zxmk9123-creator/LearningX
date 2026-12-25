@@ -136,8 +136,8 @@ CSV 내려받기 버튼은 없앴다(서버의 `GET /v1/sessions/{id}/export`는
 - `frontend/assets/qu-dashboard.js`: `QU.dashboard.render(container, data, {course})` — 위 응답 하나로 한 페이지를 그린다.
   CSP 규칙(인라인 스타일·HTML 문자열 금지)을 지키고 SVG 속성과 클래스만 쓴다.
 - `frontend/assets/qu-dashboard.css`: 수준 색(`--qd-shallow/mid/deep`), 900px 이하에서 한 열.
-- `QU.dashboard.renderOverview(container, data, {course})` — 내 질문 전체 분석 한 페이지(한눈에 보기, 오늘의 성장, 질문별로 묶은
-  질문 여정, 라이딩, 질문 종류 분포, 잘된 점, 질문 수준 안내).
+- `QU.dashboard.renderOverview(container, data, {course})` — 내 질문 전체 분석 한 페이지(한눈에 보기, 질문 줄을 나누지 않은 한 목록의
+  질문 여정(질문이 아닌 말은 직전 질문 아래 한 단계 안쪽 글머리), 라이딩, 질문 종류 분포, 잘된 점, 질문 수준 안내).
 - `student.html`·`qu-student.js`: "내 질문 분석"(코칭 화면), 제출 화면의 "내 질문 전체 분석 보기", 여러 개 보내기 뒤 코치 메시지의
   같은 버튼, 수업이 끝난 뒤의 입장 모두 `screen-dashboard`를 바로 연다. 예전의 "내 질문" 목록 화면(`screen-mine`)은 없다.
   수업이 끝나면 "닫으면 다시 볼 수 없어요" 안내와 "다른 수업에 입장하기"가 이 화면에 붙는다.
@@ -182,7 +182,7 @@ CSV 내려받기 버튼은 없앴다(서버의 `GET /v1/sessions/{id}/export`는
 
 ### 깊이 태그 (`change` · `change_label`)
 
-질문 여정의 질문별 태그와 「오늘의 성장」 문장은 서버가 `change`(`deeper` · `same` · `shallower` · `single` · `unknown`), `level`(마지막 질문의 깊이),
+`change`·`level`·`change_label`·`growth`는 서버가 계속 계산해 내려주지만 학생 화면은 더 이상 그리지 않는다(질문별 태그와 「오늘의 성장」 카드 삭제). 값은 서버가 `change`(`deeper` · `same` · `shallower` · `single` · `unknown`), `level`(마지막 질문의 깊이),
 `change_label`로 정해 준다. 화면은 `change_label`이 있을 때만 태그를 그린다.
 
 | 상황 | 태그 |
@@ -197,3 +197,13 @@ CSV 내려받기 버튼은 없앴다(서버의 `GET /v1/sessions/{id}/export`는
 
 예전에는 처음과 마지막 깊이가 같기만 하면 "깊이를 지켰어요"가 붙어, 한 번만 보낸 질문이나 확인 질문에도 나왔다.
 
+
+
+## 교수자에게 보내는 질문 (학생)
+
+- 학생은 수업당 질문 **한 개**만 보낼 수 있고, 보낸 뒤에는 바꿀 수 없다. 보낼 수 있는 질문은 깊이가 가장 깊은 단계로 판정된 질문뿐이다.
+- `POST /v1/sessions/{id}/questions/submit-batch`는 항목이 정확히 1개여야 한다(`409 one_question_only`).
+- `POST /v1/session-questions/{id}/submit`와 위 배치는 같은 검사를 쓴다: `409 not_deep`(깊은 질문이 아님), `409 one_per_class`(이미 하나를 보냄), 그리고 기존의 `stale_revision` · `not_eligible` · `check_pending` · `policy_changed`.
+- 질문 응답과 `GET /v1/sessions/{id}/mine`의 각 항목에 `deep`(참/거짓)이 들어 있다. 학생 화면은 `deep`이 참이고 적합성이 `eligible`인 질문만 목록에 올린다. 수준 이름은 학생 응답에 담지 않는다.
+- `classroom.SEND_ONE_DEEP`(기본 `True`)가 이 규칙의 스위치다. 테스트에서 질문을 많이 보내 두거나 급히 되돌려야 할 때만 끈다.
+- 수업 화면의 쪽별 질문 색인(학생·교수자)은 없앴다. 서버의 `index`와 `index_version` 응답은 그대로이고, 화면은 슬라이드 위의 표시에만 쓴다.

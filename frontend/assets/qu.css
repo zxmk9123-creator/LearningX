@@ -255,13 +255,8 @@ button,input,textarea,select{font:inherit;color:inherit}
 #teacher-slide:fullscreen .live-pdf {background: #fff;}
 #teacher-slide:fullscreen img {max-height: 100vh;}
 .live-slide-layout {display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .65rem;}
-.live-slide [data-live-index] {display: flex; flex-direction: column; gap: .25rem; max-height: 60vh; overflow: auto;}
 .live-slide img {display: block; max-width: 100%; max-height: 75vh; margin: auto; object-fit: contain;}
 .live-slide-text {white-space: pre-wrap; overflow-wrap: anywhere;}
-.live-tab {border: 0; border-radius: .25rem; padding: .25rem .45rem; cursor: pointer; font: inherit;}
-.live-tab.shallow {background: #e3e9e5; color: #3c4943;}
-.live-tab.mid {background: #bceacf; color: #0d5c4c;}
-.live-tab.deep {background: #13806a; color: #fff;}
 .live-controls {flex-wrap: wrap;}
 .live-pdf {position: relative; margin: auto; max-width: 100%;}
 .live-pdf canvas {display: block; width: 100%; height: auto;}
@@ -280,20 +275,7 @@ html.live-selecting {overflow: hidden; overflow-anchor: none;}
 .live-mark.picked {background: #315dba;}
 .live-mark.shallow {background: #758980;}
 .live-mark.mid {background: #51a876;}
-.live-slide-strip, .live-strip-page {display: flex; align-items: center; flex-wrap: wrap; gap: .3rem;}
-.live-slide-strip {margin-bottom: .5rem;}
-.live-strip-page {font-size: .78rem;}
-.live-strip-page .live-tab {min-width: .7rem; min-height: 1.1rem; padding: 0;}
-.live-tab-preview {display: none; white-space: normal;}
-.live-tab-preview small {display: block; margin-bottom: .25rem;}
-.live-tab:hover .live-tab-preview, .live-tab:focus-visible .live-tab-preview {display: block;}
-#teacher-slide:fullscreen [data-live-index] {position: absolute; z-index: 5; top: 20%; right: 0; display: flex; overflow: visible;}
-#teacher-slide:fullscreen .live-tab {position: relative; width: 1.65rem; height: 2.05rem; min-width: 0; padding: 0;}
-#teacher-slide:fullscreen .live-tab-label {display: none;}
-#teacher-slide:fullscreen .live-tab-preview {position: absolute; right: 100%; top: 0; width: min(24rem, 72vw); background: #fff; color: #15251e; border: 1px solid #a6b4ad; text-align: left; padding: .75rem; border-radius: .5rem; overflow-wrap: anywhere;}
 
-.live-tab-number {display: none;}
-#teacher-slide:fullscreen .live-tab-number {display: inline; font-weight: 700;}
 .live-highlight-group {position:absolute; inset:0; opacity:.32; color:#1f9b66;}
 .live-highlight-group.shallow {color:#778980;}
 .live-highlight-group.mid {color:#45b879;}
@@ -358,7 +340,6 @@ html.live-selecting {overflow: hidden; overflow-anchor: none;}
 #student-slide.live-expanded {position:fixed; inset:0; z-index:40;}
 html.live-view-expanded {overflow:hidden;}
 #student-slide:is(.live-native-fullscreen, .live-expanded) > :not(.live-slide-layout, .live-expand-button, .selection-actions),
-#student-slide:is(.live-native-fullscreen, .live-expanded) [data-live-index] {display:none;}
 #student-slide:is(.live-native-fullscreen, .live-expanded) .live-slide-layout {
   grid-template-columns:minmax(0,1fr); height:100%;
 }
@@ -392,11 +373,9 @@ html.live-view-expanded {overflow:hidden;}
 /* A question whose judgment failed has no level: neutral, outlined, never ranked. */
 .lv.unassessed{background:var(--surface);color:var(--text-muted);box-shadow:inset 0 0 0 1px var(--border-strong)}
 .qcard .edge.unassessed{background:var(--border-strong)}
-.live-tab.unassessed {background: #f2f6f3; color: #4a5a53; box-shadow: inset 0 0 0 1px #cdd6d1;}
 .live-mark.unassessed {background: #8a9891;}
 .live-highlight-group.unassessed {color:#8a9891;}
 .stu .lv.unassessed {height:auto;padding:0;background:none;box-shadow:none;color:inherit;font:inherit;}
-#student-slide .live-tab.unassessed {background:none;color:inherit;box-shadow:none;}
 #student-slide .live-mark.unassessed {background:var(--surface);border-color:#555;color:#333;}
 #student-slide .live-highlight-group.unassessed {color:#555;opacity:.7;}
 #student-slide .live-highlight.unassessed {background:none;border:1px dashed currentColor;}
@@ -443,7 +422,7 @@ html.live-view-expanded {overflow:hidden;}
 .question-selection .stack { max-height: 12rem; overflow-y: auto; margin-block: 0.5rem; }
 .question-option { border-block-end: 1px solid #e5e7eb; padding: 0.5rem; }
 .question-option label { display: flex; align-items: baseline; gap: 0.5rem; overflow-wrap: anywhere; }
-.question-option p, #question-batch-status { margin: 0.25rem 0; }
+.question-option p, #question-batch-status, #question-batch-rule { margin: 0.25rem 0; }
 #question-batch-status:empty { display: none; }
 
 /* Teacher sign-in: guest class and beta faculty (Google via Neon Auth) */

@@ -3,7 +3,6 @@
    질문 하나: GET /v1/session-questions/{id}/dashboard 응답 하나로 한 페이지를 그립니다(render).
    - 한눈에 보기: 질문·코칭·전진 횟수와 도착까지(전체 보기)
    - 질문 종류 분포: 수준별 막대와 종류별 칩(전체 보기)
-   - 오늘의 성장: 처음 질문 → 마지막 질문
    - 질문 여정: 턴마다 전진 여부와 이동 근거(질문 종류 · 한 일 · 근거 한 줄)
    - 오늘의 라이딩: 질문마다 한 구간, 깊은 질문일수록 긴 구간(숫자 없음)
    - 잘된 점: 기준마다 한 줄 + 짧은 인용(없으면 카드를 숨김)
@@ -30,16 +29,6 @@
 
   const card = (title, sub, ...body) => el('section', { class: 'qd-card' },
     el('h2', {}, title, sub ? el('span', { class: 'qd-sub', text: sub }) : null), ...body);
-
-  /* ---------- 오늘의 성장 ---------- */
-  function growth(g) {
-    return card('오늘의 성장', null,
-      el('div', { class: 'qd-growth' },
-        el('div', { class: 'qd-q' }, el('small', { text: '처음 질문' }), g.first),
-        el('div', { class: 'qd-arrow', 'aria-hidden': 'true', text: '→' }),
-        el('div', { class: 'qd-q final' }, el('small', { text: '마지막 질문' }), g.final)),
-      g.message ? el('p', { class: 'qd-msg', text: g.message }) : null);
-  }
 
   /* ---------- 질문 여정 ---------- */
   function turnItem(t) {
@@ -198,8 +187,6 @@
   }
 
   /* ---------- 내 질문 전체 ---------- */
-  // The server says what the tag is (it knows whether a depth was really kept). Without it, no tag is drawn.
-  const changeText = (g) => (typeof g.change_label === 'string' && g.change_label ? g.change_label : null);
   const LEVEL_NAME = { shallow: '얕은 질문', mid: '중간 질문', deep: '깊은 질문', none: '질문이 아닌 말' };
 
   function stat(value, label) {
@@ -236,23 +223,27 @@
     return card('질문 종류 분포', '전체 질문을 합쳐 봤어요', picture, chips);
   }
 
-  function groupHeader(g, index, closed) {
-    const sent = g.submitted ? '전송됨' : closed ? '수업 종료로 보내지 못함' : '작성 중';
-    const when = g.submitted_at ? new Date(g.submitted_at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }) : '';
-    return el('div', { class: 'qd-ghead' },
-      el('b', { text: `질문 ${index + 1}` }),
-      el('span', { class: 'qd-gmeta', text: [g.slide_page ? `${g.slide_page}쪽` : '', sent, when].filter(Boolean).join(' · ') }),
-      !g.legacy && changeText(g) ? el('span', { class: `qd-gchange ${g.change} lv-held-${g.level || 'none'}`, text: changeText(g) }) : null);
+  /* 질문 줄을 나누지 않고 한 목록으로 이어 보여 줍니다. 질문이 아닌 말은 직전 질문 아래 한 단계 안쪽 글머리로 들어갑니다. */
+  function flatJourney(groups) {
+    const rows = groups.filter((g) => !g.legacy).flatMap((g) => g.turns);
+    const top = el('ul', { class: 'qd-turns qd-bul' });
+    let last = null, sub = null;
+    for (const t of rows) {
+      const item = turnItem(t);
+      if (t.basis && t.basis.level) {
+        top.append(item);
+        last = item;
+        sub = null;
+      } else if (last) {
+        if (!sub) { sub = el('ul', { class: 'qd-turns qd-nested' }); last.append(sub); }
+        sub.append(item);
+      } else {
+        top.append(item);
+      }
+    }
+    return card('질문 여정', '시간 순서대로 이어서 보여 드려요', top,
+      groups.some((g) => g.legacy) ? el('p', { class: 'qd-msg', text: '예전 기준으로 판정된 질문은 분석에 넣지 않았어요.' }) : null);
   }
-
-  function groupedJourney(groups, closed) {
-    return card('질문 여정', '질문마다 이어서 보여 드려요', el('div', { class: 'qd-groups' }, groups.map((g, i) =>
-      el('section', { class: 'qd-group', id: `my-indexed-${g.id}` },
-        groupHeader(g, i, closed),
-        g.legacy ? el('p', { class: 'qd-msg', text: '예전 기준으로 판정되어 분석에는 넣지 않았어요.' }) : null,
-        el('ol', { class: 'qd-turns' }, g.turns.map(turnItem))))));
-  }
-
 
   /* ---------- 분석 결과: 패턴 · 빌드업 · 좋은 점/아쉬운 점 · 다음 수업 행동 ---------- */
   function patterns(items) {
@@ -325,8 +316,7 @@
     const ins = data.insights || null;   // older responses have none: the page then shows what it always did
     container.replaceChildren(el('div', { class: 'qd' }, head,
       el('div', { class: 'qd-grid' },
-        el('div', { class: 'qd-col' }, overviewSummary(data.summary), data.growth ? growth(data.growth) : null,
-          ins ? review(ins.review) : null, ins ? actions(ins.actions) : null, groupedJourney(data.groups, closed)),
+        el('div', { class: 'qd-col' }, overviewSummary(data.summary), ins ? review(ins.review) : null, ins ? actions(ins.actions) : null, flatJourney(data.groups)),
         el('div', { class: 'qd-col' }, ins ? patterns(ins.patterns) : null, ins ? buildup(ins.buildup) : null,
           ride(data.ride), mix(data.mix, data.summary.turns),
           ins ? null : highlights(data.highlights || []), guide(data.guide)))));
@@ -345,7 +335,7 @@
       el('header', { class: 'qd-head' }, el('h1', { text: title }),
         el('span', { text: [course, data.submitted === false ? '수업이 끝나 보내지 못한 질문' : '최종 질문 제출 완료'].filter(Boolean).join(' · ') })),
       el('div', { class: 'qd-grid' },
-        el('div', { class: 'qd-col' }, growth(data.growth), journey(data.journey)),
+        el('div', { class: 'qd-col' }, journey(data.journey)),
         el('div', { class: 'qd-col' }, ride(data.ride), highlights(data.highlights || []), guide(data.guide)))));
   }
 

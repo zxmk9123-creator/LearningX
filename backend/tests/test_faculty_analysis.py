@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 from learningx import engine_adapter as nit
 from learningx import faculty_analysis as fa
 from learningx import question_categories as qc
+from learningx import classroom
 from learningx.api import app
 from learningx.live_slides import QuestionSlide
 from learningx.neon_identity import UserProfile, student_ticket
@@ -90,6 +91,7 @@ class AnalysisApiTests(unittest.TestCase):
         return self.client.request(method, path, headers=headers, **kw)
 
     def setUp(self):
+        self.enterContext(patch.object(classroom, "SEND_ONE_DEEP", False))  # these tests seed many sent questions
         folder = Path(TEMP.name) / ("lesson-" + uid())
         folder.mkdir(parents=True)
         (folder / "document.json").write_text(json.dumps({"pages": [{"page": 1, "blocks": []}]}))

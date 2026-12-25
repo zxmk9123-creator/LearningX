@@ -58,7 +58,7 @@
     <span class="live-expand-icon" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
   </button>
   <p class="muted" data-live-status role="status"></p>
-  <div class="live-slide-layout"><div data-live-content data-copy-protected></div><div data-live-index aria-label="현재 페이지의 내 질문 색인"></div></div>
+  <div class="live-slide-layout"><div data-live-content data-copy-protected></div></div>
 </section>
 <section class="card student-browse" id="student-browse" role="tabpanel" aria-labelledby="tab-ask" hidden>
   <div class="row between"><div><strong id="browse-title">교안 열람</strong>
@@ -111,9 +111,10 @@
         <span id="question-count" class="muted"></span>
         <span class="question-chevron" aria-hidden="true">⌄</span>
       </summary>
-      <div class="stack" id="question-options"></div>
+      <p class="muted" id="question-batch-rule">교수자에게는 질문 한 개만 보낼 수 있어요. 한 번 보내면 바꿀 수 없으니 신중히 골라 주세요.</p>
+      <div class="stack" id="question-options" role="radiogroup" aria-label="교수자에게 보낼 질문"></div>
       <div class="row">
-        <button class="btn primary" type="button" id="question-batch-send" disabled>선택한 질문 보내기</button>
+        <button class="btn primary" type="button" id="question-batch-send" disabled>이 질문 보내기</button>
         <button class="btn sm" type="button" id="question-new">새 질문 쓰기</button>
         <button class="btn sm" type="button" id="question-edit">다듬기</button>
       </div>

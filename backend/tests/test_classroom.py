@@ -54,6 +54,7 @@ class ClassroomTests(unittest.TestCase):
             return db.get(classroom.SessionQuestion, row_id).level
 
     def setUp(self):
+        self.enterContext(patch.object(classroom, "SEND_ONE_DEEP", False))  # these tests seed many sent questions
         out = Path(TEMP.name) / "private" / "mat"
         out.mkdir(parents=True, exist_ok=True)
         (out / "document.json").write_text(json.dumps({"pages": [
