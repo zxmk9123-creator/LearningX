@@ -17,6 +17,7 @@ from .categories import CATEGORIES, JUDGE_POLICY_VERSION
 from .gateway import GatewayTimeout, OpenAICompatibleGateway
 from .invariants import (FORMAT_ERROR, INSTRUCTION_LEAK, INTERNAL_NAME, MODEL_META, NOT_KOREAN, drop_garbled,
                          drop_violating, parse_slots, soft_flags, violations)
+from .invariants import _SENTENCE  # the sentence splitter the parser uses
 
 REPLY_PROMPT_VERSION = "reply-prompt-v1"
 TEMPERATURE = 0.7      # assumed (spec 5.1); no seed is sent with a free temperature
@@ -25,6 +26,7 @@ EVIDENCE_CHARS = 700   # each lesson excerpt handed to the model is cut to this 
 PASSAGE_CHARS = 240    # the passage the student picked
 MAX_HISTORY_TURNS = 8  # at most the first turn and the latest seven (as before)
 TURN_CHARS = 240
+ANSWER_CHARS = 220     # the 답변 slot is held to this many characters (spaces included), about six lines on a phone
 
 # Log codes (spec 4.7), the kind of failure only.
 MODEL_TIMEOUT = "reply_model_timeout"
@@ -150,6 +152,23 @@ def _internal_codes():
     return tuple(code for code in CATEGORIES if "_" in code) + (JUDGE_POLICY_VERSION.lower(),)
 
 
+def clip_answer(text, limit=ANSWER_CHARS):
+    """The answer slot held to `limit` characters, cut at a sentence end so that no sentence is left half written.
+
+    Whole sentences are kept while they fit. The first sentence is kept whole even when it alone is longer than
+    the limit: a cut-off sentence is worse than a long one, and the slot is never emptied by this rule.
+    Returns (text, clipped)."""
+    text = " ".join(str(text or "").split())
+    if len(text) <= limit:
+        return text, False
+    kept = []
+    for sentence in _SENTENCE.split(text):
+        if kept and len(" ".join(kept + [sentence])) > limit:
+            break
+        kept.append(sentence)
+    return " ".join(kept), len(" ".join(kept)) < len(text)
+
+
 def reply(gateway, question, *, judgment, turns=(), evidence=(), quote=None, objective=None, lack_streak=0):
     """Ask for the reply. gateway needs generate(system, user) -> object with .text and .model.
 
@@ -177,8 +196,10 @@ def reply(gateway, question, *, judgment, turns=(), evidence=(), quote=None, obj
         return violations(slots, INSTRUCTION, _internal_codes(), user)
 
     def made(slots, used_model, garbled=False, cut=False):
-        flags = soft_flags(slots, question, earlier) + (["garbled"] if garbled else []) + (["trimmed"] if cut else [])
-        return Reply(slots["gist"], slots["answer"], slots["follow_up"], flags,
+        answer, clipped = clip_answer(slots["answer"])
+        flags = (soft_flags(slots, question, earlier) + (["garbled"] if garbled else []) + (["trimmed"] if cut else [])
+                 + (["clipped"] if clipped else []))
+        return Reply(slots["gist"], answer, slots["follow_up"], flags,
                      attempts, attempts > 1, _ms(started), used_model)
 
     for _ in range(2):
