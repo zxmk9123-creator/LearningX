@@ -3,7 +3,7 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 const root=path.resolve(import.meta.dirname,'..');
-const pages=['index.html','intro.html','teacher.html','student.html','why.html','cards.html','flow.html','levels.html','principles.html'];
+const pages=['index.html','tutorial.html','intro.html','teacher.html','student.html','why.html','cards.html','flow.html','levels.html','principles.html'];
 for(const page of pages){
  const html=fs.readFileSync(path.join(root,page),'utf8');
  assert.match(html,/<html lang="ko">/);
@@ -30,6 +30,85 @@ for(const id of ['google-start','google-role','google-cancel','login-other','joi
   assert.ok(entry.includes('data-role="student"')&&entry.includes('data-role="faculty"'),'role choice on the entry page');
   assert.ok(entry.includes('href="teacher.html"'),'faculty trial still reachable'); }
 assert.match(entry,/teacher\.html/);
+// 수업 전 연습(tutorial.html): 두 첫 화면에서 열리고, 서버를 부르지 않으며, 수업과 같은 주행 엔진을 쓴다.
+{ const tut=fs.readFileSync(path.join(root,'tutorial.html'),'utf8');
+  const tsrc=fs.readFileSync(path.join(root,'assets/qu-tutorial.js'),'utf8');
+  for(const page of ['index.html','student.html'])assert.ok(fs.readFileSync(path.join(root,page),'utf8').includes('href="tutorial.html"'),`${page} links the tutorial`);
+  assert.doesNotMatch(tut,/\sstyle=/,'CSP forbids inline style attributes');
+  assert.doesNotMatch(tut,/<script(?![^>]*\bsrc=)[^>]*>/,'CSP forbids inline scripts');
+  assert.doesNotMatch(tsrc,/fetch\(|client\(|XMLHttpRequest|sendBeacon/,'the tutorial never talks to the server');
+  assert.deepEqual([...tut.matchAll(/<script src="assets\/([^"]+)"/g)].map(m=>m[1]),['qu-api.js','qu-ride-copy.js','qu-ride-terrain.js','qu-ride-scene.js','qu-ride.js','qu-help.js','qu-followup.js','qu-tour.js','qu-tutorial.js'],'the class ride engine, then the tutorial');
+  const ctx={window:{},document:{getElementById:()=>null}};
+  vm.runInNewContext(tsrc,ctx);
+  const {judge,GOALS}=ctx.window.QU.tutorial;
+  for(const g of GOALS){
+    assert.equal(judge(g.example).level,g.level,g.example);
+  }
+  assert.equal(judge('언론이 문제라고 생각해요').reason,'statement');
+  assert.equal(judge('의제설정을 설명해 주세요').reason,'request');
+  assert.equal(judge('잘 모르겠어요').reason,'understanding_gap');
+  console.log('OK: the pre-class tutorial is linked, offline and its examples earn the distance they promise');
+}
+// 사용 가이드: 두 화면에 버튼이 있고, 비추는 곳이 실제로 있다(잠긴 채팅은 수업 화면에만).
+{ const src=fs.readFileSync(path.join(root,'assets/qu-tour.js'),'utf8');
+  assert.doesNotMatch(src,/fetch\(|client\(|XMLHttpRequest|sendBeacon/,'the guide never talks to the server');
+  const ctx={window:{},document:{getElementById:()=>null}};
+  vm.runInNewContext(src,ctx);
+  for(const page of ['student.html','tutorial.html']){
+    const html=fs.readFileSync(path.join(root,page),'utf8');
+    assert.ok(html.includes('id="guide-open"')&&html.includes('assets/qu-tour.js'),`${page} opens the guide`);
+    for(const {target} of ctx.window.QU.tour.STEPS){
+      if(!target||(page==='tutorial.html'&&target==='#chat-lock'))continue;
+      const first=target.split(' ')[0];
+      assert.ok(first[0]==='#'?html.includes(`id="${first.slice(1)}"`):new RegExp(`class="[^"]*${first.slice(1)}[ "]`).test(html),`${page} has ${target}`);
+    }
+  }
+  console.log('OK: the guide tour points at controls that exist on both screens');
+}
+// 연습은 수업과 같은 전송 규칙을 가르친다: 같은 요소, 깊은 질문만, 하나만, 한 번만.
+{ const read=file=>fs.readFileSync(path.join(root,file),'utf8');
+  const [student,tutorial,tutorialJs,studentJs,tourJs]=['student.html','tutorial.html','assets/qu-tutorial.js','assets/qu-student.js','assets/qu-tour.js'].map(read);
+  for(const id of ['question-selection','question-disclosure','question-summary','question-count','question-batch-rule','question-options','question-batch-send','question-batch-status','to-mine','ride','ride-chip','q-input','composer','send','thread']){
+    assert.ok(student.includes(`id="${id}"`),`student.html: #${id}`);
+    assert.ok(tutorial.includes(`id="${id}"`),`tutorial.html: #${id}`);
+  }
+  const line=(html,id)=>html.match(new RegExp(`<[^>]*id="${id}"[^>]*>[^<]*`))[0];
+  for(const id of ['question-selection-title','question-batch-rule','question-options','question-batch-send'])assert.equal(line(tutorial,id),line(student,id),`#${id} reads the same in class and in practice`);
+  assert.ok(!/type: 'checkbox'/.test(tutorialJs)&&/type: 'radio'/.test(tutorialJs),'tutorial: one pick only');
+  assert.match(tutorialJs,/result\.level === 'deep'\) offer\(/,'tutorial: only what the class would offer');
+  assert.ok(!/깊은 질문 \$\{/.test(tutorialJs+studentJs),'no level words in the student list');
+  assert.ok(!tourJs.includes('보내지 않은 질문도 교수자의 수업 분석에 들어가요'),'old claim removed');
+  assert.ok(!tourJs.includes('교수자가 허용한 쪽'),'no page permission wording');
+  console.log('OK: the practice teaches the same one-question send rule as the class');
+}
+// 되묻는 말 안내: 두 화면에 있고, 끝나는 때가 서버의 도착 규칙과 같다.
+{ const ctx={window:{}};
+  vm.runInNewContext(fs.readFileSync(path.join(root,'assets/qu-followup.js'),'utf8'),ctx);
+  const {progress,COPY}=ctx.window.QU.followUp;
+  for(const page of ['student.html','tutorial.html'])assert.ok(fs.readFileSync(path.join(root,page),'utf8').includes('assets/qu-followup.js'),`${page} explains the coach's question`);
+  assert.match(progress({questions:3,goal:10,arrived:false}),/10개.*지금 3개/);
+  assert.equal(progress({questions:10,goal:10,arrived:true}),COPY.arrived);
+  const rule=fs.readFileSync(path.join(root,'../backend/learningx/question_categories.py'),'utf8').match(/ARRIVAL_QUESTIONS\s*=\s*(\d+)/);
+  assert.ok(COPY.goalOnly.includes(`${rule[1]}개`),'the guide names the same arrival count as the server');
+  assert.ok(!COPY.how.join(' ').includes('무엇에 관한 말인지'),'the guide no longer asks students to repeat the topic: the coach knows the conversation');
+  const stuJs=fs.readFileSync(path.join(root,'assets/qu-student.js'),'utf8');
+  assert.ok(stuJs.includes('body.follows = st.thread') && stuJs.includes('st.thread = draft.id'),'a reply to the coach continues the earlier question (only its id is sent)');
+  assert.ok(stuJs.includes('!st.current && st.thread && !questionAnchor'),'a new passage starts a new topic; a revision already has its thread');
+  console.log('OK: the coach question is explained: why, how to write, when it ends; replies continue the conversation');
+}
+// 질문 도움: 수업 화면에도 있고, 거리·수준을 말하지 않으며, 서버를 부르지 않는다.
+{ const src=fs.readFileSync(path.join(root,'assets/qu-help.js'),'utf8');
+  const stu=fs.readFileSync(path.join(root,'student.html'),'utf8');
+  assert.ok(stu.includes('id="question-help"')&&stu.indexOf('qu-help.js')<stu.indexOf('qu-student.js')&&stu.includes('qu-help.js'),'the class screen loads the question help');
+  assert.doesNotMatch(src,/fetch\(|client\(|XMLHttpRequest|sendBeacon/,'the help never talks to the server');
+  const ctx={window:{}};
+  vm.runInNewContext(src,ctx);
+  for(const g of ctx.window.QU.questionHelp.GROUPS){
+    assert.doesNotMatch([g.name,g.tip,...g.frames].join(' '),/\d|미터|거리|얕은|중간|깊은|멀리/,'the help shows no distance or level');
+    for(const f of g.frames)assert.match(f,/___.*\?$/,f);
+  }
+  console.log('OK: question help offers ways to ask, without distances or levels');
+}
 const teacher=fs.readFileSync(path.join(root,'teacher.html'),'utf8');
 for(const id of ['guest-start','course-list','upload-form','candidate-list','ai-consent','approve-start','board','level-filter','projector','live-dashboard','screen-dashboard','fd-tabs','fd-view','fd-capture','fd-live'])assert.match(teacher,new RegExp(`id="${id}"`));
 const student=fs.readFileSync(path.join(root,'student.html'),'utf8');
@@ -42,7 +121,7 @@ for(const html of [entry,teacher,student]){
 const studentSrc=fs.readFileSync(path.join(root,'assets','qu-student.js'),'utf8');
 assert.match(studentSrc,/const SAVED = 'qu\.class\.v1'/,'one storage key for the class token');
 assert.match(studentSrc,/saved\.write\(joinTicket \? null :/,'a school-account (Google) join never stores its token');
-for(const file of ['qu-api.js','qu-entry.js','qu-teacher.js','qu-student.js','qu-live.js','qu-live-protocol.js','qu-objective.js','qu-google.js','qu-dashboard.js','qu-ride.js','qu-ride-copy.js','qu-ride-terrain.js','qu-ride-scene.js','qu-capture.js','qu-faculty.js']){
+for(const file of ['qu-api.js','qu-entry.js','qu-tutorial.js','qu-help.js','qu-tour.js','qu-followup.js','qu-teacher.js','qu-student.js','qu-live.js','qu-live-protocol.js','qu-objective.js','qu-google.js','qu-dashboard.js','qu-ride.js','qu-ride-copy.js','qu-ride-terrain.js','qu-ride-scene.js','qu-capture.js','qu-faculty.js']){
  const src=fs.readFileSync(path.join(root,'assets',file),'utf8');
  // Only the student page may keep one thing: the anonymous class token, in this tab's session storage.
  const stripped=file==='qu-student.js'?src.replaceAll('sessionStorage.getItem(SAVED','').replaceAll('sessionStorage.setItem(SAVED','').replaceAll('sessionStorage.removeItem(SAVED',''):src;

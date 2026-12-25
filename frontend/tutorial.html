@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Question-up · 사용 가이드</title>
+<link rel="icon" href="assets/brand/question-up-app-icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/noto-sans-kr@5/400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/noto-sans-kr@5/700.css">
+<link rel="stylesheet" href="assets/qu.css">
+<link rel="stylesheet" href="assets/qu-tutorial.css">
+</head>
+<body class="tut-body tab-live">
+<!-- 수업 화면(student.html)과 같은 마크업·id를 쓰는 연습 화면. 사용 가이드(qu-tour.js)가 두 화면에서 같은 단계로 움직인다 -->
+<header class="tut-bar"><span>연습 화면이에요. 실제 수업과 같은 모양이에요.</span><a href="index.html">나가기</a></header>
+
+<nav class="stu-tabs" id="stu-tabs">
+  <div class="stu-tablist" role="tablist" aria-label="화면 선택">
+    <button class="stu-tab" type="button" role="tab" id="tab-live" data-tab="live" aria-selected="true" aria-controls="student-slide">교수자 공유 교안<span class="stu-tab-dot" id="tab-live-dot" hidden aria-label="새로 공유된 쪽이 있어요"></span></button>
+    <button class="stu-tab" type="button" role="tab" id="tab-ask" data-tab="ask" aria-selected="false" aria-controls="student-browse" tabindex="-1">교안 열람 · 질문</button>
+  </div>
+  <button class="guide-open" id="guide-open" type="button">사용 가이드</button>
+</nav>
+
+<aside class="objective-box" id="objective-box" aria-labelledby="objective-box-label">
+  <span class="objective-box-label" id="objective-box-label">오늘의 학습목표</span>
+  <p class="objective-box-text" id="objective-box-text">언론이 이슈의 중요도에 주는 영향을 설명할 수 있다.</p>
+</aside>
+
+<section class="card live-slide" id="student-slide" role="tabpanel" aria-labelledby="tab-live">
+  <div class="row between"><strong>교수자 공유 교안</strong><span class="muted">3쪽</span></div>
+  <div class="tut-page" id="tut-live-page"></div>
+</section>
+<section class="card student-browse" id="student-browse" role="tabpanel" aria-labelledby="tab-ask" hidden>
+  <div class="row between"><div><strong id="browse-title">교안 열람</strong>
+    <p class="muted small browse-note">송출 화면과 별개로 쪽을 넘겨 볼 수 있어요. 글자를 끌어 골라 질문에 붙여 보세요.</p></div></div>
+  <div class="row browse-nav">
+    <button class="btn sm" type="button" id="browse-prev" aria-label="이전 쪽">‹ 이전</button>
+    <select class="input sm" id="browse-select" aria-label="볼 쪽 선택"></select>
+    <button class="btn sm" type="button" id="browse-next" aria-label="다음 쪽">다음 ›</button>
+    <button class="btn sm ghost" type="button" id="browse-live">송출 중인 쪽으로</button>
+  </div>
+  <div class="browse-view" id="browse-view" data-copy-protected></div>
+  <div class="row browse-ask">
+    <button class="btn primary sm" type="button" id="browse-ask">이 부분으로 질문</button>
+    <span class="muted small" id="browse-pick" role="status">글자를 고르지 않으면 이 쪽 전체에 관해 질문해요.</span>
+  </div>
+  <p class="muted small" id="browse-status" role="status"></p>
+</section>
+<div id="screen-coach" class="stu" data-screen>
+  <header class="stu-head">
+    <div><div class="t" id="course-title">미디어와 사회</div><div class="s">연습 중</div></div>
+    <div class="row">
+      <button class="linkbtn" type="button" id="to-mine" hidden>내 질문 분석</button>
+      <span class="ride-chip" id="ride-chip" hidden></span>
+    </div>
+  </header>
+  <p class="tut-goal" id="tut-goal" role="status"></p>
+  <div class="stu-body">
+    <div id="ride" class="ride" data-state="idle" role="group" aria-label="이동 거리" hidden>
+      <canvas id="ride-canvas" aria-hidden="true"></canvas>
+      <div class="ride-hud">
+        <div class="ride-odo"><span class="ride-odo-label">이동 거리</span><b id="ride-odo">0</b><span class="ride-unit">m</span></div>
+        <span class="ride-gain" id="ride-gain"></span>
+        <span class="ride-terrain" id="ride-terrain" hidden></span>
+      </div>
+      <p class="ride-stamp" id="ride-stamp" aria-hidden="true"></p>
+      <p class="ride-notice" id="ride-notice" role="status" hidden></p>
+      <p class="sr-only" id="ride-live" aria-live="polite"></p>
+    </div>
+    <main class="thread" id="thread" aria-live="polite"></main>
+  </div>
+  <section id="question-selection" class="card question-selection" aria-labelledby="question-selection-title" hidden>
+    <details id="question-disclosure">
+      <summary id="question-summary">
+        <strong id="question-selection-title">교수자에게 보낼 질문</strong>
+        <span id="question-count" class="muted"></span>
+        <span class="question-chevron" aria-hidden="true">⌄</span>
+      </summary>
+      <p class="muted" id="question-batch-rule">교수자에게는 질문 한 개만 보낼 수 있어요. 한 번 보내면 바꿀 수 없으니 신중히 골라 주세요.</p>
+      <div class="stack" id="question-options" role="radiogroup" aria-label="교수자에게 보낼 질문"></div>
+      <div class="row">
+        <button class="btn primary" type="button" id="question-batch-send" disabled>이 질문 보내기</button>
+      </div>
+      <p class="muted" id="question-batch-status" role="status"></p>
+    </details>
+  </section>
+  <div class="composer-wrap">
+    <div class="q-help" id="question-help"></div>
+    <form class="composer" id="composer" novalidate>
+      <label class="sr-only" for="q-input">내 질문</label>
+      <textarea id="q-input" rows="2" maxlength="2000" placeholder="궁금한 점을 질문으로 써 보세요" aria-describedby="paste-status"></textarea>
+      <button class="send" type="submit" id="send" aria-label="보내기" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l15-7-5 15-2.5-6.5z" fill="#fff"/></svg>
+      </button>
+    </form>
+    <div class="composer-hint"><span id="hint">연습에서 쓴 글은 저장되거나 전달되지 않아요</span>
+      <button class="linkbtn" type="button" id="tut-example">예시 질문 넣기</button></div>
+    <p class="muted" id="paste-status" role="status"></p>
+  </div>
+</div>
+
+<script src="assets/qu-api.js"></script>
+<script src="assets/qu-ride-copy.js"></script>
+<script src="assets/qu-ride-terrain.js"></script>
+<script src="assets/qu-ride-scene.js"></script>
+<script src="assets/qu-ride.js"></script>
+<script src="assets/qu-help.js"></script>
+<script src="assets/qu-followup.js"></script>
+<script src="assets/qu-tour.js"></script>
+<script src="assets/qu-tutorial.js"></script>
+</body>
+</html>

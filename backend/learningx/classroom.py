@@ -233,6 +233,9 @@ class SessionAsk(BaseModel):
     question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
     # Optional client key: a network retransmission returns the first question.
     request_id: str | None = Field(default=None, min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    # The student's own earlier question this one continues (a reply to the coach's question). Only an id: the
+    # earlier conversation is read from the server's own records, never taken from the request.
+    follows: str | None = Field(default=None, min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
 
 
 class SessionRevise(BaseModel):
@@ -350,8 +353,35 @@ def _student_coaching(coaching: dict) -> dict:
     }
 
 
-def _coaching_history(db, row: SessionQuestion) -> dict:
-    """Earlier turns of the question being revised, from the server's own records only."""
+THREAD_DEPTH = 4  # earlier questions of one conversation the coach is shown (each a few turns)
+
+
+def _continued_row(db, s: ClassSession, user: User, row_id: str | None) -> SessionQuestion | None:
+    """The student's own earlier question in this class that a new message continues; anything else is ignored."""
+    if not row_id:
+        return None
+    found = db.get(SessionQuestion, row_id)
+    return found if found and found.student_id == user.id and found.session_id == s.id else None
+
+
+def _coaching_history(db, row: SessionQuestion, depth: int = 0) -> dict:
+    """Earlier turns of the question being revised, from the server's own records only. A question that
+    continues an earlier one (a reply to the coach's question) is shown with that conversation in front."""
+    history = _own_history(db, row)
+    try:
+        link = json.loads(row.latest_coaching_json or "{}").get("thread_of")
+    except (ValueError, AttributeError):
+        link = None
+    earlier = db.get(SessionQuestion, link) if link and depth < THREAD_DEPTH else None
+    if earlier and earlier.student_id == row.student_id and earlier.session_id == row.session_id:
+        before = _coaching_history(db, earlier, depth + 1)
+        turns = before.get("turns", []) + history.get("turns", [])
+        history = {**history, "turns": turns, "turn": len(turns) + 1,
+                   "first_question": before.get("first_question") or history.get("first_question")}
+    return history
+
+
+def _own_history(db, row: SessionQuestion) -> dict:
     try:
         before = json.loads(row.latest_coaching_json or "{}")
     except ValueError:
@@ -485,7 +515,9 @@ def _with_turn(db, s: ClassSession, coaching: dict, previous: dict | None, stude
             entry["calls"] = min(seen["calls"], 999)   # the model was called again after a timeout or a transient error
         if isinstance(seen.get("model"), str) and seen["model"] not in ("", "unknown"):
             entry["mdl"] = seen["model"][:40]
-    return {**coaching, "turn_log": (log + [{k: v for k, v in entry.items() if v}])[-TURN_LOG_LIMIT:]}
+    link = coaching.get("thread_of") or (previous.get("thread_of") if isinstance(previous, dict) else None)
+    return {**coaching, **({"thread_of": link} if link else {}),
+            "turn_log": (log + [{k: v for k, v in entry.items() if v}])[-TURN_LOG_LIMIT:]}
 
 
 def _stored_anchor(db, row) -> dict | None:
@@ -1779,10 +1811,17 @@ def session_ask(session_id: str, data: SessionAsk, background_tasks: BackgroundT
     if data.anchor and (data.slide_page is None or page not in visible_pages(db.get(Material, s.material_id))):
         raise HTTPException(422, "Invalid question anchor")
     anchored = bool(data.anchor and data.anchor.quote.strip())
-    coaching = ({"mode": "suitability_blocked"} if fit.coaching_route(data.question, anchored=anchored) == "block"
-                else _coach(db, s, user, data.question,
-                            anchor={"page": page, "quote": data.anchor.quote.strip()} if anchored else None))
+    earlier = _continued_row(db, s, user, data.follows)
+    # A reply to the coach's question is part of a conversation: very short replies are coached like in a dialogue,
+    # and the coach is shown the earlier turns (and the passage the student had picked) with the new words.
+    route = fit.coaching_route(data.question, anchored=anchored, dialogue=earlier is not None)
+    anchor = {"page": page, "quote": data.anchor.quote.strip()} if anchored else (_stored_anchor(db, earlier) if earlier else None)
+    coaching = ({"mode": "suitability_blocked"} if route == "block"
+                else _coach(db, s, user, data.question, anchor=anchor,
+                            history=_coaching_history(db, earlier) if earlier else None))
     _lock_open(db, s)
+    if earlier and route != "block":
+        coaching = {**coaching, "thread_of": earlier.id}
     coaching = _with_turn(db, s, coaching, None, user.id)
     q = Question(course_id=s.course_id, material_id=s.material_id, student_id=user.id,
                  text=data.question, feedback_json=json.dumps(coaching, ensure_ascii=False))

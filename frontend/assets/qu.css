@@ -419,7 +419,8 @@ html.live-view-expanded {overflow:hidden;}
 .question-selection details[open] .question-chevron { transform: rotate(180deg); }
 .question-selection .stack { max-height: 12rem; overflow-y: auto; margin-block: 0.5rem; }
 .question-option { border-block-end: 1px solid #e5e7eb; padding: 0.5rem; }
-.question-option label { display: flex; align-items: baseline; gap: 0.5rem; overflow-wrap: anywhere; }
+.question-option label { display: flex; flex-wrap: nowrap; align-items: baseline; gap: 0.5rem; overflow-wrap: anywhere; }
+.question-option input { flex: none; }
 .question-option p, #question-batch-status, #question-batch-rule { margin: 0.25rem 0; }
 #question-batch-status:empty { display: none; }
 
@@ -564,3 +565,46 @@ body.tab-ask:has(#screen-coach:not([hidden]):not(.is-chat-locked)){padding-botto
 .coach-retry:hover{background:var(--warn-soft)}
 .coach-status.is-arrived{border-style:solid;border-color:var(--sage-600);background:var(--primary-soft);color:var(--primary-strong)}
 @media (min-width:960px){.ride-chip{display:none}}
+
+/* 수업 전 2분 질문 연습 입구(index.html · student.html). 연습 화면 자체는 qu-tutorial.css */
+.tut-entry h2{font-size:18px}
+.tut-entry .sub{font-size:14px;margin-top:4px;word-break:keep-all}
+.login-card+.tut-entry{padding:24px 32px}
+
+/* 질문 도움(qu-help.js): 입력창 위 도움말. 수업 화면과 연습 화면이 같이 쓴다 */
+.q-help{max-width:900px;margin:0 auto 8px}
+.q-help-bar{display:flex;align-items:center;gap:10px}
+.q-help-toggle{flex:none;min-height:36px;padding:0 14px;border:1px solid var(--primary);border-radius:var(--radius-md);background:var(--surface);color:var(--primary);font-size:13px;font-weight:700;cursor:pointer}
+.q-help-toggle:hover,.q-help-toggle[aria-expanded="true"]{background:var(--primary-soft)}
+.q-help-panel{display:flex;flex-direction:column;gap:6px;margin-top:8px;max-height:42vh;overflow-y:auto}
+.q-help-kinds{display:flex;gap:4px;padding:4px;border-radius:var(--radius-lg);background:var(--surface-subtle)}
+.q-help-kind{flex:1;min-height:36px;padding:0 4px;border:0;border-radius:var(--radius-md);background:transparent;color:var(--text-sub);font-size:14px;cursor:pointer}
+.q-help-kind[aria-pressed="true"]{background:var(--surface);color:var(--primary-strong);font-weight:700;box-shadow:var(--shadow-xs)}
+.q-help-tip{font-size:13px;color:var(--text-sub);word-break:keep-all;padding:2px 4px}
+.q-help-frame{min-height:44px;padding:8px 12px;text-align:left;border:1px solid var(--border-strong);border-radius:var(--radius-lg);background:var(--surface);font-size:14px;line-height:1.5;cursor:pointer;word-break:keep-all}
+.q-help-frame:hover{border-color:var(--primary);background:var(--primary-soft)}
+
+/* 사용 가이드 투어(qu-tour.js): 비춘 곳만 밝게, 설명 카드는 그 옆에 */
+.stu-tablist{display:contents}
+.guide-open{flex:none;align-self:center;margin-left:auto;min-height:36px;padding:0 12px;border:0;border-radius:var(--radius-md);background:transparent;color:var(--primary);font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap}
+.guide-open:hover{background:var(--primary-soft)}
+.tour{position:fixed;inset:0;z-index:100}
+.tour-hole{position:absolute;left:0;top:0;border-radius:var(--radius-xl);box-shadow:0 0 0 3px var(--sage-500),0 0 0 200vmax rgba(22,44,34,.62)}
+.tour-hole.is-empty{box-shadow:0 0 0 200vmax rgba(22,44,34,.62)}
+.tour-card{position:absolute;left:0;top:0;width:min(360px,calc(100% - 24px));max-height:calc(100vh - 24px);overflow-y:auto;padding:20px;background:var(--surface);border-radius:var(--radius-3xl);box-shadow:var(--shadow-md);word-break:keep-all}
+.tour.is-moving .tour-hole{transition:transform .38s cubic-bezier(.3,.7,.2,1),width .38s cubic-bezier(.3,.7,.2,1),height .38s cubic-bezier(.3,.7,.2,1)}
+.tour.is-moving .tour-card{transition:transform .38s cubic-bezier(.3,.7,.2,1)}
+.tour-card h2{font-size:18px;line-height:1.4}
+.tour-card p{margin-top:6px;font-size:15px;color:var(--text-sub)}
+.tour-list{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin:12px 0 0;font-size:14px}
+.tour-list dt{font-weight:700;color:var(--primary-strong)}
+.tour-list dd{margin:0}
+.tour-foot{display:flex;align-items:center;gap:8px;margin-top:16px}
+.tour-count{margin-right:auto;font-size:13px;color:var(--text-muted);font-variant-numeric:tabular-nums}
+@media (max-width:480px){.guide-open{padding:0 6px;font-size:12px}}
+
+/* 되묻는 말 안내(qu-followup.js) */
+.followup{font-size:13px;line-height:1.6;color:var(--text-sub);word-break:keep-all}
+.followup .linkbtn{min-height:32px;padding:0;font-size:13px}
+.followup-more{display:flex;flex-direction:column;gap:10px;margin-top:4px;padding-top:10px;border-top:1px solid var(--border);scroll-margin-bottom:calc(var(--composer-h,128px) + 24px)}
+.followup-more b{color:var(--ink)}
