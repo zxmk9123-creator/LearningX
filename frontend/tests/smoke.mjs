@@ -786,27 +786,28 @@ console.log('OK: API origin confinement protects invite codes and tokens');
  console.log('OK: the question chat stays locked until the teacher opens it');
 }
 {
- // Faculty open chosen pages for students to browse apart from the live page.
- assert.ok(teacher.includes('id="browse-form"') && teacher.includes('id="browse-pages"') && teacher.includes('id="browse-all"'), 'teacher page-access controls');
- assert.ok(teacher.indexOf('id="browse-save"') < teacher.indexOf('id="browse-current"') && teacher.indexOf('id="browse-current"') < teacher.indexOf('id="browse-all"'), '현재 쪽까지 허용 sits between 적용 and 전체 허용');
- assert.ok(quTeacher.includes("saveBrowse({ upto_current: true }, $('browse-current'))"), 'the server resolves the live page');
- assert.ok(quTeacher.includes("api(`/v1/sessions/${s.id}/browse`, { method: 'PUT', body })"), 'teacher saves the page list');
+ // Students read any page on their own; there is nothing for faculty to allow.
+ assert.ok(!teacher.includes('id="browse-form"') && !teacher.includes('id="browse-pages"') && !teacher.includes('id="browse-all"') && !teacher.includes('id="browse-save"'), 'no page-access controls on the teacher screen');
+ assert.ok(!quTeacher.includes("method: 'PUT', body })") || !quTeacher.includes('/browse`'), 'teacher no longer saves a page list');
+ assert.ok(!quTeacher.includes('saveBrowse') && !quTeacher.includes('paintBrowse') && !quTeacher.includes('parsePages'), 'page-access code is gone');
+ assert.ok(teacher.includes('id="browse-hint"') && teacher.includes('모든 쪽'), 'the teacher screen says students may read every page');
  assert.ok(student.includes('id="student-browse"') && student.includes('id="browse-view" data-copy-protected'), 'student viewer is copy-protected');
  assert.ok(quStudent.includes('#student-browse [data-copy-protected]'), 'copying from the viewer is blocked');
  assert.ok(quStudent.includes('/browse/${page}`') && quStudent.includes('{ raw: true }'), 'pages load one at a time');
- assert.ok(quStudent.includes('/live/page/${encodeURIComponent(browse.liveVersion)}'), 'the page being shared opens in the viewer even if the teacher has not released it');
+ assert.ok(quStudent.includes('/live/page/${encodeURIComponent(browse.liveVersion)}'), 'the page being shared opens through the live route');
+ assert.ok(!quStudent.includes('browse_pages') && !quStudent.includes('applyBrowse'), 'the student screen does not wait for a page list');
+ {
+  const from = quStudent.indexOf('const browsable = () =>'), to = quStudent.indexOf('function syncBrowseControls');
+  const ctx = { browse: { total: 4 } }; vm.createContext(ctx);
+  vm.runInContext(quStudent.slice(from, to) + ';this.list = Array.from(browsable());', ctx);
+  assert.deepEqual(Array.from(ctx.list), [1, 2, 3, 4], 'every page up to the lesson total opens');
+ }
  assert.ok(student.includes('id="stu-tabs"') && student.includes('id="tab-live"') && student.includes('id="tab-ask"') && student.includes('id="browse-ask"'), 'two folder tabs; asking lives in the viewer tab');
  assert.ok(!student.includes('data-live-actions') && !student.includes('id="browse-open"'), 'the shared-slide tab no longer carries the ask button');
  assert.ok(quStudent.includes('askable: false') && quStudent.includes('function askAbout('), 'the shared slide is read-only; questions attach from the viewer');
  const quLive = fs.readFileSync(path.join(root,'assets/qu-live.js'),'utf8');
  assert.ok(quLive.includes('window.QU.renderPdfImage') && quLive.includes('window.QU.renderPdfSelectable') && quLive.includes('window.QU.selectionAnchor'), 'standalone pages render with a selectable text layer');
- // The page-range parser accepts ranges and rejects junk.
- const start = quTeacher.indexOf('function formatPages'), end = quTeacher.indexOf('function paintBrowse');
- const ctx = {}; vm.createContext(ctx); vm.runInContext(quTeacher.slice(start, end) + ';this.formatPages=formatPages;this.parsePages=parsePages;', ctx);
- assert.deepEqual([...ctx.parsePages('8, 1-3 5~6').pages], [1,2,3,5,6,8]);
- assert.equal(ctx.formatPages([1,2,3,5,6,8]), '1-3, 5-6, 8');
- assert.ok(ctx.parsePages('1-x').error && ctx.parsePages('5-2').error);
- console.log('OK: faculty choose pages students can browse apart from the live page');
+ console.log('OK: students browse every page; faculty have no page list to manage');
 }
 {
  // 내 수업: each course can be deleted with a two-step confirm.
@@ -1738,5 +1739,6 @@ console.log('OK: API origin confinement protects invite codes and tokens');
  // 글은 textContent로만: 학생이 쓴 HTML 모양 글도 글자로만 들어감
  const tricky = JSON.parse(JSON.stringify(data.feedback)); tricky.reviews[0].text = '<img src=x onerror=alert(1)>';
  assert.ok(all(F.reviews(tricky)).every((n) => n.tag !== 'img'), 'review text never becomes markup');
+ assert.ok(quTeacher.includes('const dashHas =') && quTeacher.includes('const cached = !!dashHas(d)') && quTeacher.includes('prev ? prev.session : await api'), 'moving between dashboard tabs reuses the loaded class data');
  console.log('OK: 교수자 수업 대시보드 — 5 tabs, 지난 수업 결과 → dashboard, CSV removed, stats/map/students/reviews');
 }

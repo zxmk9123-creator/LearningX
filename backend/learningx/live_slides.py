@@ -149,6 +149,11 @@ def visible_pages(material):
     return sorted(page for page, hidden in _pages(_identity(material)).items() if not hidden)
 
 
+def all_pages(material):
+    """Every page of the lesson, hidden slides included: what a student may read on their own."""
+    return sorted(_pages(_identity(material)))
+
+
 def build_snapshot(material, page):
     pages = _pages(_identity(material))
     if page not in pages or pages[page]:

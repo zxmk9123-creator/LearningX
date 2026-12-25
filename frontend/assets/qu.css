@@ -216,8 +216,6 @@ button,input,textarea,select{font:inherit;color:inherit}
 .btn.danger{background:var(--danger);border-color:var(--danger);color:#fff}
 .btn.danger:hover{filter:brightness(.95);color:#fff}
 .live-retry{margin-left:6px;vertical-align:middle}
-.browse-actions{display:grid;grid-template-columns:1fr 1fr;gap:6px}
-.browse-actions .btn{width:100%}
 .live-head-actions{gap:8px;align-items:center}
 .student-browse{display:flex;flex-direction:column;gap:12px}
 .student-browse .browse-note{margin:2px 0 0}
