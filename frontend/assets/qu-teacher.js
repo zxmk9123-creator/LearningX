@@ -1257,6 +1257,7 @@
     const d = state.dash = {
       id: sessionId, session, tab,
       order: prev ? prev.order : 'confusion', curve: prev ? prev.curve : false, key: null,
+      opened: prev ? prev.opened : new Set(),   // slide pages whose question list is open
     };
     header({ crumb: session.course_title, back: true });
     screen('dashboard');
