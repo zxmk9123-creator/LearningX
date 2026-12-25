@@ -128,8 +128,8 @@ def _load(db, s):
                      SessionQuestion.submitted, SessionQuestion.hidden, SessionQuestion.latest_coaching_json)
             .filter_by(session_id=s.id).order_by(SessionQuestion.created_at, SessionQuestion.id)
             .limit(ROW_LIMIT).all())
-    if s.status != "CLOSED":
-        rows = [r for r in rows if r.submitted]   # the same rule as the student's own overview
+    # Class averages and distributions use every student's every question, sent or not, open class or closed.
+    # Nothing here shows one student's words: individual cases stay on the teacher's board (sent questions only).
     counts = _revision_counts(db, [r.question_id for r in rows])
     pages = dict(db.query(QuestionSlide.question_id, QuestionSlide.page).join(
         SessionQuestion, SessionQuestion.id == QuestionSlide.question_id).filter(SessionQuestion.session_id == s.id).all())

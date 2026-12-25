@@ -1214,8 +1214,6 @@
   function dashLoad(d) {
     const base = `/v1/sessions/${d.id}`;
     if (d.tab === 'overview') return Promise.all([api(`${base}/analysis`), api(`${base}/feedback`)]).then(([a, f]) => { d.analysis = a; d.feedback = f; });
-    if (d.tab === 'students' && d.num) return api(`${base}/analysis/students/${d.num}`).then((x) => { d.detail = x; });
-    if (d.tab === 'students') return api(`${base}/analysis/students`).then((x) => { d.list = x; });
     if (d.tab === 'reviews') return api(`${base}/feedback`).then((x) => { d.feedback = x; });
     return api(`${base}/analysis`).then((x) => { d.analysis = x; });   // map, stats
   }
@@ -1225,9 +1223,6 @@
     const again = () => dashPaint(d);
     let node;
     if (d.tab === 'overview') node = F.overview({ analysis: d.analysis, feedback: d.feedback }, { sessionId: d.id, status: d.session.status });
-    else if (d.tab === 'students' && d.num) node = F.student(d.detail, { sessionId: d.id });
-    else if (d.tab === 'students') node = F.students(d.list, { sessionId: d.id, sort: d.sort, onlyAsked: d.onlyAsked,
-      onSort: (v) => { d.sort = v; again(); }, onOnlyAsked: (v) => { d.onlyAsked = v; again(); } });
     else if (d.tab === 'map') node = F.map(d.analysis, { order: d.order, onOrder: (v) => { d.order = v; again(); },
       loadQuestions: (page) => api(`/v1/sessions/${d.id}/analysis/pages/${page === null ? 'unknown' : page}`),
       opened: d.opened, onOpen: (page, isOpen) => { if (isOpen) d.opened.add(page); else d.opened.delete(page); } });
@@ -1249,7 +1244,7 @@
     const [session] = await Promise.all([api(`/v1/sessions/${d.id}`), dashLoad(d)]);
     if (state.dash !== d) return;
     d.session = session;
-    const key = JSON.stringify([d.tab, d.num, session.status, d.analysis, d.feedback, d.list, d.detail]);
+    const key = JSON.stringify([d.tab, session.status, d.analysis, d.feedback]);
     dashStatus(d);
     if (!force && key === d.key) return;
     d.key = key;
@@ -1262,8 +1257,7 @@
     const session = await api(`/v1/sessions/${sessionId}`);
     const prev = state.dash && state.dash.id === sessionId ? state.dash : null;
     const d = state.dash = {
-      id: sessionId, session, tab, num: tab === 'students' && /^\d+$/.test(num || '') ? Number(num) : null,
-      sort: prev ? prev.sort : 'number', onlyAsked: prev ? prev.onlyAsked : false,
+      id: sessionId, session, tab,
       order: prev ? prev.order : 'confusion', curve: prev ? prev.curve : false, key: null,
       opened: prev ? prev.opened : new Set(),   // slide pages whose question list is open
     };

@@ -1,6 +1,6 @@
 /* Question-up · 교수자 수업 대시보드 (화면 조각만 그립니다. 서버 호출은 qu-teacher.js가 합니다)
-   탭 다섯 개: 수업 한눈에 · 학생별 · 질문 지도 · 통계 · 후기
-   데이터: GET /v1/sessions/{id}/analysis, /analysis/students, /analysis/students/{번호}, /feedback (docs/DASHBOARD_API.md)
+   탭 네 개: 수업 한눈에 · 질문 지도 · 통계 · 후기 (학생 한 명씩 보는 화면은 없음)
+   데이터: GET /v1/sessions/{id}/analysis, /feedback (docs/DASHBOARD_API.md)
    CSP: 인라인 스타일이나 HTML 문자열 없이 DOM과 SVG 속성만 씁니다. 글(질문·후기)은 textContent로만 넣습니다. */
 (() => {
   'use strict';
@@ -11,7 +11,7 @@
   const MOVE = { deeper: '더 깊어짐', same: '같은 깊이', shallower: '얕아짐', unknown: '비교 없음' };
   const REASON = { statement: '내 생각만 말함', request: '답을 요청함', understanding_gap: '이해가 안 된다고 말함',
     off_topic: '수업과 상관없는 말', unjudged: '판정 보류' };
-  const TABS = [['overview', '수업 한눈에'], ['students', '학생별'], ['map', '질문 지도'], ['stats', '통계'], ['reviews', '후기']];
+  const TABS = [['overview', '수업 한눈에'], ['map', '질문 지도'], ['stats', '통계'], ['reviews', '후기']];
 
   function svg(tag, attrs = {}, ...children) {
     const node = document.createElementNS(NS, tag);
@@ -134,7 +134,7 @@
     const root = el('div', { class: 'fd-stack' });
     root.append(el('div', { class: 'fd-tiles' },
       tile('입장한 학생', `${fmt(a.joined)}명`, `질문한 학생 ${fmt(a.analysed.students)}명`),
-      tile('질문', `${fmt(nq)}개`, status && status !== 'CLOSED' ? '수업 중에는 보낸 질문만 세요' : null),
+      tile('질문', `${fmt(nq)}개`, status && status !== 'CLOSED' ? '수업 중에는 계속 늘어요' : null),
       tile('평균 이동 거리', d.sample.n ? meters(d.mean) : '–', d.sample.n ? `중앙값 ${meters(d.median)}` : '아직 없어요', sampleChip(d.sample)),
       tile('도착', d.arrived ? `${fmt(d.arrived.students)} / ${fmt(d.arrived.of)}명` : '–', `질문 ${a.distance.ceiling.questions}개를 움직이면 도착`),
       tile('수업 평점', rating.count ? `${fmt(rating.average, 1)} / 5` : '–',
@@ -174,90 +174,6 @@
     }
     if (a.analysed.legacy_rows) root.append(el('p', { class: 'fd-note', text: `예전 방식으로 판정된 대화 ${a.analysed.legacy_rows}개는 계산에서 뺐어요.` }));
     if (a.truncated) root.append(el('p', { class: 'fd-note warn', text: '질문이 많아 앞쪽 2,000개까지만 분석했어요.' }));
-    return root;
-  }
-
-  /* ---------- 2 · 학생별 ---------- */
-  const SORTS = [
-    ['number', '입장 순'], ['short', '이동 거리 짧은 순'], ['long', '이동 거리 긴 순'],
-    ['depth', '평균 깊이 얕은 순'], ['stuck', '전진 못한 연속 많은 순'],
-  ];
-  const sorters = {
-    number: (a, b) => a.number - b.number,
-    short: (a, b) => a.distance_m - b.distance_m || a.number - b.number,
-    long: (a, b) => b.distance_m - a.distance_m || a.number - b.number,
-    depth: (a, b) => (a.mean_depth ?? 99) - (b.mean_depth ?? 99) || a.number - b.number,
-    stuck: (a, b) => b.longest_no_advance - a.longest_no_advance || a.number - b.number,
-  };
-
-  function students(data, { sessionId, sort = 'number', onlyAsked = false, onSort, onOnlyAsked }) {
-    const root = el('div', { class: 'fd-stack' });
-    const rows = data.students.filter((s) => (onlyAsked ? s.questions > 0 : true)).sort(sorters[sort] || sorters.number);
-    const select = el('select', { class: 'input fd-select', 'aria-label': '정렬', onchange: (e) => onSort && onSort(e.target.value) },
-      SORTS.map(([v, t]) => el('option', { value: v, text: t, selected: v === sort })));
-    select.value = sort;
-    const check = el('input', { type: 'checkbox', checked: onlyAsked, onchange: (e) => onOnlyAsked && onOnlyAsked(e.target.checked) });
-    check.checked = onlyAsked;
-    root.append(el('div', { class: 'fd-toolbar' }, select, el('label', { class: 'fd-check' }, check, ' 질문한 학생만'),
-      el('span', { class: 'fd-sub', text: `${rows.length}명 / 입장 ${data.students.length}명` })));
-    if (!data.students.length) {
-      root.append(empty('아직 입장한 학생이 없어요.'));
-    } else {
-      const head = ['학생', '질문', '이동 거리', '평균 깊이', '처음 → 마지막', '변화'];
-      root.append(el('div', { class: 'fd-tablewrap' }, el('table', { class: 'fd-table' },
-        el('thead', {}, el('tr', {}, head.map((h) => el('th', { scope: 'col', text: h })))),
-        el('tbody', {}, rows.map((s) => el('tr', {},
-          el('th', { scope: 'row' }, el('a', { href: `#dashboard/${sessionId}/students/${s.number}`, text: who(s) }),
-            s.email ? el('div', { class: 'fd-email', text: s.email }) : el('div', { class: 'fd-email', text: s.name ? '' : '코드로 입장' })),
-          el('td', { text: s.questions ? `${s.questions}개${s.submitted < s.questions ? ` (보냄 ${s.submitted})` : ''}` : '–' }),
-          el('td', {}, s.questions ? `${meters(s.distance_m)}${s.arrived ? ' · 도착' : ''}` : '–'),
-          el('td', {}, s.depth_level ? levelChip(s.depth_level) : '–'),
-          el('td', {}, s.first_level ? [levelChip(s.first_level, LV[s.first_level]), ' → ', s.final_level ? levelChip(s.final_level, LV[s.final_level]) : '–'] : '–'),
-          el('td', { text: s.questions ? MOVE[s.movement] || '–' : '–' })))))));
-    }
-    if (data.truncated) root.append(el('p', { class: 'fd-note warn', text: '질문이 많아 앞쪽 2,000개까지만 분석했어요.' }));
-    return root;
-  }
-
-  function student(d, { sessionId }) {
-    const s = d.student, r = d.ride;
-    const root = el('div', { class: 'fd-stack' });
-    root.append(el('a', { class: 'fd-back', href: `#dashboard/${sessionId}/students`, text: '← 학생 목록' }));
-    root.append(el('div', { class: 'fd-person' },
-      el('h2', { text: who(s) }),
-      el('span', { class: 'fd-sub', text: [s.email, `입장 ${s.number}번째`, when(s.joined_at) && `${when(s.joined_at)} 입장`].filter(Boolean).join(' · ') })));
-    if (r) {
-      root.append(el('div', { class: 'fd-tiles' },
-        tile('질문', `${r.questions}개`, r.submitted < r.questions ? `보낸 것 ${r.submitted}개` : null),
-        tile('이동 거리', meters(r.distance_m), r.arrived ? '도착했어요' : `질문 ${r.counted}개 움직임`),
-        tile('평균 깊이', r.depth_level ? `${LV[r.depth_level]} 질문` : '–', r.mean_depth ? `수준 값 ${fmt(r.mean_depth, 2)} (1 얕음 ~ 3 깊음)` : null),
-        tile('처음 → 마지막', r.first_level ? `${LV[r.first_level]} → ${LV[r.final_level] || '–'}` : '–', MOVE[r.movement] || null),
-        tile('가장 길게 막힘', `${r.longest_no_advance}번`, '연속으로 전진하지 못한 턴')));
-    }
-    if (d.feedback) {
-      root.append(card('이 학생의 수업 평가', null,
-        el('div', { class: 'fd-stars-row' }, stars(d.feedback.rating), el('b', { text: `${d.feedback.rating} / 5` })),
-        d.feedback.comment ? el('p', { class: 'fd-quote', text: d.feedback.comment }) : el('p', { class: 'fd-note', text: '후기는 남기지 않았어요.' })));
-    }
-    if (!d.questions.length) {
-      root.append(card('질문 흐름', null, empty('이 학생은 아직 질문이 없어요.')));
-    } else {
-      root.append(el('div', { class: 'fd-stack' }, d.questions.map((q, i) => el('section', { class: 'fd-card fd-q' },
-        el('div', { class: 'fd-qhead' },
-          el('b', { text: `질문 ${i + 1}` }), el('span', { class: 'fd-chip', text: pageLabel(q.page) }),
-          q.first_level ? levelChip(q.first_level, `처음 ${LV[q.first_level]}`) : null,
-          q.final_level ? levelChip(q.final_level, `마지막 ${LV[q.final_level]}`) : null,
-          el('span', { class: 'fd-chip', text: MOVE[q.movement] || '–' }),
-          q.rewrites ? el('span', { class: 'fd-chip', text: `${q.rewrites}번 고쳐 씀` }) : null,
-          !q.submitted ? el('span', { class: 'fd-chip warn', text: '아직 보내지 않음' }) : null,
-          q.hidden ? el('span', { class: 'fd-chip', text: '보드에서 숨김' }) : null,
-          el('span', { class: 'fd-qdist', text: `이동 ${meters(q.distance_m)}` })),
-        el('div', { class: 'fd-words' },
-          el('div', {}, el('small', { text: q.rewrites ? '처음 질문' : '질문' }), q.first),
-          q.rewrites ? [el('span', { class: 'fd-arrow', 'aria-hidden': 'true', text: '→' }), el('div', { class: 'final' }, el('small', { text: '마지막 질문' }), q.final)] : null),
-        q.kinds.length ? el('div', { class: 'fd-kinds', 'aria-label': '턴마다 판정된 질문 종류' }, q.kinds.map((k, n) => el('span', { class: `fd-kind lv-${k.level || 'none'}${k.advanced ? '' : ' off'}`, text: `${n + 1}. ${k.label}${k.advanced ? '' : ' (전진 없음)'}` }))) : null))));
-      root.append(el('p', { class: 'fd-note', text: '코치와 주고받은 대화와 중간에 고친 문장은 보이지 않아요. 처음과 마지막 문장, 턴마다 판정된 질문 종류만 보여요.' }));
-    }
     return root;
   }
 
@@ -423,5 +339,5 @@
     return root;
   }
 
-  window.QU.faculty = { TABS, overview, students, student, map, stats, reviews, histogram, levelBar, sampleChip, fmt, who, when, pageQuestions };
+  window.QU.faculty = { TABS, overview, map, stats, reviews, histogram, levelBar, sampleChip, fmt, who, when, pageQuestions };
 })();

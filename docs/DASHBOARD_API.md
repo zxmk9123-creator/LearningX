@@ -80,14 +80,13 @@ v3 문서 12장의 20개 범주와 거리 m 위에서 학생·교수자 대시�
 
 교수자만 호출한다(수업 토큰·학생 토큰은 403). 학생 글은 학생 상세에서만, 그것도 처음·마지막 문장과 고쳐 쓴 횟수만 내려 준다(코치 대화·중간 문장은 없음).
 모든 응답은 `Cache-Control: no-store`. 코드는 `backend/learningx/faculty_analysis.py`, 새 표는 없다(기존 질문·고쳐 쓰기·쪽 기록에서 계산, AI 호출 없음).
-열린 수업은 보낸 질문만, 끝난 수업은 전부 센다(학생 개인 분석과 같은 기준). 한 학생의 거리는 학생이 자기 분석에서 본 여정과 같은 걷기 결과다.
+반 평균·분포·도착 인원은 열린 수업이든 끝난 수업이든 모든 학생의 모든 질문(보낸 것과 안 보낸 것)으로 센다. 한 학생의 개별 내역(`/analysis/students/{number}`)만 열린 수업에서는 보낸 질문만 보여 준다. 한 학생의 거리는 학생이 자기 분석에서 본 여정과 같은 걷기 결과다.
 
 | 요청 | 내용 |
 |---|---|
 | `GET /v1/sessions/{id}/analysis` | 거리·깊이 통계, 정·반·합 요약, 쪽별 혼란·호기심 순위 |
-| `GET /v1/sessions/{id}/analysis/students` | 입장한 학생 전원(입장 번호 순): 이름·학교 이메일(Google 로그인 학생만), 질문 수, 거리, 평균 깊이, 처음·마지막 수준, 변화 |
-| `GET /v1/sessions/{id}/analysis/pages/{page}` | 한 쪽의 질문 목록(`unknown` = 쪽 미상): 질문한 학생(이름 또는 입장 번호), 처음·마지막 문장, 고쳐 쓴 횟수, 수준 변화, 전진 못한 턴. 코치 대화는 없음 |
-| `GET /v1/sessions/{id}/analysis/students/{number}` | 한 학생: 질문마다 처음·마지막 문장, 고쳐 쓴 횟수, 턴별 질문 종류, 거리 변화, 슬라이드 쪽, 본인 별점·후기 |
+| `GET /v1/sessions/{id}/analysis/students` (화면 없음) | 입장한 학생 전원(입장 번호 순): 이름·학교 이메일(Google 로그인 학생만), 질문 수, 거리, 평균 깊이, 처음·마지막 수준, 변화 |
+| `GET /v1/sessions/{id}/analysis/students/{number}` (화면 없음) | 한 학생: 질문마다 처음·마지막 문장, 고쳐 쓴 횟수, 턴별 질문 종류, 거리 변화, 슬라이드 쪽, 본인 별점·후기 |
 
 **통계 모양**(`describe`): `sample`{`n`, `small`(n<5), `reference_only`(n<30)}, `mean`, `median`, `mode`{`bins`, `count`}(동률이면 구간 여러 개), `sd`, `min`, `max`, `q1`, `q3`,
 `histogram`(거리는 100m 구간, 깊이는 0.5 구간), `normal`(곡선 점 — n≥5이고 sd>0일 때만). n이 작으면 화면에서 "표본 적음", 30 미만이면 "참고용"으로 보여 준다.
@@ -105,8 +104,8 @@ v3 문서 12장의 20개 범주와 거리 m 위에서 학생·교수자 대시�
 
 `teacher.html#dashboard/{수업 id}[/탭[/학생 번호]]` — 탭: 수업 한눈에(기본) · `students` · `map` · `stats` · `reviews`. 수업 중에도 종료 뒤에도 같은 화면이고,
 내 수업의 「지난 수업 결과」와 수업 중 화면의 「수업 대시보드 보기」가 여기로 온다(예전 `#end/…` 주소도 여기로 보낸다).
-탭마다 필요한 응답만 부른다: 한눈에 = `/analysis` + `/feedback`, 학생별 = `/analysis/students`(학생을 누르면 `/analysis/students/{번호}`),
-질문 지도·통계 = `/analysis`(질문 지도의 「질문 N개 보기」를 펼칠 때만 `/analysis/pages/{쪽}`을 불러오고, 펼쳐 둔 쪽은 새로 고쳐도 유지), 후기 = `/feedback`. 수업이 진행 중이면 15초마다 조용히 다시 불러오고(숨긴 탭에서는 멈춤, 숫자가 같으면 다시 그리지 않음),
+탭마다 필요한 응답만 부른다: 한눈에 = `/analysis` + `/feedback`,
+질문 지도·통계 = `/analysis`, 후기 = `/feedback`. 수업이 진행 중이면 15초마다 조용히 다시 불러오고(숨긴 탭에서는 멈춤, 숫자가 같으면 다시 그리지 않음),
 끝난 수업은 한 번만 부른다. 「이미지로 저장」은 학생 화면과 같은 캡처 모듈(`qu-capture.js`)로 지금 탭을 이 기기에만 저장한다.
 CSV 내려받기 버튼은 없앴다(서버의 `GET /v1/sessions/{id}/export`는 그대로 남아 있다).
 - 미리보기: `frontend/tools/faculty-preview/index.html?tab=overview|students|student|map|stats|reviews`(백엔드 없이 `sample.json`, 실제 API 응답 모양).
@@ -207,3 +206,8 @@ CSV 내려받기 버튼은 없앴다(서버의 `GET /v1/sessions/{id}/export`는
 - 질문 응답과 `GET /v1/sessions/{id}/mine`의 각 항목에 `deep`(참/거짓)이 들어 있다. 학생 화면은 `deep`이 참이고 적합성이 `eligible`인 질문만 목록에 올린다. 수준 이름은 학생 응답에 담지 않는다.
 - `classroom.SEND_ONE_DEEP`(기본 `True`)가 이 규칙의 스위치다. 테스트에서 질문을 많이 보내 두거나 급히 되돌려야 할 때만 끈다.
 - 수업 화면의 쪽별 질문 색인(학생·교수자)은 없앴다. 서버의 `index`와 `index_version` 응답은 그대로이고, 화면은 슬라이드 위의 표시에만 쓴다.
+
+## 교수자 화면: 학생 한 명씩 보는 화면은 없다
+
+- 대시보드 탭은 수업 한눈에 · 질문 지도 · 통계 · 후기 넷이다. 「학생별」 탭과 학생 한 명의 상세 화면은 없앴다.
+- `/analysis/students`와 `/analysis/students/{number}`는 서버에 남아 있지만 화면이 쓰지 않는다. 반 평균과 분포는 `/analysis`가 같은 학생별 자료로 계산한다.
