@@ -185,19 +185,19 @@
 
   /* ---------- 3 · 질문 지도 ---------- */
   function pageQuestions(d) {
-    if (!d.questions.length) return empty('이 쪽에서 나온 질문이 없어요.');
-    return el('ul', { class: 'fd-pageqs-list' }, d.questions.map((q) => el('li', {},
+    const hidden = d.not_sent ? el('p', { class: 'fd-note', text: `보내지 않은 질문 ${d.not_sent}개는 이름과 내용 없이 질문 개수에만 들어가요.` }) : null;
+    if (!d.questions.length) return el('div', {}, empty(d.not_sent ? '이 쪽에서 학생이 보낸 질문이 없어요.' : '이 쪽에서 나온 질문이 없어요.'), hidden);
+    return el('div', {}, el('ul', { class: 'fd-pageqs-list' }, d.questions.map((q) => el('li', {},
       el('div', { class: 'fd-pq-head' },
         el('b', { text: q.name || (q.number ? `익명 ${q.number}번` : '익명') }),
         q.first_level ? levelChip(q.first_level, q.final_level && q.final_level !== q.first_level ? `${LV[q.first_level]} → ${LV[q.final_level]}` : `${LV[q.first_level]} 질문`) : null,
         el('span', { class: 'fd-chip', text: MOVE[q.movement] || '–' }),
         q.rewrites ? el('span', { class: 'fd-chip', text: `${q.rewrites}번 고쳐 씀` }) : null,
         q.stalled ? el('span', { class: 'fd-chip warn', text: `전진 못함 ${q.stalled}` }) : null,
-        !q.submitted ? el('span', { class: 'fd-chip warn', text: '아직 보내지 않음' }) : null,
         q.hidden ? el('span', { class: 'fd-chip', text: '보드에서 숨김' }) : null),
       el('div', { class: 'fd-pq-words' },
         el('div', {}, el('small', { text: q.rewrites ? '처음 질문' : '질문' }), q.first),
-        q.rewrites ? el('div', { class: 'final' }, el('small', { text: '마지막 질문' }), q.final) : null))));
+        q.rewrites ? el('div', { class: 'final' }, el('small', { text: '마지막 질문' }), q.final) : null)))), hidden);
   }
 
   /** 질문 보기: 펼칠 때 그 쪽의 질문을 불러옵니다(loadQuestions(page) → 응답). */

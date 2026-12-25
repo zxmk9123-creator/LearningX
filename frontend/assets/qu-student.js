@@ -823,7 +823,8 @@
     $('hint').textContent = st.current ? '고친 질문을 보내면 다시 코칭해 드려요' : '다른 학생에게는 내 이름이 보이지 않아요';
     $('send-now').hidden = !st.current || !open || batchSupported;
     updateBatchButton();
-    $('to-mine').hidden = st.sentCount === 0;
+    // 수업 중에는 질문을 하나라도 보낸 뒤에, 수업이 끝나면 보낸 게 없어도 모두에게 보입니다.
+    $('to-mine').hidden = st.sentCount === 0 && !(st.session && st.session.status === 'CLOSED');
   }
   // 질문 도움(qu-help.js): 없어도 질문은 그대로 쓸 수 있다.
   st.help = window.QU.questionHelp && $('question-help') ? window.QU.questionHelp.mount($('question-help'), $('q-input')) : null;

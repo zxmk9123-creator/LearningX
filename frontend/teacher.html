@@ -62,7 +62,7 @@
       <button class="btn primary" id="new-course" type="button">+ 새 수업 준비</button>
     </div>
     <div class="list" id="course-list" aria-live="polite"></div>
-    <p class="muted">교안은 비공개로 보관되며, 학생에게는 교수자가 승인한 내용만 근거로 쓰입니다.</p>
+    <p class="muted">AI는 교수자가 승인한 내용만 근거로 쓰지만, 학생은 수업 중 교안 전체(숨긴 슬라이드 포함)를 볼 수 있어요.</p>
   </section>
 
   <!-- 2 · 교안 올리기 -->
@@ -102,7 +102,7 @@
   <!-- 2 · 교안 승인 -->
   <section id="screen-prepare" data-screen hidden>
     <div><h1 class="page-title">학생 코칭에 쓸 내용을 골라 주세요</h1>
-      <p class="page-sub">승인한 내용만 AI가 학생에게 근거로 인용합니다. 나머지는 학생에게 보이지 않습니다.</p></div>
+      <p class="page-sub">승인한 내용만 AI가 학생에게 근거로 인용합니다. 다만 학생은 숨긴 슬라이드를 포함해 교안 전체를 볼 수 있어요. 보여 주기 싫은 쪽은 업로드 전에 빼 주세요.</p></div>
     <div class="stats">
       <div class="stat"><div class="k">승인 가능</div><div class="v" id="cand-count">–</div></div>
       <div class="stat accent"><div class="k">선택함</div><div class="v" id="cand-selected">0</div></div>
@@ -172,7 +172,7 @@
         <hr>
         <div class="chat-gate" id="browse-note">
           <div class="row between"><span class="sub">학생 교안 열람</span><b>모든 쪽</b></div>
-          <p class="sub" id="browse-hint">학생은 송출 화면과 별개로 교안의 모든 쪽을 넘겨볼 수 있어요. 숨긴 슬라이드도 포함돼요.</p>
+          <p class="sub" id="browse-hint">학생은 송출 화면과 별개로 숨긴 슬라이드를 포함해 교안 전체를 넘겨볼 수 있어요. 보여 주기 싫은 쪽은 업로드 전에 빼 주세요.</p>
         </div>
         <hr>
         <a class="btn block" id="live-dashboard" href="#courses">수업 대시보드 보기</a>

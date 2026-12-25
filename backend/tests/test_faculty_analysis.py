@@ -246,6 +246,18 @@ class AnalysisApiTests(unittest.TestCase):
         self.assertEqual(got["questions"][1]["stalled"], 1, "the 'request' turn did not move")
         self.assertNotIn("coach", str(got).lower())
 
+    def test_questions_the_student_did_not_send_are_only_counted(self):
+        self.class_of_six()
+        quiet = self.school("최예린")
+        self.ask(quiet, [("비밀스러운 보내지 않은 질문이에요?", "comparison")], page=3, send=False)
+        got = self.analysis("/pages/3")
+        self.assertEqual([q["number"] for q in got["questions"]], [1, 4, 5], "only sent questions have words and a name")
+        self.assertEqual(got["not_sent"], 1)
+        self.assertNotIn("비밀스러운", str(got))
+        self.assertNotIn("최예린", str(got))
+        pages = {p["page"]: p for p in self.analysis()["pages"]["pages"]}
+        self.assertEqual(pages[3]["questions"], 4, "the class numbers still count every question")
+
     def test_questions_with_no_recorded_page_are_asked_for_as_unknown(self):
         self.class_of_six()
         got = self.analysis("/pages/unknown")

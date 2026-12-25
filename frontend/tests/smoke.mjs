@@ -788,6 +788,13 @@ console.log('OK: API origin confinement protects invite codes and tokens');
  replies.length = 0;
  await ctx.refreshDrafts();
  assert.equal($('question-options').kids.length, 0);
+ // 내 질문 분석 단추: 수업 중엔 보낸 뒤에, 수업이 끝나면 보낸 게 없어도 보인다.
+ const mineRule = quStudent.match(/\$\('to-mine'\)\.hidden = (.+);/)[1];
+ const mineHidden = (sentCount, status) => vm.runInNewContext(mineRule, {st: {sentCount, session: {status}}});
+ assert.equal(mineHidden(0, 'OPEN'), true, 'during class nothing sent: hidden');
+ assert.equal(mineHidden(0, 'PAUSED'), true, 'paused class nothing sent: hidden');
+ assert.equal(mineHidden(1, 'OPEN'), false, 'during class after sending: shown');
+ assert.equal(mineHidden(0, 'CLOSED'), false, 'after class ends: shown to everyone');
  assert.deepEqual(coaching, []);
  assert.equal(replies.length, 1);
  assert.equal(replies[0][0].attrs.class, 'question-rejection');
@@ -870,6 +877,9 @@ console.log('OK: API origin confinement protects invite codes and tokens');
  assert.ok(!quTeacher.includes("method: 'PUT', body })") || !quTeacher.includes('/browse`'), 'teacher no longer saves a page list');
  assert.ok(!quTeacher.includes('saveBrowse') && !quTeacher.includes('paintBrowse') && !quTeacher.includes('parsePages'), 'page-access code is gone');
  assert.ok(teacher.includes('id="browse-hint"') && teacher.includes('모든 쪽'), 'the teacher screen says students may read every page');
+ assert.ok(teacher.includes('보여 주기 싫은 쪽은 업로드 전에 빼 주세요'), 'the teacher is told to remove pages before upload');
+ assert.ok(!teacher.includes('나머지는 학생에게 보이지 않습니다'), 'the old claim that unapproved content is hidden from students is gone');
+ assert.ok(teacher.split('숨긴 슬라이드').length - 1 >= 3, 'every teacher notice about lesson visibility names the hidden slides');
  assert.ok(student.includes('id="student-browse"') && student.includes('id="browse-view" data-copy-protected'), 'student viewer is copy-protected');
  assert.ok(quStudent.includes('#student-browse [data-copy-protected]'), 'copying from the viewer is blocked');
  assert.ok(quStudent.includes('/browse/${page}`') && quStudent.includes('{ raw: true }'), 'pages load one at a time');
@@ -1786,11 +1796,15 @@ console.log('OK: API origin confinement protects invite codes and tokens');
  // 쪽별 질문 목록(펼치면 그 쪽의 질문을 불러옴)
  const pq = { page: 3, questions: [
    { id: 'a', number: 1, name: '김하늘', submitted: true, hidden: false, first: '광합성이 뭐예요?', final: '그 기준은 어떻게 세우나요?', rewrites: 2, first_level: 'shallow', final_level: 'deep', movement: 'deeper', stalled: 1 },
-   { id: 'b', number: 4, name: null, submitted: false, hidden: true, first: '엽록체는 무엇인가요?', final: '엽록체는 무엇인가요?', rewrites: 0, first_level: 'mid', final_level: 'mid', movement: 'same', stalled: 0 }] };
+   { id: 'b', number: 4, name: null, submitted: true, hidden: true, first: '엽록체는 무엇인가요?', final: '엽록체는 무엇인가요?', rewrites: 0, first_level: 'mid', final_level: 'mid', movement: 'same', stalled: 0 }] };
  const pqText = F.pageQuestions(pq).textContent;
- for (const word of ['김하늘', '익명 4번', '광합성이 뭐예요?', '그 기준은 어떻게 세우나요?', '얕은 → 깊은', '2번 고쳐 씀', '전진 못함 1', '아직 보내지 않음', '보드에서 숨김', '처음 질문', '마지막 질문']) assert.ok(pqText.includes(word), `page question list: ${word}`);
+ for (const word of ['김하늘', '익명 4번', '광합성이 뭐예요?', '그 기준은 어떻게 세우나요?', '얕은 → 깊은', '2번 고쳐 씀', '전진 못함 1', '보드에서 숨김', '처음 질문', '마지막 질문']) assert.ok(pqText.includes(word), `page question list: ${word}`);
  assert.ok(!pqText.includes('엽록체는 무엇인가요?엽록체는 무엇인가요?'), 'an unchanged question is shown once');
  assert.ok(F.pageQuestions({ page: 9, questions: [] }).textContent.includes('이 쪽에서 나온 질문이 없어요'));
+ assert.ok(!pqText.includes('아직 보내지 않음'), 'unsent questions are not listed');
+ const unsentNote = F.pageQuestions({ page: 3, questions: pq.questions, not_sent: 2 }).textContent;
+ assert.ok(unsentNote.includes('보내지 않은 질문 2개는 이름과 내용 없이 질문 개수에만 들어가요'), 'unsent questions are only counted');
+ assert.ok(F.pageQuestions({ page: 3, questions: [], not_sent: 1 }).textContent.includes('학생이 보낸 질문이 없어요'));
  const pageAsked = []; const openState = [];
  const withLoader = F.map(data.analysis, { order: 'page', loadQuestions: (page) => { pageAsked.push(page); return Promise.resolve(pq); }, opened: new Set(), onOpen: (page, o) => openState.push([page, o]) });
  const details = all(withLoader).filter((n) => n.tag === 'details');

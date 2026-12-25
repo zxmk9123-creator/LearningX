@@ -349,6 +349,42 @@ class CallTests(unittest.TestCase):
         self.assertNotIn(SECRET, "\n".join(captured.output))
 
 
+class AnswerLengthTests(unittest.TestCase):
+    """The 답변 slot is held to ANSWER_CHARS characters by the server, cut at a sentence end."""
+    SENTENCE = "빛이 강해지면 광합성 속도가 빨라지다가 일정한 지점에서 멈춥니다."
+
+    def reply_with(self, answer):
+        text = f"<짚기>빛과 속도를 연결해 보려는 질문이군요.</짚기><답변>{answer}</답변><역질문>그 뒤에는 무엇이 막을까요?</역질문>"
+        return ask(Fake(text))
+
+    def test_a_short_answer_is_left_alone(self):
+        got = self.reply_with(self.SENTENCE)
+        self.assertEqual(got.answer, self.SENTENCE)
+        self.assertNotIn("clipped", got.soft_flags)
+
+    def test_a_long_answer_keeps_whole_sentences_up_to_the_limit(self):
+        many = " ".join([self.SENTENCE] * 12)
+        got = self.reply_with(many)
+        self.assertLessEqual(len(got.answer), rp.ANSWER_CHARS)
+        self.assertTrue(got.answer.endswith("멈춥니다."), "never ends in the middle of a sentence")
+        self.assertEqual(got.answer.count("멈춥니다."), got.answer.count(self.SENTENCE))
+        self.assertIn("clipped", got.soft_flags)
+        self.assertTrue(got.gist and got.follow_up, "the other two slots are not touched")
+
+    def test_a_first_sentence_longer_than_the_limit_is_kept_whole_not_emptied(self):
+        long = "빛이 " + "아주 " * 100 + "강해집니다. 다음 문장입니다."
+        text, clipped = rp.clip_answer(long)
+        self.assertTrue(text.endswith("강해집니다."))
+        self.assertTrue(clipped)
+
+    def test_the_limit_counts_spaces_and_is_exact(self):
+        exact = "가" * (rp.ANSWER_CHARS - 1) + "."
+        self.assertEqual(rp.clip_answer(exact), (exact, False))
+        text, clipped = rp.clip_answer(exact + " 한 문장 더.")
+        self.assertEqual((text, clipped), (exact, True))
+        self.assertEqual(rp.clip_answer(""), ("", False))
+
+
 class ExplicitPageTests(unittest.TestCase):
     """The pages a student names (moved here from the removed coaching module with the same rule)."""
 
