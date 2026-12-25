@@ -274,6 +274,74 @@ class JudgmentSwitchTests(unittest.TestCase):
         self.assertEqual(self.stored(body["id"])[:2], ("shallow", "deep"), "later turns never rewrite the starting level")
 
 
+    # ---- a message that answers the coach's question carries the earlier conversation (server records only)
+
+    def coached(self, token=None, **kw):
+        calls = []
+
+        def coach(*args, **options):
+            calls.append(options)
+            return {**validated(), "follow_up_question": "그렇다면 어떤 경우에 달라질까요?"}
+        return calls, coach
+
+    def ask_following(self, judge, text, follows=None, token=None, extra=None):
+        calls, coach = self.coached()
+        with patch.object(nit, "model_gateway", return_value=object()), \
+                patch.object(nit, "coach_question", coach), patch.object(nit, "judge_question", judge):
+            r = self.req("POST", f"/v1/sessions/{self.session_id}/questions", token or self.student,
+                         json={"question": text, **({"follows": follows} if follows else {}), **(extra or {})})
+        return r, calls
+
+    def test_a_reply_to_the_coach_is_coached_with_the_earlier_conversation(self):
+        first, _ = self.ask_following(Judge("causal_antecedent"), f"삼투는 왜 일어나나요 {uid()[:6]}?")
+        self.assertEqual(first.status_code, 201, first.text)
+        judge = Judge("comparison")
+        second, calls = self.ask_following(judge, "농도가 같을 때는 달라지지 않을까요?", follows=first.json()["id"])
+        self.assertEqual(second.status_code, 201, second.text)
+        history = calls[0]["history"]
+        self.assertTrue(history["first_question"].startswith("삼투는 왜 일어나나요"))
+        self.assertEqual(history["turns"][0]["student"], history["first_question"])
+        self.assertEqual(history["turns"][0]["coach"], "그렇다면 어떤 경우에 달라질까요?", "the coach's own question is read from the record")
+        self.assertEqual(history["turn"], 2)
+        self.assertIn(("코치", "그렇다면 어떤 경우에 달라질까요?"), judge.calls[0]["history"])
+        self.assertNotEqual(second.json()["id"], first.json()["id"], "the reply is still a question of its own")
+
+    def test_a_short_answer_is_coached_as_part_of_the_conversation_and_stays_on_the_thread(self):
+        first, _ = self.ask_following(Judge("causal_antecedent"), f"삼투는 왜 일어나나요 {uid()[:6]}?")
+        short, calls = self.ask_following(Judge("assertion"), "네, 그런 것 같아요", follows=first.json()["id"])
+        self.assertEqual(short.status_code, 201, short.text)
+        self.assertTrue(short.json()["starter"], "a bare answer is coached, not rejected, and kept off the board")
+        self.assertEqual(calls[0]["history"]["turns"][0]["coach"], "그렇다면 어떤 경우에 달라질까요?")
+        # the next message rewrites that reply and still sees the whole conversation, not only its own turns
+        judge = Judge("causal_antecedent")
+        calls2, coach = self.coached()
+        with patch.object(nit, "model_gateway", return_value=object()), \
+                patch.object(nit, "coach_question", coach), patch.object(nit, "judge_question", judge):
+            r = self.req("POST", f"/v1/session-questions/{short.json()['id']}/revisions", self.student,
+                         json={"text": "농도 차가 없으면 물이 움직일 이유가 없어서 그런 것 같아요. 그럴까요?"})
+        self.assertEqual(r.status_code, 201, r.text)
+        turns = calls2[0]["history"]["turns"]
+        self.assertEqual([t["student"] for t in turns][:2], [turns[0]["student"], "네, 그런 것 같아요"])
+        self.assertTrue(turns[0]["student"].startswith("삼투는 왜 일어나나요"))
+        self.assertEqual(calls2[0]["history"]["turn"], 3)
+
+    def test_without_follows_a_new_question_starts_from_nothing(self):
+        _, calls = self.ask_following(Judge("comparison"), f"전혀 다른 질문이에요 {uid()[:6]}?")
+        self.assertNotIn("history", calls[0])
+
+    def test_another_students_question_cannot_be_followed(self):
+        first, _ = self.ask_following(Judge("comparison"), f"내 질문이에요 {uid()[:6]}?")
+        other = self.req("POST", "/v1/join", json={"code": self.code}).json()["access_token"]
+        _, calls = self.ask_following(Judge("comparison"), f"남의 대화를 엿보려는 질문이에요 {uid()[:6]}?",
+                                      follows=first.json()["id"], token=other)
+        self.assertNotIn("history", calls[0], "only the student's own earlier question counts")
+
+    def test_the_student_response_never_shows_the_link(self):
+        first, _ = self.ask_following(Judge("comparison"), f"먼저 한 질문이에요 {uid()[:6]}?")
+        second, _ = self.ask_following(Judge("comparison"), "이어서 묻는 질문이에요?", follows=first.json()["id"])
+        self.assertNotIn("thread_of", json.dumps(second.json()))
+
+
 class LevelFromCoachingTests(unittest.TestCase):
     def test_a_judged_turn_reads_its_tier(self):
         for tier in ("shallow", "mid", "deep", "unassessed"):

@@ -90,7 +90,11 @@ assert.match(entry,/teacher\.html/);
   assert.equal(progress({questions:10,goal:10,arrived:true}),COPY.arrived);
   const rule=fs.readFileSync(path.join(root,'../backend/learningx/question_categories.py'),'utf8').match(/ARRIVAL_QUESTIONS\s*=\s*(\d+)/);
   assert.ok(COPY.goalOnly.includes(`${rule[1]}개`),'the guide names the same arrival count as the server');
-  console.log('OK: the coach question is explained: why, how to write, when it ends');
+  assert.ok(!COPY.how.join(' ').includes('무엇에 관한 말인지'),'the guide no longer asks students to repeat the topic: the coach knows the conversation');
+  const stuJs=fs.readFileSync(path.join(root,'assets/qu-student.js'),'utf8');
+  assert.ok(stuJs.includes('body.follows = st.thread') && stuJs.includes('st.thread = draft.id'),'a reply to the coach continues the earlier question (only its id is sent)');
+  assert.ok(stuJs.includes('!st.current && st.thread && !questionAnchor'),'a new passage starts a new topic; a revision already has its thread');
+  console.log('OK: the coach question is explained: why, how to write, when it ends; replies continue the conversation');
 }
 // 질문 도움: 수업 화면에도 있고, 거리·수준을 말하지 않으며, 서버를 부르지 않는다.
 { const src=fs.readFileSync(path.join(root,'assets/qu-help.js'),'utf8');

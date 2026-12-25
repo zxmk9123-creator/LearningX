@@ -29,6 +29,7 @@
     write(value) { try { if (value) sessionStorage.setItem(SAVED, JSON.stringify(value)); else sessionStorage.removeItem(SAVED); } catch { /* storage blocked: a refresh then asks for the code again */ } },
   };
   const st = {
+    thread: null,   // id of the question whose coach reply a new message may answer
     session: null,      // {id, course_title, status}
     current: null,      // {id, level, original}
     sentCount: 0,
@@ -802,6 +803,7 @@
 
   function resetThread() {
     st.current = null;
+    st.thread = null;
     questionAnchor = null;
     $('q-input').placeholder = '궁금한 점을 적어 보세요';
     $('thread').replaceChildren();
@@ -864,6 +866,9 @@
     showThinking();
     try {
       const body = {question: text, slide_page: questionAnchor?.page ?? liveView?.page(), anchor: questionAnchor?.anchor};
+      // A message right after the coach's question, with no new passage picked, continues that conversation:
+      // the server reads the earlier turns from its own records (only the id is sent).
+      if (!st.current && st.thread && !questionAnchor) body.follows = st.thread;
       if (!st.current && (!pendingAsk || pendingAsk.content !== JSON.stringify(body))) {
         pendingAsk = {content: JSON.stringify(body), requestId: crypto.randomUUID()};
       }
@@ -873,6 +878,7 @@
           body: {...body, request_id: pendingAsk.requestId}, timeout: ASK_WAIT_MS });
       if (token !== access) { hideThinking(); return; }
       pendingAsk = null;
+      st.thread = null;
       if (!st.current) st.current = { id: res.id, original: text };
       st.current.text = text;
       if (res.revision_id && res.starter && res.coaching) {
@@ -890,6 +896,7 @@
         batchSupported = true;
         const draft = {...st.current, revision_id: res.revision_id, suitability: res.suitability, coaching: res.coaching};
         st.current = null;
+        if (draft.suitability?.status !== 'needs_revision') st.thread = draft.id;   // the next message may answer the coach
         questionAnchor = null;
         $('q-input').placeholder = '궁금한 점을 질문으로 써 보세요';
         if (draft.suitability?.status === 'needs_revision') drafts.delete(draft.id);
@@ -915,7 +922,7 @@
       else coachMsg(el('span', { text: err.status === 423 ? '지금은 질문을 받지 않는 중이에요. 교수자가 다시 열면 이어서 보낼 수 있어요.'
         : err.status === 409 ? '이미 교수자에게 보낸 질문이에요. 새 질문을 써 주세요.' : `${err.message} 다시 보내 볼까요?` }));
       if (err.status === 423 && err.detail === 'CHAT_LOCKED') applyChat(false);
-      if (err.status === 409) st.current = null;
+      if (err.status === 409) { st.current = null; st.thread = null; }
       if (err.status !== 409) $('q-input').value = text;
     } finally {
       if (token === access) { st.sending = false; updateComposer(); paintDrafts(); }
