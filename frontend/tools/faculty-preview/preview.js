@@ -15,7 +15,9 @@ fetch('sample.json').then((r) => r.json()).then((data) => {
   let node;
   if (tab === 'students') node = F.students(data.students, { sessionId: id, sort: query.get('sort') || 'number', onlyAsked: false });
   else if (tab === 'student') node = F.student(data.student, { sessionId: id });
-  else if (tab === 'map') node = F.map(data.analysis, { order: query.get('order') || 'confusion' });
+  else if (tab === 'map') node = F.map(data.analysis, { order: query.get('order') || 'confusion',
+    loadQuestions: (page) => Promise.resolve(data.page_questions[page === null ? 'unknown' : String(page)] || { page, questions: [] }),
+    opened: new Set(query.get('open') ? query.get('open').split(',').map((v) => (v === 'unknown' ? null : Number(v))) : []), onOpen() {} });
   else if (tab === 'stats') node = F.stats(data.analysis, { curve: query.get('curve') === '1' });
   else if (tab === 'reviews') node = F.reviews(data.feedback);
   else node = F.overview({ analysis: data.analysis, feedback: data.feedback }, { sessionId: id, status: data.session.status });

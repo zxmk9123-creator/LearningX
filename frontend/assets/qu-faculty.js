@@ -184,9 +184,42 @@
   }
 
   /* ---------- 3 · 질문 지도 ---------- */
+  function pageQuestions(d) {
+    if (!d.questions.length) return empty('이 쪽에서 나온 질문이 없어요.');
+    return el('ul', { class: 'fd-pageqs-list' }, d.questions.map((q) => el('li', {},
+      el('div', { class: 'fd-pq-head' },
+        el('b', { text: q.name || (q.number ? `익명 ${q.number}번` : '익명') }),
+        q.first_level ? levelChip(q.first_level, q.final_level && q.final_level !== q.first_level ? `${LV[q.first_level]} → ${LV[q.final_level]}` : `${LV[q.first_level]} 질문`) : null,
+        el('span', { class: 'fd-chip', text: MOVE[q.movement] || '–' }),
+        q.rewrites ? el('span', { class: 'fd-chip', text: `${q.rewrites}번 고쳐 씀` }) : null,
+        q.stalled ? el('span', { class: 'fd-chip warn', text: `전진 못함 ${q.stalled}` }) : null,
+        !q.submitted ? el('span', { class: 'fd-chip warn', text: '아직 보내지 않음' }) : null,
+        q.hidden ? el('span', { class: 'fd-chip', text: '보드에서 숨김' }) : null),
+      el('div', { class: 'fd-pq-words' },
+        el('div', {}, el('small', { text: q.rewrites ? '처음 질문' : '질문' }), q.first),
+        q.rewrites ? el('div', { class: 'final' }, el('small', { text: '마지막 질문' }), q.final) : null))));
+  }
+
+  /** 질문 보기: 펼칠 때 그 쪽의 질문을 불러옵니다(loadQuestions(page) → 응답). */
+  function pageDetails(p, { loadQuestions, opened, onOpen }) {
+    const body = el('div', { class: 'fd-pageqs-body' });
+    const box = el('details', { class: 'fd-pageqs' }, el('summary', { text: `질문 ${p.questions}개 보기` }), body);
+    let loaded = false;
+    const open = () => {
+      if (loaded || !loadQuestions) return;
+      loaded = true;
+      body.replaceChildren(el('p', { class: 'fd-note', text: '불러오는 중…' }));
+      Promise.resolve(loadQuestions(p.page)).then((d) => body.replaceChildren(pageQuestions(d)),
+        () => { loaded = false; body.replaceChildren(el('p', { class: 'fd-note warn', text: '질문을 불러오지 못했어요. 다시 펼쳐 보세요.' })); });
+    };
+    box.addEventListener('toggle', () => { if (onOpen) onOpen(p.page, !!box.open); if (box.open) open(); });
+    if (opened && opened.has(p.page)) { box.setAttribute('open', ''); open(); }
+    return box;
+  }
+
   const ORDERS = [['confusion', '혼란 순'], ['curiosity', '호기심 순'], ['page', '수업 순']];
 
-  function map(a, { order = 'confusion', onOrder }) {
+  function map(a, { order = 'confusion', onOrder, loadQuestions, opened, onOpen }) {
     const pages = a.pages;
     const byPage = new Map(pages.pages.map((p) => [p.page, p]));
     let list;
@@ -222,7 +255,8 @@
             el('span', { text: `전진 못함 ${p.stalled}` }),
             el('span', { text: `막힌 질문 ${p.stuck_questions}` }),
             el('span', { text: `고쳐 씀 ${p.rewrites}` }),
-            el('span', { text: `깊은 질문 ${p.deep_questions}` }))));
+            el('span', { text: `깊은 질문 ${p.deep_questions}` })),
+          p.questions && loadQuestions ? pageDetails(p, { loadQuestions, opened, onOpen }) : null));
     };
     root.append(card(order === 'confusion' ? '헷갈려 한 쪽부터' : order === 'curiosity' ? '궁금해 한 쪽부터' : '수업 순서대로',
       order === 'confusion' ? '점수가 높은 쪽이 위' : order === 'curiosity' ? '질문이 많고 깊은 쪽이 위' : '교안 쪽 번호순, 쪽을 모르는 질문은 맨 아래',
