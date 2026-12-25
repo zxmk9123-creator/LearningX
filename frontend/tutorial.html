@@ -77,9 +77,10 @@
         <span id="question-count" class="muted"></span>
         <span class="question-chevron" aria-hidden="true">⌄</span>
       </summary>
-      <div class="stack" id="question-options"></div>
+      <p class="muted" id="question-batch-rule">교수자에게는 질문 한 개만 보낼 수 있어요. 한 번 보내면 바꿀 수 없으니 신중히 골라 주세요.</p>
+      <div class="stack" id="question-options" role="radiogroup" aria-label="교수자에게 보낼 질문"></div>
       <div class="row">
-        <button class="btn primary" type="button" id="question-batch-send" disabled>선택한 질문 보내기</button>
+        <button class="btn primary" type="button" id="question-batch-send" disabled>이 질문 보내기</button>
       </div>
       <p class="muted" id="question-batch-status" role="status"></p>
     </details>

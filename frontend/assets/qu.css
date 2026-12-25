@@ -419,7 +419,8 @@ html.live-view-expanded {overflow:hidden;}
 .question-selection details[open] .question-chevron { transform: rotate(180deg); }
 .question-selection .stack { max-height: 12rem; overflow-y: auto; margin-block: 0.5rem; }
 .question-option { border-block-end: 1px solid #e5e7eb; padding: 0.5rem; }
-.question-option label { display: flex; align-items: baseline; gap: 0.5rem; overflow-wrap: anywhere; }
+.question-option label { display: flex; flex-wrap: nowrap; align-items: baseline; gap: 0.5rem; overflow-wrap: anywhere; }
+.question-option input { flex: none; }
 .question-option p, #question-batch-status, #question-batch-rule { margin: 0.25rem 0; }
 #question-batch-status:empty { display: none; }
 

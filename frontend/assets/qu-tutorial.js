@@ -39,7 +39,7 @@
       follow_up: '언제나 그럴까요? 어떤 조건에서 그런지, 무엇을 기준으로 판단할지 물어보세요.' },
     deep: { gist: '조건이나 기준을 스스로 따지는 질문이에요.',
       answer: '교안만으로는 답이 하나로 정해지지 않아서 수업에서 함께 이야기하기 좋아요.',
-      follow_up: '이 질문을 골라 교수자에게 보내 볼까요?' },
+      follow_up: '기준을 바꾸면 판단도 달라질까요? 기준 하나를 정해 다시 물어보세요.' },
   };
   QU.tutorial = { judge, GOALS, METERS };
 
@@ -153,11 +153,11 @@
   document.addEventListener('tour:start', () => {
     touring = true;
     clear();
-    s.meters = METERS.mid;
+    s.meters = METERS.deep;
     s.count = 1;
-    mine(GOALS[1].example);
-    reply(REPLY.mid);
-    offer(GOALS[1].example);
+    mine(GOALS[2].example);
+    reply(REPLY.deep);
+    offer(GOALS[2].example);   // 보낼 수 있는 질문의 예시
     $('to-mine').hidden = false;
     $('ride').hidden = false;
     if (document.body.classList.contains('tab-ask')) mountRide();
@@ -176,12 +176,12 @@
   $('tut-example').addEventListener('click', () => { input.value = GOALS[Math.min(s.best, 2)].example; help.sent(); paint(); input.focus(); });
   function paint() {
     const done = s.best >= 3;
-    $('tut-goal').textContent = s.sent ? '연습을 마쳤어요.' : done ? '이제 아래에서 질문을 골라 보내 보세요.' : GOALS[s.best].text;
+    $('tut-goal').textContent = s.sent ? '연습을 마쳤어요.' : done ? '이제 아래에서 질문을 하나 골라 보내 보세요.' : GOALS[s.best].text;
     $('tut-goal').hidden = touring;
     $('tut-example').hidden = done;
     $('send').disabled = s.busy || !input.value.trim();
     const boxes = $('question-options').querySelectorAll('input');
-    $('question-count').textContent = `${boxes.length}개`;
+    $('question-count').textContent = `보낼 수 있는 질문 ${boxes.length}개`;
     $('question-batch-send').disabled = ![...boxes].some((b) => b.checked);
     $('ride-chip').textContent = `${s.meters} m`;
     $('ride-chip').hidden = false;
@@ -223,20 +223,22 @@
     if (ride) ride.advance({ type: 'advance', tier: result.level, meters_gained: gained, journey: { meters: s.meters, questions: s.count, goal: 10, arrived: false }, arrive: false });
     s.best = Math.max(s.best, RANK[result.level]);
     reply(REPLY[result.level]);
-    if (result.level !== 'shallow') offer(text);   // 뜻만 묻는 질문은 수업에서도 다듬은 뒤에 목록에 올라간다
+    if (result.level === 'deep') offer(text);   // 수업의 목록과 같은 규칙(qu-student.js의 sendable). 수업에서는 서버가 적합성도 본다
   }
   function offer(text) {
-    $('question-options').append(el('div', { class: 'question-option' }, el('label', {}, el('input', { type: 'checkbox', onchange: paint }), el('span', { text }))));
+    if (s.sent) return;   // 수업에서도 한 번 보내면 목록이 다시 열리지 않는다
+    const list = $('question-options');
+    list.append(el('div', { class: 'question-option' }, el('label', { class: 'row' },
+      el('input', { id: `pick-${list.childElementCount}`, type: 'radio', name: 'question-pick', onchange: paint }), el('span', { text }))));
     $('question-selection').hidden = false;
     $('question-disclosure').open = true;
   }
   $('question-batch-send').addEventListener('click', () => {
-    const chosen = [...$('question-options').querySelectorAll('input:checked')];
-    if (!chosen.length) return;
-    chosen.forEach((box) => box.closest('.question-option').remove());
-    $('question-selection').hidden = !$('question-options').childElementCount;
+    if (!$('question-options').querySelector('input:checked')) return;
+    $('question-options').replaceChildren();
+    $('question-selection').hidden = true;
     s.sent = true;
-    coach(el('span', { text: `질문 ${chosen.length}개를 골랐어요. 연습이라 실제로 보내지는 않았어요. 연습에서 ${s.meters} m를 달렸어요.` }),
+    coach(el('span', { text: `질문을 골랐어요. 연습이라 실제로 보내지는 않았어요. 수업에서는 한 번 보내면 바꿀 수 없어요. 연습에서 ${s.meters} m를 달렸어요.` }),
       el('div', { class: 'row' }, el('a', { class: 'btn primary', href: 'student.html', text: '수업 코드로 입장하기' }),
         el('button', { class: 'btn', type: 'button', text: '가이드 다시 보기', onclick: () => QU.tour.start() })));
     paint();

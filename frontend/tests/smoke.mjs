@@ -65,6 +65,22 @@ assert.match(entry,/teacher\.html/);
   }
   console.log('OK: the guide tour points at controls that exist on both screens');
 }
+// 연습은 수업과 같은 전송 규칙을 가르친다: 같은 요소, 깊은 질문만, 하나만, 한 번만.
+{ const read=file=>fs.readFileSync(path.join(root,file),'utf8');
+  const [student,tutorial,tutorialJs,studentJs,tourJs]=['student.html','tutorial.html','assets/qu-tutorial.js','assets/qu-student.js','assets/qu-tour.js'].map(read);
+  for(const id of ['question-selection','question-disclosure','question-summary','question-count','question-batch-rule','question-options','question-batch-send','question-batch-status','to-mine','ride','ride-chip','q-input','composer','send','thread']){
+    assert.ok(student.includes(`id="${id}"`),`student.html: #${id}`);
+    assert.ok(tutorial.includes(`id="${id}"`),`tutorial.html: #${id}`);
+  }
+  const line=(html,id)=>html.match(new RegExp(`<[^>]*id="${id}"[^>]*>[^<]*`))[0];
+  for(const id of ['question-selection-title','question-batch-rule','question-options','question-batch-send'])assert.equal(line(tutorial,id),line(student,id),`#${id} reads the same in class and in practice`);
+  assert.ok(!/type: 'checkbox'/.test(tutorialJs)&&/type: 'radio'/.test(tutorialJs),'tutorial: one pick only');
+  assert.match(tutorialJs,/result\.level === 'deep'\) offer\(/,'tutorial: only what the class would offer');
+  assert.ok(!/깊은 질문 \$\{/.test(tutorialJs+studentJs),'no level words in the student list');
+  assert.ok(!tourJs.includes('보내지 않은 질문도 교수자의 수업 분석에 들어가요'),'old claim removed');
+  assert.ok(!tourJs.includes('교수자가 허용한 쪽'),'no page permission wording');
+  console.log('OK: the practice teaches the same one-question send rule as the class');
+}
 // 되묻는 말 안내: 두 화면에 있고, 끝나는 때가 서버의 도착 규칙과 같다.
 { const ctx={window:{}};
   vm.runInNewContext(fs.readFileSync(path.join(root,'assets/qu-followup.js'),'utf8'),ctx);
