@@ -120,7 +120,7 @@
       requestAnimationFrame(() => liveView?.resize());
     } else {
       browse.open = true;
-      showBrowsePage(browse.pages.includes(browse.page) || browse.page === browse.live ? browse.page : (browse.live ?? nearestBrowsePage(browse.page)));
+      showBrowsePage(browse.page ?? browse.live ?? (browse.total ? 1 : null));
     }
     if (scroll) window.scrollTo(0, 0);
   }
@@ -197,7 +197,8 @@
     liveView = null;
     if (expanded()) collapseSlide();
     slidePanel.hidden = true;
-    applyBrowse([]);
+    browse.total = 0;
+    syncBrowseControls();
   }
 
   function scrollThread() {
@@ -762,19 +763,20 @@
     browse.page = null;
     tabs.current = 'live';
     showTabs();
-    applyBrowse(st.session.browse_pages || []);
+    browse.total = initial?.slide?.total || 0;
+    syncBrowseControls();
     liveView = window.QU.createLiveView({
       api, session: st.session.id, panel: $('student-slide'), initial,
       askable: false,
-      onState: ({status, chat_open: open, browse_pages: pages, slide}) => {
+      onState: ({status, chat_open: open, slide}) => {
         if (slide?.page) {
           const moved = browse.live != null && (slide.page !== browse.live || slide.version !== browse.liveVersion);
           browse.live = slide.page;
+          if (slide.total) browse.total = slide.total;
           browse.liveVersion = slide.version || browse.liveVersion;
           syncBrowseControls();
           if (moved && tabs.current === 'ask') { $('tab-live-dot').hidden = false; browse.unseen = true; }
         }
-        if (Array.isArray(pages)) applyBrowse(pages);
         if (typeof open === 'boolean' && open !== chatOpen()) applyChat(open);
         if (status && status !== st.session.status) applyStatus(status);
       },
@@ -1070,23 +1072,11 @@
   });
   $('to-mine').addEventListener('click', () => showDashboard());
 
-  /* ---------- 교안 넘겨보기 (교수자가 연 쪽만) ---------- */
-  const browse = { pages: [], page: null, live: null, liveVersion: null, open: false, request: 0, unseen: false, frame: null };
+  /* ---------- 교안 넘겨보기 (모든 쪽, 교수자 허용 없이) ---------- */
+  const browse = { total: 0, page: null, live: null, liveVersion: null, open: false, request: 0, unseen: false, frame: null };
 
-  // Pages the student can open: those the teacher released plus the one being shared right now.
-  const browsable = () => {
-    const all = new Set(browse.pages);
-    if (browse.live != null) all.add(browse.live);
-    return [...all].sort((x, y) => x - y);
-  };
-
-  function applyBrowse(pages) {
-    const same = pages.length === browse.pages.length && pages.every((p, i) => p === browse.pages[i]);
-    if (same) return;
-    browse.pages = pages.slice();
-    syncBrowseControls();
-    if (browse.open && !browsable().includes(browse.page)) showBrowsePage(nearestBrowsePage(browse.page));
-  }
+  // Every page of the lesson opens, whatever the teacher is showing; the live slide's total says how many.
+  const browsable = () => Array.from({ length: browse.total }, (_, i) => i + 1);
 
   function syncBrowseControls() {
     const list = browsable();
@@ -1097,13 +1087,6 @@
     $('browse-prev').disabled = index <= 0;
     $('browse-next').disabled = index < 0 || index >= list.length - 1;
     $('browse-live').hidden = browse.live == null || browse.live === browse.page;
-  }
-
-  function nearestBrowsePage(target) {
-    const list = browsable();
-    if (!list.length) return null;
-    if (target == null) return list[0];
-    return list.reduce((best, p) => Math.abs(p - target) < Math.abs(best - target) ? p : best, list[0]);
   }
 
   async function showBrowsePage(page) {
@@ -1117,10 +1100,9 @@
     $('browse-ask').disabled = true;
     $('browse-status').textContent = `${page}쪽을 불러오는 중…`;
     try {
-      const released = browse.pages.includes(page);
-      const url = released || browse.liveVersion == null
-        ? `/v1/sessions/${st.session.id}/browse/${page}`
-        : `/v1/sessions/${st.session.id}/live/page/${encodeURIComponent(browse.liveVersion)}?page=${page}`;
+      const url = page === browse.live && browse.liveVersion != null
+        ? `/v1/sessions/${st.session.id}/live/page/${encodeURIComponent(browse.liveVersion)}?page=${page}`
+        : `/v1/sessions/${st.session.id}/browse/${page}`;
       const bytes = await api(url, { raw: true }).then(r => r.arrayBuffer());
       if (request !== browse.request) return;
       const width = Math.max(240, view.clientWidth - 24);
@@ -1135,7 +1117,7 @@
     } catch (err) {
       if (request !== browse.request) return;
       view.replaceChildren();
-      $('browse-status').textContent = err.status === 403 ? '교수자가 이 쪽의 열람을 닫았어요.'
+      $('browse-status').textContent = err.status === 404 ? '없는 쪽이에요.'
         : err.status === 409 ? '이 쪽은 더 이상 열람할 수 없어요.' : '교안을 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.';
     }
   }
@@ -1206,7 +1188,6 @@
     if (!st.session || !token) return;
     try {
       const s = await api(`/v1/sessions/${st.session.id}`);
-      if (Array.isArray(s.browse_pages)) applyBrowse(s.browse_pages);
       if (s.chat_open !== chatOpen()) applyChat(s.chat_open === true);
       if (s.status !== st.session.status) applyStatus(s.status);
     } catch (_) { /* transient; next tick retries */ }

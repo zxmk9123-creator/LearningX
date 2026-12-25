@@ -881,7 +881,6 @@
     toggle.className = s.chat_open ? 'btn block' : 'btn primary block';
     toggle.setAttribute('aria-pressed', String(!!s.chat_open));
     $('chat-state').textContent = s.chat_open ? '열림' : '잠김';
-    paintBrowse(s.browse_pages || []);
     $('chat-hint').textContent = s.chat_open ? '학생이 질문을 쓰고 AI 코칭을 받을 수 있어요. 닫으면 새 질문과 전송이 멈춰요.'
       : '질문 시간이 되면 열어 주세요. 열기 전에는 학생이 교안만 볼 수 있어요.';
   }
@@ -988,83 +987,6 @@
   async function act(path) {
     try { await api(path, { method: 'POST' }); await refreshBoard(); } catch (err) { globalError(err); }
   }
-
-  /* 학생 교안 열람 허용 쪽 */
-  function formatPages(pages) {
-    const parts = [];
-    for (let i = 0; i < pages.length; i++) {
-      let j = i;
-      while (j + 1 < pages.length && pages[j + 1] === pages[j] + 1) j++;
-      parts.push(j > i ? `${pages[i]}-${pages[j]}` : String(pages[i]));
-      i = j;
-    }
-    return parts.join(', ');
-  }
-
-  function parsePages(text) {
-    const pages = new Set();
-    for (const token of text.split(/[,\s]+/).filter(Boolean)) {
-      const m = token.match(/^(\d{1,5})(?:[-~](\d{1,5}))?$/);
-      if (!m) return { error: `“${token}”은(는) 쪽 번호로 읽을 수 없어요. 예: 1-5, 8` };
-      const a = Number(m[1]); const b = m[2] ? Number(m[2]) : a;
-      if (!a || !b || b < a) return { error: `“${token}”의 범위를 확인해 주세요.` };
-      if (b - a > 2000 || pages.size + (b - a) > 2000) return { error: '한 번에 2,000쪽까지 열 수 있어요.' };
-      for (let p = a; p <= b; p++) pages.add(p);
-    }
-    return { pages: [...pages].sort((x, y) => x - y) };
-  }
-
-  function paintBrowse(pages) {
-    const input = $('browse-pages');
-    $('browse-state').textContent = pages.length ? `${pages.length}쪽 허용` : '허용 안 함';
-    const shown = formatPages(pages);
-    if (document.activeElement !== input && input.dataset.dirty !== '1') input.value = shown;
-    input.dataset.saved = shown;
-  }
-
-  async function saveBrowse(body, btn) {
-    const s = state.live.session;
-    setError($('browse-hint'), null);
-    busy(btn, true, '적용 중…');
-    try {
-      const updated = await api(`/v1/sessions/${s.id}/browse`, { method: 'PUT', body });
-      Object.assign(state.live.session, updated);
-      $('browse-pages').dataset.dirty = '';
-      busy(btn, false);
-      paintBrowse(updated.browse_pages);
-      $('browse-pages').value = formatPages(updated.browse_pages);
-      $('browse-hint').className = 'sub';
-      $('browse-hint').textContent = updated.browse_pages.length
-        ? `학생이 ${formatPages(updated.browse_pages)}쪽을 넘겨볼 수 있어요.` : '학생 교안 열람을 모두 닫았어요.';
-      $('browse-hint').hidden = false;
-    } catch (err) {
-      busy(btn, false);
-      if (err.status === 409 && body.upto_current) {
-        $('browse-hint').className = 'sub error';
-        $('browse-hint').textContent = '아직 송출 중인 쪽이 없어요. 교안을 송출한 뒤 다시 눌러 주세요.';
-        $('browse-hint').hidden = false;
-        return;
-      }
-      const outside = err.status === 422 && err.detail?.pages;
-      $('browse-hint').className = 'sub error';
-      $('browse-hint').textContent = outside ? `${outside.join(', ')}쪽은 없거나 숨긴 쪽이라 열 수 없어요.` : (err.message || '적용하지 못했어요.');
-      $('browse-hint').hidden = false;
-    }
-  }
-
-  $('browse-pages').addEventListener('input', () => { $('browse-pages').dataset.dirty = '1'; });
-  $('browse-form').addEventListener('submit', (e) => {
-    e.preventDefault();
-    const parsed = parsePages($('browse-pages').value.trim());
-    if (parsed.error) {
-      $('browse-hint').className = 'sub error'; $('browse-hint').textContent = parsed.error; $('browse-hint').hidden = false;
-      return;
-    }
-    saveBrowse({ pages: parsed.pages }, $('browse-save'));
-  });
-  $('browse-current').addEventListener('click', () => saveBrowse({ upto_current: true }, $('browse-current')));
-  $('browse-all').addEventListener('click', () => saveBrowse({ all: true }, $('browse-all')));
-  $('browse-clear').addEventListener('click', () => saveBrowse({ pages: [] }, $('browse-clear')));
 
   $('chat-toggle').addEventListener('click', async () => {
     const s = state.live.session;
@@ -1218,6 +1140,10 @@
     return api(`${base}/analysis`).then((x) => { d.analysis = x; });   // map, stats
   }
 
+  // What a tab shows is already in hand when an earlier tab of the same class loaded it.
+  const dashHas = (d) => (d.tab === 'overview' ? d.analysis && d.feedback : d.tab === 'reviews' ? d.feedback : d.analysis);
+  const dashKey = (d) => JSON.stringify([d.tab, d.session.status, d.analysis, d.feedback]);
+
   function dashPaint(d) {
     const view = $('fd-view');
     const again = () => dashPaint(d);
@@ -1244,7 +1170,7 @@
     const [session] = await Promise.all([api(`/v1/sessions/${d.id}`), dashLoad(d)]);
     if (state.dash !== d) return;
     d.session = session;
-    const key = JSON.stringify([d.tab, session.status, d.analysis, d.feedback]);
+    const key = dashKey(d);
     dashStatus(d);
     if (!force && key === d.key) return;
     d.key = key;
@@ -1254,24 +1180,34 @@
   async function renderDashboard(sessionId, tab, num) {
     const tabs = F.TABS.map(([k]) => k);
     tab = tabs.includes(tab) ? tab : 'overview';
-    const session = await api(`/v1/sessions/${sessionId}`);
     const prev = state.dash && state.dash.id === sessionId ? state.dash : null;
+    // Moving between tabs of the same class keeps what was loaded, so the next tab appears at once.
+    const session = prev ? prev.session : await api(`/v1/sessions/${sessionId}`);
     const d = state.dash = {
       id: sessionId, session, tab,
       order: prev ? prev.order : 'confusion', curve: prev ? prev.curve : false, key: null,
       opened: prev ? prev.opened : new Set(),   // slide pages whose question list is open
+      analysis: prev ? prev.analysis : null, feedback: prev ? prev.feedback : null,
     };
+    const cached = !!dashHas(d);
     header({ crumb: session.course_title, back: true });
     screen('dashboard');
     $('fd-sub').textContent = [`${F.when(session.created_at)} 수업`, `입장 ${session.participants}명`].filter(Boolean).join(' · ');
     $('fd-live').href = `#live/${sessionId}`;
-    $('fd-capture').disabled = true;
+    $('fd-capture').disabled = !cached;
     captureNote('');
     $('fd-tabs').replaceChildren(...F.TABS.map(([k, label]) => el('a', {
       href: `#${dashPath(sessionId, k)}`, text: label, 'aria-current': k === tab ? 'page' : null })));
-    $('fd-view').replaceChildren(el('div', { class: 'fd-card' }, el('div', { class: 'progress indeterminate grow' }, el('span'))));
     dashStatus(d);
-    await dashRefresh(d, true);
+    if (cached) {
+      d.key = dashKey(d);
+      dashPaint(d);
+      // A class that is over no longer changes; a running one catches up quietly.
+      if (session.status !== 'CLOSED') dashRefresh(d, false).catch(() => {});
+    } else {
+      $('fd-view').replaceChildren(el('div', { class: 'fd-card' }, el('div', { class: 'progress indeterminate grow' }, el('span'))));
+      await dashRefresh(d, true);
+    }
     if (state.dash !== d) return;
     if (session.status !== 'CLOSED') {
       state.dashTimer = setInterval(() => {
