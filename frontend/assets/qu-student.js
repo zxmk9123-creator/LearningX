@@ -397,7 +397,6 @@
   /* ride:end */
 
   /* ---------- 교수자에게 보낼 질문 ---------- */
-  const DRAFT_LIMIT = 20;
   const EDIT_MULTIPLE_WARNING = '다듬기는 한 번에 하나만 가능해요. 질문을 하나만 선택해 주세요.';
   const REJECTION_MESSAGE = '반응만 적기보다 수업에서 궁금하거나 더 알아보고 싶은 내용을 적어 주세요.';
   let retryText = null;   // set by the "다시 보내기" button: the next send repeats this text and draws no second bubble
@@ -415,25 +414,29 @@
   // Faculty hold the chat: it stays locked until the teacher opens it at question time.
   const chatOpen = () => st.session?.chat_open === true;
   const openForQuestions = () => st.session?.status === 'OPEN' && chatOpen();
+  // One question per class goes to the teacher, and it is final: once one is sent the list closes.
+  // Only a question the server marks as sendable (deep + eligible) is offered; the screen never names a level.
+  const alreadySent = () => st.sentCount > 0;
+  const sendable = draft => draft.deep === true && draft.suitability?.status === 'eligible';
   function selectable(draft) {
-    return openForQuestions() && draft.revision_id && draft.suitability?.status === 'eligible';
+    return openForQuestions() && !alreadySent() && draft.revision_id && sendable(draft);
   }
 
   function updateBatchButton() {
     const button = $('question-batch-send');
     button.disabled = !openForQuestions() || st.sending || batchSending || !selected.size;
-    button.textContent = batchSending ? '보내는 중…' : '선택한 질문 보내기';
+    button.textContent = batchSending ? '보내는 중…' : '이 질문 보내기';
     $('question-new').disabled = $('question-edit').disabled = !openForQuestions() || st.sending || batchSending;
   }
 
   function paintDrafts() {
-    const visible = [...drafts.values()].filter(draft => draft.suitability?.status === 'eligible');
+    const visible = alreadySent() ? [] : [...drafts.values()].filter(sendable);
     for (const [id, revision] of selected) {
       const draft = drafts.get(id);
       if (!draft || !selectable(draft) || draft.revision_id !== revision) selected.delete(id);
     }
     $('question-selection').hidden = !batchSupported || !visible.length;
-    $('question-count').textContent = `${visible.length}개`;
+    $('question-count').textContent = `보낼 수 있는 질문 ${visible.length}개`;
     if (!visible.length) $('question-disclosure').open = false;
     const list = $('question-options');
     const focused = list.contains(document.activeElement) ? document.activeElement.id : '';
@@ -441,18 +444,14 @@
     const cards = visible.map(draft => {
       const {id, revision_id} = draft;
       const checkbox = el('input', {
-        id: 'pick-' + id, type: 'checkbox', checked: selected.has(id),
+        id: 'pick-' + id, type: 'radio', name: 'question-pick', checked: selected.has(id),
         disabled: !selectable(draft) || batchSending,
-        'aria-label': '보낼 질문 선택: ' + draft.text,
+        'aria-label': '교수자에게 보낼 질문 선택: ' + draft.text,
         onchange: event => {
-          if (event.target.checked && selected.size >= DRAFT_LIMIT) {
-            event.target.checked = false;
-            $('question-batch-status').textContent = '한 번에 20개까지 보낼 수 있어요.';
-          } else {
-            if (event.target.checked) selected.set(id, revision_id);
-            else selected.delete(id);
-            $('question-batch-status').textContent = '';
-          }
+          if (!event.target.checked) return;
+          selected.clear();               // one question only
+          selected.set(id, revision_id);
+          $('question-batch-status').textContent = '';
           updateBatchButton();
         },
       });
@@ -621,7 +620,7 @@
       }
       st.sentCount += data.submitted.length;
       const last = data.submitted[data.submitted.length - 1];
-      coachMsg(el('span', {text: `선택한 질문 ${data.submitted.length}개를 교수자에게 보냈어요. `},
+      coachMsg(el('span', {text: '선택한 질문을 교수자에게 보냈어요. 이번 수업에서는 더 보낼 수 없어요. '},
         last ? el('button', {class: 'btn sm', type: 'button', text: '내 질문 전체 분석 보기',
           onclick: () => showDashboard()}) : null));
     } catch (err) {
@@ -778,10 +777,6 @@
         if (Array.isArray(pages)) applyBrowse(pages);
         if (typeof open === 'boolean' && open !== chatOpen()) applyChat(open);
         if (status && status !== st.session.status) applyStatus(status);
-      },
-      onQuestion: async (id) => {
-        await showDashboard();
-        document.getElementById('my-indexed-' + id)?.scrollIntoView({block: 'center'});
       },
     });
   }
@@ -953,7 +948,7 @@
     card.replaceChildren(...[
       el('b', { text: res.text }),
       res.original && res.original !== res.text ? el('span', { class: 'muted', text: `처음 질문: ${res.original}` }) : null].filter(Boolean));
-    $('sent-dashboard').textContent = `내 질문 ${st.sentCount}개 전체 분석 보기`;
+    $('sent-dashboard').textContent = '내 질문 전체 분석 보기';
     $('ask-another').disabled = !openForQuestions();
   }
   $('ask-another').addEventListener('click', () => { showScreen('coach'); resetThread(); });

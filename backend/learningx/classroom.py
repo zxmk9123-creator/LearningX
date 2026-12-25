@@ -1815,7 +1815,8 @@ def _question_response(db, row):
     return {"id": row.id,
             "coaching": None if blocked or waiting else _student_coaching(coaching),
             "message": fit.REJECTION_MESSAGE if blocked else None, "starter": starter,
-            "revision_id": head.revision_id if head else None, "suitability": state}
+            "revision_id": head.revision_id if head else None, "suitability": state,
+            "deep": row.level == "deep"}
 
 
 @router.post("/sessions/{session_id}/questions", status_code=201)
@@ -1945,6 +1946,18 @@ def recheck_suitability(row_id: str, data: SuitabilityRecheck, background_tasks:
     return {"id": row.id, "revision_id": head.revision_id, "suitability": fit.effective_check(row.latest_text, check, policy, anchored=fit.has_anchor(db, row.id))}
 
 
+# Product rule (v3 student screen): a student sends one deep question per class, and it is final.
+# One switch so tests that seed many sent questions, or an emergency rollback, can turn it off.
+SEND_ONE_DEEP = True
+
+
+def _sent_one_already(db, row) -> bool:
+    """True when this student has already sent another question in this class."""
+    return db.query(SessionQuestion.id).filter(
+        SessionQuestion.session_id == row.session_id, SessionQuestion.student_id == row.student_id,
+        SessionQuestion.submitted.is_(True), SessionQuestion.id != row.id).first() is not None
+
+
 def _submit_problem(db, row, revision_id, policy):
     """Validate the current revision using the same decision exposed to students."""
     if row.submitted:
@@ -1953,6 +1966,10 @@ def _submit_problem(db, row, revision_id, policy):
     current_revision = head.revision_id if head else fit.legacy_revision(row.id)
     if revision_id is not None and revision_id != current_revision:
         return "stale_revision"
+    if SEND_ONE_DEEP and row.level != "deep":
+        return "not_deep"       # only a deep question can be sent to the teacher
+    if SEND_ONE_DEEP and _sent_one_already(db, row):
+        return "one_per_class"  # one question per student per class, and it is final
     state = fit.effective_check(row.latest_text, check, policy, anchored=fit.has_anchor(db, row.id))
     if state["status"] == "needs_revision":
         return "not_eligible"
@@ -2004,6 +2021,8 @@ def submit_batch(session_id: str, data: SubmitBatchIn, db: Session = Depends(ses
         if json.loads(replay.items_json) != items:
             raise HTTPException(409, {"code": "request_id_reused"})
         return json.loads(replay.response_json)
+    if SEND_ONE_DEEP and len(data.items) != 1:
+        raise HTTPException(409, {"code": "one_question_only"})
     ids = sorted(item.question_id for item in data.items)
     rows = {r.id: r for r in db.query(SessionQuestion).filter(SessionQuestion.id.in_(ids))
             .order_by(SessionQuestion.id).with_for_update()}
@@ -2055,6 +2074,7 @@ def mine(session_id: str, db: Session = Depends(session), user: User = Depends(a
             "original": originals[row.question_id] if not blocked else None,
             "submitted": row.submitted, "submitted_at": _iso(row.submitted_at),
             "revision_id": revision_id, "suitability": state,
+            "deep": row.level == "deep",
             "message": fit.REJECTION_MESSAGE if blocked else None,
             "coaching": _student_coaching(json.loads(row.latest_coaching_json)) if show_coaching else None,
         })

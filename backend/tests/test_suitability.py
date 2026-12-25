@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 
 from learningx import engine_adapter as nit
 from learningx import suitability as fit
+from learningx import classroom
 from learningx.api import app
 try:
     from judge_stub import model_judges  # noqa: F401  (also installs the offline default judgment for the tests)
@@ -76,6 +77,7 @@ class SuitabilityTests(unittest.TestCase):
         cls.client.__exit__(None, None, None)
 
     def setUp(self):
+        self.enterContext(patch.object(classroom, "SEND_ONE_DEEP", False))  # these tests seed many sent questions
         self.patches = [patch.object(fit, "RETRY_BACKOFF_SECONDS", (0, 0, 0)),
                         patch.dict(os.environ, {"NIT_QUESTION_SUITABILITY_ENFORCE": "", "NIT_WORKER_BACKEND": ""})]
         for p in self.patches:

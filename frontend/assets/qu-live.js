@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  const {el, LEVEL, liveMark, liveTimingEnabled, liveProtocol} = window.QU;
+  const {el, liveMark, liveTimingEnabled, liveProtocol} = window.QU;
   const pdfBase = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.624/';
   let pdfLibrary;
   let pdfWorker;
@@ -151,7 +151,6 @@
   window.QU.createLiveView = ({api, session, panel, faculty = false, askable = !faculty, initial, localFile, onState, onQuestion, onAnchor}) => {
     const page = panel.querySelector('[data-live-page]');
     const content = panel.querySelector('[data-live-content]');
-    const index = panel.querySelector('[data-live-index]');
     const status = panel.querySelector('[data-live-status]');
     const path = '/v1/sessions/' + encodeURIComponent(session) + '/live';
     const frames = new Map();
@@ -169,7 +168,6 @@
     let displayed = null;
     let stopped = false;
     let timer;
-    let indexKey = '';
     let stamp;
     let indexVersion;
     let items = initial?.index ?? [];
@@ -208,7 +206,6 @@
     const actions = panel.querySelector('[data-live-actions]');
     const feedback = panel.querySelector('[data-live-feedback]');
     const askButton = panel.querySelector('[data-live-ask]');
-    const strip = panel.querySelector('[data-live-strip]');
     let picked;
     let marksKey = '';
     let open = initial?.status === 'OPEN';
@@ -339,30 +336,6 @@
 
     function paintIndex() {
       const visible = items.filter(item => item.page === displayed);
-      const key = JSON.stringify([displayed, visible, strip ? items.map(({id, level, page}) => [id, level, page]) : null]);
-      if (key !== indexKey) {
-        indexKey = key;
-        index.replaceChildren(...visible.map((item, number) => el('button', {
-          type: 'button', class: 'live-tab ' + item.level,
-          'aria-label': LEVEL[item.level] + ' 질문: ' + (item.text || ''),
-          onclick: () => onQuestion(item.id)
-        }, el('span', {class: 'live-tab-label', text: (number + 1) + ' · ' + LEVEL[item.level]}),
-        el('span', {class: 'live-tab-number', text: number + 1, 'aria-hidden': 'true'}),
-        el('span', {class: 'live-tab-preview'},
-          item.anchor?.quote ? el('small', {'data-copy-protected': true, text: '“' + item.anchor.quote + '”'}) : null,
-          el('span', {text: item.text || LEVEL[item.level] + ' 질문'})))));
-        if (strip) {
-          const groups = new Map();
-          for (const item of items) {
-            if (!groups.has(item.page)) groups.set(item.page, []);
-            groups.get(item.page).push(item);
-          }
-          strip.replaceChildren(...Array.from(groups).sort(([a], [b]) => a - b).map(([number, questions]) =>
-            el('div', {class: 'live-strip-page'}, el('span', {text: number + '쪽'}),
-              ...questions.map(item => el('button', {type: 'button', class: 'live-tab ' + item.level,
-                'aria-label': number + '쪽 ' + LEVEL[item.level] + ' 질문', onclick: () => onQuestion(item.id)})))));
-        }
-      }
       const markState = JSON.stringify([displayed, slide?.version, picked, visible.map(item => [item.id, item.level, item.anchor])]);
       const frame = content.querySelector('.live-pdf');
       if (askButton) askButton.disabled = !displayed || !open;
@@ -698,7 +671,6 @@
       if (!faculty) {
         displayed = null;
         content.replaceChildren();
-        index?.replaceChildren();
         page.textContent = '송출 종료';
       }
       clearTimeout(timer);
@@ -738,7 +710,6 @@
     panel.hidden = false;
     page.textContent = '송출 대기';
     content.replaceChildren();
-    index.replaceChildren();
     status.textContent = '교안 화면을 준비하는 중입니다.';
     if (slide && (!faculty || !localFile)) follow(slide);
     tick();

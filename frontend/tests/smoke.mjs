@@ -655,7 +655,7 @@ console.log('OK: API origin confinement protects invite codes and tokens');
 }
 
 {
- const start = quStudent.indexOf('  const DRAFT_LIMIT =');
+ const start = quStudent.indexOf('  const EDIT_MULTIPLE_WARNING =');
  const end = quStudent.indexOf('  /* ---------- 입장', start);
  const elements = new Map();
  const el = (tag, attrs = {}, ...kids) => ({
@@ -687,24 +687,25 @@ console.log('OK: API origin confinement protects invite codes and tokens');
  });
  vm.runInContext(quStudent.slice(start, end) + `
    batchSupported = true;
-   for (const [id, status] of [['a','eligible'],['b','eligible'],['c','needs_revision'],['d','pending']]) {
-    drafts.set(id, {id, text: id, revision_id: 'rev-' + id, suitability: {status, primary_reason: 'off_topic'}});
+   for (const [id, status, deep] of [['a','eligible',true],['b','eligible',true],['c','needs_revision',true],['d','pending',true],['e','eligible',false]]) {
+    drafts.set(id, {id, text: id, revision_id: 'rev-' + id, deep, suitability: {status, primary_reason: 'off_topic'}});
    }
    paintDrafts();`, ctx);
  const boxes = () => $('question-options').kids.map(card => card.kids[0].kids[0]);
  assert.deepEqual(Array.from(boxes(), box => box.disabled), [false, false]);
  for (const box of boxes().slice(0,2)) box.attrs.onchange({target:{checked:true}});
- assert.equal($('question-batch-send').textContent, '선택한 질문 보내기');
- $('question-edit').click();
- assert.match($('question-batch-status').textContent, /다듬기는 한 번에 하나만/);
- assert.equal(ctx.st.current, undefined, 'selecting multiple questions aborts editing');
+ assert.equal($('question-batch-send').textContent, '이 질문 보내기');
+ assert.equal($('question-count').textContent, '보낼 수 있는 질문 2개', 'only sendable (deep + eligible) drafts are offered');
+ assert.deepEqual(Array.from(boxes(), box => box.attrs.type), ['radio', 'radio'], 'one question only');
+ assert.deepEqual(Array.from(vm.runInContext('Array.from(selected.keys())', ctx)), ['b'], 'picking a second question replaces the first');
  await $('question-batch-send').click();
  await $('question-batch-send').click();
  assert.equal(requests[0].path, '/v1/sessions/class/questions/submit-batch');
  assert.equal(JSON.stringify(requests[0].body), JSON.stringify(requests[1].body));
- assert.deepEqual(Array.from(requests[1].body.items, item => item.revision_id), ['rev-a','rev-b']);
+ assert.deepEqual(Array.from(requests[1].body.items, item => item.revision_id), ['rev-b']);
  assert.deepEqual(Array.from(boxes(), box => box.attrs.id), []);
- assert.equal(ctx.st.sentCount, 2);
+ assert.equal(ctx.st.sentCount, 1);
+ assert.equal($('question-selection').hidden, true, 'once one is sent the list closes');
  replies.length = 0;
  await ctx.refreshDrafts();
  assert.equal($('question-options').kids.length, 0);
@@ -715,7 +716,7 @@ console.log('OK: API origin confinement protects invite codes and tokens');
  assert.equal(replies[0][0].kids[1].attrs.text, '반응만 적기보다 수업에서 궁금하거나 더 알아보고 싶은 내용을 적어 주세요.');
  await ctx.refreshDrafts();
  assert.equal(replies.length, 1, 'a subsequent poll does not repeat the rejection');
- console.log('OK: eligible drafts submit together, blocked and pending drafts stay out of the list, and network retries retain the batch ID');
+ console.log('OK: one sendable draft is chosen and submitted, other drafts stay out of the list, and network retries retain the batch ID');
 }
 
 {
@@ -1369,30 +1370,29 @@ console.log('OK: API origin confinement protects invite codes and tokens');
  const text = box.textContent;
  assert.ok(text.includes('내 질문 전체 분석') && text.includes('생물 · 수업 중'), 'title and class');
  assert.ok(text.includes('한눈에 보기') && text.includes('2 / 10') && text.includes('8번 더 하면 도착해요'), 'summary with the way to the arrival');
- assert.ok(text.includes('질문 1') && text.includes('질문 2') && text.includes('질문 3'), 'every question on the one page');
- assert.ok(text.includes('3쪽 · 전송됨') && text.includes('수업이 끝나 보내지 못함') === false && text.includes('작성 중'), 'sent state per question while the class is open');
- assert.ok(text.includes('더 깊어졌어요') && text.includes('깊이를 지켰어요'), 'change per question, worded by the server');
- // the tag is the server's wording only: an older response with no label draws none, and a single question never claims one
- const oldShape = new FakeNode('div');
- win.QU.dashboard.renderOverview(oldShape, { ...data, groups: data.groups.map((g) => ({ ...g, change_label: undefined })) }, {});
- assert.ok(!oldShape.textContent.includes('깊이를 지켰어요') && !oldShape.textContent.includes('더 깊어졌어요'), 'no label, no tag');
+ assert.ok(text.includes('질문 여정') && text.includes('광합성이 뭐예요?') && text.includes('그냥 알려 주세요') && text.includes('호흡과 뭐가 다른가요?'), 'every turn on the one page, in one list');
+ assert.ok(!text.includes('질문 1') && !text.includes('오늘의 성장') && !text.includes('처음 질문') && !text.includes('마지막 질문'), 'no per-question grouping and no growth card');
+ assert.ok(!text.includes('더 깊어졌어요') && !text.includes('깊이를 지켰어요'), 'no per-question change tag');
+ const nested = all(box).filter((n) => String(n.className).includes('qd-nested'));
+ assert.equal(nested.length, 1, 'a remark that is not a question sits one level inside the question before it');
+ assert.ok(nested[0].textContent.includes('그냥 알려 주세요') && !nested[0].textContent.includes('광합성이 뭐예요?'), 'only the non-question turn is nested');
  assert.ok(!text.includes('아직 패턴') && !text.includes('다음 수업 때 해 볼 것'), 'no insights in the response, no insight cards');
- assert.ok(text.includes('예전 기준으로 판정되어 분석에는 넣지 않았어요'), 'legacy question is listed, not analysed');
+ assert.ok(text.includes('예전 기준으로 판정된 질문은 분석에 넣지 않았어요'), 'legacy question is noted, not analysed');
  assert.ok(text.includes('질문 종류 분포') && text.includes('얕은 질문') && text.includes('질문이 아닌 말') && text.includes('정의 1'), 'mix of kinds');
  assert.ok(text.includes('오늘의 라이딩'), 'one ride for all questions');
  const ids = all(box).map((n) => n.attrs.id).filter(Boolean);
- assert.deepEqual(ids, ['my-indexed-a1', 'my-indexed-b2', 'my-indexed-c3'], 'the live index can still scroll to a question');
+ assert.deepEqual(ids, [], 'no per-question anchors: the live index is gone');
  assert.ok(all(box).every((n) => !('style' in n.attrs)), 'CSP: no style attributes');
  const bars = all(box).filter((n) => String(n.attrs.class || '').includes('qd-mixbar'));
  assert.deepEqual(bars.map((n) => n.attrs.width), ['70', '70', '70'], 'bars are sized by SVG attributes (1 of 3 turns each; the empty deep row has no bar)');
  // after the class ended, an unsent question says why; a student with nothing sent sees a plain message
  const closed = new FakeNode('div');
  win.QU.dashboard.renderOverview(closed, { ...data, session: { status: 'CLOSED' } }, {});
- assert.ok(closed.textContent.includes('수업 종료') && closed.textContent.includes('수업 종료로 보내지 못함'), 'closed class');
+ assert.ok(closed.textContent.includes('수업 종료'), 'closed class');
  const none = new FakeNode('div');
  win.QU.dashboard.renderOverview(none, { session: { status: 'OPEN' }, groups: [], summary: { questions: 0, turns: 0, moved: 0, arrived: false, counted: 0, goal: 10 }, growth: null, mix: { levels: {}, kinds: [] }, ride: null, highlights: [], guide: null }, {});
  assert.ok(none.textContent.includes('아직 보낸 질문이 없어요'));
- console.log('OK: 내 질문 전체 분석 — one page for every question, summary, mix, ride, per-question change, legacy and closed states');
+ console.log('OK: 내 질문 전체 분석 — one page for every question, summary, mix, ride, one list with nested non-questions, legacy and closed states');
 }
 
 {

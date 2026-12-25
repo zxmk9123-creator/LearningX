@@ -20,6 +20,7 @@ from fastapi.testclient import TestClient
 
 from learningx import engine_adapter as nit
 from learningx import question_categories as qc
+from learningx import classroom
 from learningx.api import app
 from learningx.classroom import SessionQuestion
 from learningx.security import issue_token
@@ -114,6 +115,7 @@ class DashboardApiTests(unittest.TestCase):
         cls.client.__exit__(None, None, None)
 
     def setUp(self):
+        self.enterContext(patch.object(classroom, "SEND_ONE_DEEP", False))  # these tests seed many sent questions
         folder = Path(TEMP.name) / ("lesson-" + uid())
         folder.mkdir(parents=True)
         (folder / "document.json").write_text(json.dumps({"pages": [{"page": 1, "blocks": []}]}))
