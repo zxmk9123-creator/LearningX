@@ -377,7 +377,8 @@ def analysis_student(session_id: str, number: int, response: Response, db: Sessi
 def analysis_page(session_id: str, page: str, response: Response, db: Session = Depends(session),
                   user: User = Depends(actor)):
     """Faculty only: the questions asked on one slide page (`unknown` = questions with no recorded page), each with
-    who asked, the first and final wording and how it moved. The coach's dialogue and in-between words are not returned."""
+    who asked, the first and final wording and how it moved. The coach's dialogue and in-between words are not returned.
+    Questions the student did not send are not listed (no words, no name): only their number is, as `not_sent`."""
     s = room._faculty_session(db, session_id, user)
     if page == "unknown":
         wanted = None
@@ -389,7 +390,10 @@ def analysis_page(session_id: str, page: str, response: Response, db: Session = 
     roster = Roster(db, s)
     rows, counts, pages = _load(db, s)
     students, legacy = _rides(rows, counts, pages)
-    picked = [(student_id, q) for student_id, data in students.items() for q in data["questions"] if q["page"] == wanted]
+    on_page = [(student_id, q) for student_id, data in students.items() for q in data["questions"] if q["page"] == wanted]
+    # Only questions the student sent to the teacher are shown with words and a name; the others are counted.
+    picked = [(student_id, q) for student_id, q in on_page if q["row"].submitted]
+    not_sent = len(on_page) - len(picked)
     texts = _texts_by_question(db, [q["row"].question_id for _, q in picked])
     out = []
     for student_id, q in picked:
@@ -403,5 +407,6 @@ def analysis_page(session_id: str, page: str, response: Response, db: Session = 
             "final_level": q["last"]["level"] if q["last"] else None, "movement": q["movement"],
             "stalled": sum(1 for t in q["turns"] if not t["advanced"])})
     out.sort(key=lambda x: ((x["number"] is None), x["number"] or 0, x["id"]))
-    return {"session": {"id": s.id, "status": s.status}, "page": wanted, "questions": out, "legacy_rows": legacy,
+    return {"session": {"id": s.id, "status": s.status}, "page": wanted, "questions": out, "not_sent": not_sent,
+            "legacy_rows": legacy,
             "truncated": len(rows) >= ROW_LIMIT}
