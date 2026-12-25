@@ -329,7 +329,7 @@
     });
   }
 
-  function replyBubble(reply, refs) {
+  function replyBubble(reply, refs, journey) {
     if (!reply || typeof reply !== 'object') return null;
     const slots = RIDE_SLOTS
       .filter(([key]) => typeof reply[key] === 'string' && reply[key].trim())
@@ -340,6 +340,7 @@
       });
     if (!slots.length) return null;
     const parts = [el('div', { class: 'coach-reply' }, ...slots)];
+    if (window.QU.followUp && typeof reply.follow_up === 'string' && reply.follow_up.trim()) parts.push(window.QU.followUp.guide(journey));
     const pages = Array.isArray(refs) ? [...new Set(refs.map((r) => r && r.page).filter(Boolean))] : [];
     if (pages.length) parts.push(el('div', { class: 'row' }, ...pages.slice(0, 4).map((p) => el('span', { class: 'evidence', text: `근거 · 교안 p.${p}` }))));
     return coachMsg(...parts);
@@ -368,7 +369,7 @@
     const event = window.QU.ride ? window.QU.ride.decide(c) : { type: 'ignore', why: 'engine' };
     if (event.type === 'fail') return showOutage(event.kind);   // a failure the server reports as a status
     playRide(event);
-    replyBubble(c.reply, c.evidence_refs);
+    replyBubble(c.reply, c.evidence_refs, c.journey);
     if (event.type === 'advance' && event.arrive && rideCopy()) statusBubble(arrivalText(event), 'arrived');
     if (!draft) $('q-input').placeholder = '내 생각을 이어서 적어 보세요';
   }

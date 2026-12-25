@@ -601,3 +601,9 @@ body.tab-ask:has(#screen-coach:not([hidden]):not(.is-chat-locked)){padding-botto
 .tour-foot{display:flex;align-items:center;gap:8px;margin-top:16px}
 .tour-count{margin-right:auto;font-size:13px;color:var(--text-muted);font-variant-numeric:tabular-nums}
 @media (max-width:480px){.guide-open{padding:0 6px;font-size:12px}}
+
+/* 되묻는 말 안내(qu-followup.js) */
+.followup{font-size:13px;line-height:1.6;color:var(--text-sub);word-break:keep-all}
+.followup .linkbtn{min-height:32px;padding:0;font-size:13px}
+.followup-more{display:flex;flex-direction:column;gap:10px;margin-top:4px;padding-top:10px;border-top:1px solid var(--border);scroll-margin-bottom:calc(var(--composer-h,128px) + 24px)}
+.followup-more b{color:var(--ink)}

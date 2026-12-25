@@ -124,7 +124,7 @@
       const node = el('div', { class: `slot ${cls}`, text: r[key] });
       node.style.setProperty('--slot-delay', `${delay}ms`);
       return node;
-    })));
+    })), QU.followUp.guide());
   }
   function mountRide() {
     $('ride').hidden = false;

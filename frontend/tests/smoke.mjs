@@ -37,7 +37,7 @@ assert.match(entry,/teacher\.html/);
   assert.doesNotMatch(tut,/\sstyle=/,'CSP forbids inline style attributes');
   assert.doesNotMatch(tut,/<script(?![^>]*\bsrc=)[^>]*>/,'CSP forbids inline scripts');
   assert.doesNotMatch(tsrc,/fetch\(|client\(|XMLHttpRequest|sendBeacon/,'the tutorial never talks to the server');
-  assert.deepEqual([...tut.matchAll(/<script src="assets\/([^"]+)"/g)].map(m=>m[1]),['qu-api.js','qu-ride-copy.js','qu-ride-terrain.js','qu-ride-scene.js','qu-ride.js','qu-help.js','qu-tour.js','qu-tutorial.js'],'the class ride engine, then the tutorial');
+  assert.deepEqual([...tut.matchAll(/<script src="assets\/([^"]+)"/g)].map(m=>m[1]),['qu-api.js','qu-ride-copy.js','qu-ride-terrain.js','qu-ride-scene.js','qu-ride.js','qu-help.js','qu-followup.js','qu-tour.js','qu-tutorial.js'],'the class ride engine, then the tutorial');
   const ctx={window:{},document:{getElementById:()=>null}};
   vm.runInNewContext(tsrc,ctx);
   const {judge,GOALS}=ctx.window.QU.tutorial;
@@ -65,6 +65,17 @@ assert.match(entry,/teacher\.html/);
   }
   console.log('OK: the guide tour points at controls that exist on both screens');
 }
+// 되묻는 말 안내: 두 화면에 있고, 끝나는 때가 서버의 도착 규칙과 같다.
+{ const ctx={window:{}};
+  vm.runInNewContext(fs.readFileSync(path.join(root,'assets/qu-followup.js'),'utf8'),ctx);
+  const {progress,COPY}=ctx.window.QU.followUp;
+  for(const page of ['student.html','tutorial.html'])assert.ok(fs.readFileSync(path.join(root,page),'utf8').includes('assets/qu-followup.js'),`${page} explains the coach's question`);
+  assert.match(progress({questions:3,goal:10,arrived:false}),/10개.*지금 3개/);
+  assert.equal(progress({questions:10,goal:10,arrived:true}),COPY.arrived);
+  const rule=fs.readFileSync(path.join(root,'../backend/learningx/question_categories.py'),'utf8').match(/ARRIVAL_QUESTIONS\s*=\s*(\d+)/);
+  assert.ok(COPY.goalOnly.includes(`${rule[1]}개`),'the guide names the same arrival count as the server');
+  console.log('OK: the coach question is explained: why, how to write, when it ends');
+}
 // 질문 도움: 수업 화면에도 있고, 거리·수준을 말하지 않으며, 서버를 부르지 않는다.
 { const src=fs.readFileSync(path.join(root,'assets/qu-help.js'),'utf8');
   const stu=fs.readFileSync(path.join(root,'student.html'),'utf8');
@@ -90,7 +101,7 @@ for(const html of [entry,teacher,student]){
 const studentSrc=fs.readFileSync(path.join(root,'assets','qu-student.js'),'utf8');
 assert.match(studentSrc,/const SAVED = 'qu\.class\.v1'/,'one storage key for the class token');
 assert.match(studentSrc,/saved\.write\(joinTicket \? null :/,'a school-account (Google) join never stores its token');
-for(const file of ['qu-api.js','qu-entry.js','qu-tutorial.js','qu-help.js','qu-tour.js','qu-teacher.js','qu-student.js','qu-live.js','qu-live-protocol.js','qu-objective.js','qu-google.js','qu-dashboard.js','qu-ride.js','qu-ride-copy.js','qu-ride-terrain.js','qu-ride-scene.js','qu-capture.js','qu-faculty.js']){
+for(const file of ['qu-api.js','qu-entry.js','qu-tutorial.js','qu-help.js','qu-tour.js','qu-followup.js','qu-teacher.js','qu-student.js','qu-live.js','qu-live-protocol.js','qu-objective.js','qu-google.js','qu-dashboard.js','qu-ride.js','qu-ride-copy.js','qu-ride-terrain.js','qu-ride-scene.js','qu-capture.js','qu-faculty.js']){
  const src=fs.readFileSync(path.join(root,'assets',file),'utf8');
  // Only the student page may keep one thing: the anonymous class token, in this tab's session storage.
  const stripped=file==='qu-student.js'?src.replaceAll('sessionStorage.getItem(SAVED','').replaceAll('sessionStorage.setItem(SAVED','').replaceAll('sessionStorage.removeItem(SAVED',''):src;
