@@ -3,121 +3,101 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Question-up · 2분 질문 연습</title>
+<title>Question-up · 사용 가이드</title>
 <link rel="icon" href="assets/brand/question-up-app-icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/noto-sans-kr@5/400.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/noto-sans-kr@5/700.css">
 <link rel="stylesheet" href="assets/qu.css">
 <link rel="stylesheet" href="assets/qu-tutorial.css">
 </head>
-<body class="tut-body">
-<header class="qu-header">
-  <a class="qu-brand" href="index.html" aria-label="Question-up 첫 화면"><img src="assets/brand/question-up-app-icon.svg" alt=""><span>Question-up</span></a>
-  <div class="stepper" id="tut-stepper" role="group" aria-label="연습 순서">
-    <span data-step="1"><i>1</i>질문의 깊이</span>
-    <span data-step="2"><i>2</i>코치와 연습</span>
-    <span data-step="3"><i>3</i>수업에서는</span>
+<body class="tut-body tab-live">
+<!-- 수업 화면(student.html)과 같은 마크업·id를 쓰는 연습 화면. 사용 가이드(qu-tour.js)가 두 화면에서 같은 단계로 움직인다 -->
+<header class="tut-bar"><span>연습 화면이에요. 실제 수업과 같은 모양이에요.</span><a href="index.html">나가기</a></header>
+
+<nav class="stu-tabs" id="stu-tabs">
+  <div class="stu-tablist" role="tablist" aria-label="화면 선택">
+    <button class="stu-tab" type="button" role="tab" id="tab-live" data-tab="live" aria-selected="true" aria-controls="student-slide">교수자 공유 교안<span class="stu-tab-dot" id="tab-live-dot" hidden aria-label="새로 공유된 쪽이 있어요"></span></button>
+    <button class="stu-tab" type="button" role="tab" id="tab-ask" data-tab="ask" aria-selected="false" aria-controls="student-browse" tabindex="-1">교안 열람 · 질문</button>
   </div>
-  <a class="btn ghost sm" href="index.html">나가기</a>
-</header>
+  <button class="guide-open" id="guide-open" type="button">사용 가이드</button>
+</nav>
 
-<main class="tut" id="main">
-  <!-- 1. 질문의 깊이 -->
-  <section class="tut-step" id="tut-step-1" aria-labelledby="tut-1-title">
-    <div>
-      <h1 id="tut-1-title" tabindex="-1">깊게 물을수록 멀리 가요</h1>
-      <p class="sub">질문 하나를 보낼 때마다 길을 달려요. 같은 교안을 보고도 어떻게 묻느냐에 따라 거리가 달라져요.</p>
-    </div>
-    <div class="tut-slide">
-      <span class="muted">예시 교안 3쪽</span>
-      <p><b>의제설정</b> 언론이 자주, 크게 다루는 이슈일수록 사람들은 그 이슈를 더 중요하다고 여긴다.</p>
-    </div>
-    <ol class="tut-levels">
-      <li class="shallow"><b class="tut-gain">+100 m</b><div><strong>답이 하나로 정해진 질문</strong><p>의제설정이 뭐예요?</p><span class="muted">뜻, 맞는지, 언제·누가</span></div></li>
-      <li class="mid"><b class="tut-gain">+200 m</b><div><strong>두 가지를 이어 보는 질문</strong><p>언론이 자주 다루면 왜 그 이슈를 중요하다고 여길까요?</p><span class="muted">이유, 결과, 비교, 실제 예</span></div></li>
-      <li class="deep"><b class="tut-gain">+300 m</b><div><strong>스스로 따지고 판단하는 질문</strong><p>뉴스와 SNS 추천 중 어느 쪽의 영향이 더 큰지 무엇을 기준으로 판단할까요?</p><span class="muted">필요한 조건, 판단 기준, 방법, 예상과 다른 점</span></div></li>
-    </ol>
-    <div class="card tight stack" id="tut-quiz">
-      <h2>더 멀리 가는 질문을 골라 보세요</h2>
-      <button class="tut-choice" type="button" aria-pressed="false" data-answer="no">의제설정 이론은 누가 처음 만들었나요?</button>
-      <button class="tut-choice" type="button" aria-pressed="false" data-answer="yes">포털 첫 화면의 뉴스 배치가 바뀌면 사람들이 중요하게 여기는 이슈도 달라질까요?</button>
-      <p class="tut-feedback" id="tut-quiz-feedback" role="status" hidden></p>
-    </div>
-    <div class="row tut-nav"><button class="btn lg" type="button" id="tut-to-2">코치와 연습하기</button></div>
-  </section>
+<aside class="objective-box" id="objective-box" aria-labelledby="objective-box-label">
+  <span class="objective-box-label" id="objective-box-label">오늘의 학습목표</span>
+  <p class="objective-box-text" id="objective-box-text">언론이 이슈의 중요도에 주는 영향을 설명할 수 있다.</p>
+</aside>
 
-  <!-- 2. 코치와 연습: 주행 무대와 말풍선은 학생 화면(student.html)과 같은 마크업·엔진 -->
-  <section class="tut-step" id="tut-step-2" aria-labelledby="tut-2-title" hidden>
-    <div>
-      <h1 id="tut-2-title" tabindex="-1">질문을 보내고 달려 보세요</h1>
-      <p class="sub" id="tut-goal" role="status"></p>
+<section class="card live-slide" id="student-slide" role="tabpanel" aria-labelledby="tab-live">
+  <div class="row between"><strong>교수자 공유 교안</strong><span class="muted">3쪽</span></div>
+  <div class="tut-page" id="tut-live-page"></div>
+</section>
+<section class="card student-browse" id="student-browse" role="tabpanel" aria-labelledby="tab-ask" hidden>
+  <div class="row between"><div><strong id="browse-title">교안 열람</strong>
+    <p class="muted small browse-note">송출 화면과 별개로 쪽을 넘겨 볼 수 있어요. 글자를 끌어 골라 질문에 붙여 보세요.</p></div></div>
+  <div class="row browse-nav">
+    <button class="btn sm" type="button" id="browse-prev" aria-label="이전 쪽">‹ 이전</button>
+    <select class="input sm" id="browse-select" aria-label="볼 쪽 선택"></select>
+    <button class="btn sm" type="button" id="browse-next" aria-label="다음 쪽">다음 ›</button>
+    <button class="btn sm ghost" type="button" id="browse-live">송출 중인 쪽으로</button>
+  </div>
+  <div class="browse-view" id="browse-view" data-copy-protected></div>
+  <div class="row browse-ask">
+    <button class="btn primary sm" type="button" id="browse-ask">이 부분으로 질문</button>
+    <span class="muted small" id="browse-pick" role="status">글자를 고르지 않으면 이 쪽 전체에 관해 질문해요.</span>
+  </div>
+  <p class="muted small" id="browse-status" role="status"></p>
+</section>
+<div id="screen-coach" class="stu" data-screen>
+  <header class="stu-head">
+    <div><div class="t" id="course-title">미디어와 사회</div><div class="s">연습 중</div></div>
+    <div class="row">
+      <button class="linkbtn" type="button" id="to-mine" hidden>내 질문 분석</button>
+      <span class="ride-chip" id="ride-chip" hidden></span>
     </div>
-    <div class="tut-slide">
-      <span class="muted">예시 교안 3쪽</span>
-      <p><b>의제설정</b> 언론이 자주, 크게 다루는 이슈일수록 사람들은 그 이슈를 더 중요하다고 여긴다.</p>
-    </div>
-    <div class="stu-body tut-lab">
-      <div id="ride" class="ride" data-state="idle" role="group" aria-label="이동 거리" hidden>
-        <canvas id="ride-canvas" aria-hidden="true"></canvas>
-        <div class="ride-hud">
-          <div class="ride-odo"><span class="ride-odo-label">이동 거리</span><b id="ride-odo">0</b><span class="ride-unit">m</span></div>
-          <span class="ride-gain" id="ride-gain"></span>
-          <span class="ride-terrain" id="ride-terrain" hidden></span>
-        </div>
-        <p class="ride-stamp" id="ride-stamp" aria-hidden="true"></p>
-        <p class="ride-notice" id="ride-notice" role="status" hidden></p>
-        <p class="sr-only" id="ride-live" aria-live="polite"></p>
+  </header>
+  <p class="tut-goal" id="tut-goal" role="status"></p>
+  <div class="stu-body">
+    <div id="ride" class="ride" data-state="idle" role="group" aria-label="이동 거리" hidden>
+      <canvas id="ride-canvas" aria-hidden="true"></canvas>
+      <div class="ride-hud">
+        <div class="ride-odo"><span class="ride-odo-label">이동 거리</span><b id="ride-odo">0</b><span class="ride-unit">m</span></div>
+        <span class="ride-gain" id="ride-gain"></span>
+        <span class="ride-terrain" id="ride-terrain" hidden></span>
       </div>
-      <div class="tut-chat">
-        <div class="thread" id="tut-thread" aria-live="polite"></div>
-        <section class="tut-pick" id="tut-pick" aria-labelledby="tut-pick-title" hidden>
-          <strong id="tut-pick-title">교수자에게 보낼 질문</strong>
-          <div id="tut-pick-list"></div>
-          <button class="btn primary" type="button" id="tut-pick-send" disabled>선택한 질문 보내기</button>
-        </section>
-        <div class="tut-composer">
-          <div class="q-help" id="tut-help"></div>
-          <form class="composer" id="tut-composer" novalidate>
-            <label class="sr-only" for="tut-input">내 질문</label>
-            <textarea id="tut-input" rows="2" maxlength="300" placeholder="궁금한 점을 질문으로 써 보세요" aria-describedby="tut-hint"></textarea>
-            <button class="send" type="submit" id="tut-send" aria-label="보내기" disabled>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l15-7-5 15-2.5-6.5z" fill="#fff"/></svg>
-            </button>
-          </form>
-          <div class="composer-hint"><span id="tut-hint" role="status"></span><button class="linkbtn" type="button" id="tut-example">예시 질문 넣기</button></div>
-        </div>
+      <p class="ride-stamp" id="ride-stamp" aria-hidden="true"></p>
+      <p class="ride-notice" id="ride-notice" role="status" hidden></p>
+      <p class="sr-only" id="ride-live" aria-live="polite"></p>
+    </div>
+    <main class="thread" id="thread" aria-live="polite"></main>
+  </div>
+  <section id="question-selection" class="card question-selection" aria-labelledby="question-selection-title" hidden>
+    <details id="question-disclosure">
+      <summary id="question-summary">
+        <strong id="question-selection-title">교수자에게 보낼 질문</strong>
+        <span id="question-count" class="muted"></span>
+        <span class="question-chevron" aria-hidden="true">⌄</span>
+      </summary>
+      <div class="stack" id="question-options"></div>
+      <div class="row">
+        <button class="btn primary" type="button" id="question-batch-send" disabled>선택한 질문 보내기</button>
       </div>
-    </div>
-    <p class="muted">연습 화면이라 핵심 낱말만 보고 정해 둔 답을 보여 줘요. 수업에서는 AI가 문장 전체와 교안을 읽고 답해요. 여기서 쓴 글은 저장되거나 전달되지 않아요.</p>
-    <div class="row tut-nav">
-      <button class="btn" type="button" id="tut-back-1">이전</button>
-      <button class="btn" type="button" id="tut-to-3">다음</button>
-    </div>
+      <p class="muted" id="question-batch-status" role="status"></p>
+    </details>
   </section>
-
-  <!-- 3. 수업에서는 -->
-  <section class="tut-step" id="tut-step-3" aria-labelledby="tut-3-title" hidden>
-    <div>
-      <h1 id="tut-3-title" tabindex="-1">수업에서는 이 순서로 써요</h1>
-      <p class="sub">방금 연습한 화면이 수업에도 그대로 나와요.</p>
-    </div>
-    <div class="card tight stack" id="tut-journey-card" hidden>
-      <h2 id="tut-journey-title"></h2>
-      <ol class="tut-journey" id="tut-journey"></ol>
-    </div>
-    <ol class="tut-howto">
-      <li><b>입장</b><span>교수자 화면의 6자리 코드를 넣거나 QR을 찍어요. 로그인하지 않으면 이름 없이 참여해요.</span></li>
-      <li><b>교안 보기</b><span>‘교수자 공유 교안’에서 수업을 따라가요. ‘교안 열람 · 질문’에서는 글자를 골라 [이 부분으로 질문]을 누를 수 있어요.</span></li>
-      <li><b>질문하고 달리기</b><span>교수자가 채팅을 열면 질문해요. 막히면 입력창 위 [질문 도움]을 눌러 보세요. 붙여넣기는 안 돼요. 1 km마다 풍경이 바뀌고, 열 번째 질문에서 도착해요.</span></li>
-      <li><b>골라서 보내기</b><span>수업 중에는 내가 골라 보낸 질문만 교수자 화면에 보여요. 수업이 끝나면 보내지 않은 질문도 교수자의 수업 분석에 들어가요.</span></li>
-      <li><b>내 질문 분석</b><span>오늘 내가 어떻게 물었는지 한눈에 볼 수 있어요.</span></li>
-    </ol>
-    <div class="row tut-nav">
-      <button class="btn" type="button" id="tut-restart">다시 연습하기</button>
-      <a class="btn lg" href="student.html">수업 코드로 입장하기</a>
-    </div>
-  </section>
-</main>
+  <div class="composer-wrap">
+    <div class="q-help" id="question-help"></div>
+    <form class="composer" id="composer" novalidate>
+      <label class="sr-only" for="q-input">내 질문</label>
+      <textarea id="q-input" rows="2" maxlength="2000" placeholder="궁금한 점을 질문으로 써 보세요" aria-describedby="paste-status"></textarea>
+      <button class="send" type="submit" id="send" aria-label="보내기" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l15-7-5 15-2.5-6.5z" fill="#fff"/></svg>
+      </button>
+    </form>
+    <div class="composer-hint"><span id="hint">연습에서 쓴 글은 저장되거나 전달되지 않아요</span>
+      <button class="linkbtn" type="button" id="tut-example">예시 질문 넣기</button></div>
+    <p class="muted" id="paste-status" role="status"></p>
+  </div>
+</div>
 
 <script src="assets/qu-api.js"></script>
 <script src="assets/qu-ride-copy.js"></script>
@@ -125,6 +105,7 @@
 <script src="assets/qu-ride-scene.js"></script>
 <script src="assets/qu-ride.js"></script>
 <script src="assets/qu-help.js"></script>
+<script src="assets/qu-tour.js"></script>
 <script src="assets/qu-tutorial.js"></script>
 </body>
 </html>

@@ -1,4 +1,4 @@
-/* 2분 질문 연습(tutorial.html): 수업 전에 질문을 깊게 바꾸는 법과 코치와 주고받는 법을 익힌다.
+/* 수업 전 연습 화면(tutorial.html): 사용 가이드(qu-tour.js)로 화면을 둘러본 뒤 질문 코치와 직접 연습한다.
    서버와 모델을 부르지 않고 아무것도 저장하지 않는다. 주행 엔진(qu-ride.js)·세 칸 응답 모양은 수업 화면과 같다.
    judge()는 연습용 낱말 규칙이다. 실제 판정(nit_engine)이 아니며, 거리(100·200·300 m)만 같은 표를 따른다. */
 (() => {
@@ -44,101 +44,164 @@
   QU.tutorial = { judge, GOALS, METERS };
 
   const $ = (id) => document.getElementById(id);
-  if (!$('tut-thread')) return;
+  if (!$('tut-goal')) return;
   const { el } = QU;
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const thread = $('tut-thread');
-  const input = $('tut-input');
+  const thread = $('thread');
+  const input = $('q-input');
+  const PAGES = [
+    ['1. 오늘 배울 내용', '우리는 왜 어떤 이슈를 다른 이슈보다 중요하다고 느낄까? 언론의 역할에서 답을 찾아본다.'],
+    ['2. 이슈와 관심', '사람들이 관심을 두는 이슈는 시기마다 바뀐다. 직접 겪지 않은 일은 언론을 통해 알게 되는 경우가 많다.'],
+    ['3. 의제설정', '언론이 자주, 크게 다루는 이슈일수록 사람들은 그 이슈를 더 중요하다고 여긴다.'],
+  ];
+  let page = 3;
   let ride = null;
   let timer = 0;
   let s = fresh();
-  function fresh() { return { best: 0, asked: [], meters: 0, busy: false, sent: false }; }
+  function fresh() { return { best: 0, meters: 0, count: 0, busy: false, sent: false }; }
 
-  /* ---------- 화면 전환 ---------- */
-  function go(step) {
-    for (const n of [1, 2, 3]) $(`tut-step-${n}`).hidden = n !== step;
-    for (const span of $('tut-stepper').children) {
-      const n = Number(span.dataset.step);
-      span.className = n === step ? 'on' : n < step ? 'done' : '';
-      if (n === step) span.setAttribute('aria-current', 'step'); else span.removeAttribute('aria-current');
+  // 아래에 고정된 입력창이 목록을 가리지 않게 높이를 알려 준다(qu-student.js의 measureComposer와 같다).
+  const composerWrap = document.querySelector('.composer-wrap');
+  new ResizeObserver(() => document.documentElement.style.setProperty('--composer-h', `${Math.ceil(composerWrap.getBoundingClientRect().height)}px`)).observe(composerWrap);
+
+  /* ---------- 탭과 교안 ---------- */
+  function setTab(name) {
+    document.body.classList.toggle('tab-live', name === 'live');
+    document.body.classList.toggle('tab-ask', name === 'ask');
+    for (const tab of document.querySelectorAll('#stu-tabs [data-tab]')) {
+      const on = tab.dataset.tab === name;
+      tab.setAttribute('aria-selected', String(on));
+      tab.tabIndex = on ? 0 : -1;
     }
+    $('student-browse').hidden = name !== 'ask';
+    if (name === 'ask' && !ride) mountRide();   // 무대는 보이는 상태에서 붙여야 크기를 잴 수 있다
     scrollTo(0, 0);
-    if (step === 2 && !thread.childElementCount) startChat();   // 무대는 보이는 상태에서 붙여야 크기를 잴 수 있다
-    if (step === 3) paintSummary();
-    $(`tut-${step}-title`).focus({ preventScroll: true });
   }
-
-  $('tut-quiz').addEventListener('click', (event) => {
-    const choice = event.target.closest('.tut-choice');
-    if (!choice) return;
-    for (const b of $('tut-quiz').querySelectorAll('.tut-choice')) b.setAttribute('aria-pressed', String(b === choice));
-    const why = '뉴스 배치가 바뀐 뒤 생길 일을 이어서 생각해야 해서 200 m를 가요. 누가 만들었는지는 찾으면 답이 하나로 나와서 100 m예요.';
-    $('tut-quiz-feedback').textContent = choice.dataset.answer === 'yes' ? `맞아요. ${why}` : `다른 쪽이 더 멀리 가요. ${why}`;
-    $('tut-quiz-feedback').hidden = false;
+  for (const tab of document.querySelectorAll('#stu-tabs [data-tab]')) {
+    tab.addEventListener('click', () => setTab(tab.dataset.tab));
+    tab.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      const other = $(tab.dataset.tab === 'live' ? 'tab-ask' : 'tab-live');
+      other.click(); other.focus();
+    });
+  }
+  const slide = (n) => [el('h2', { text: PAGES[n - 1][0] }), el('p', { text: PAGES[n - 1][1] })];
+  function showPage(n) {
+    page = n;
+    $('browse-view').replaceChildren(el('div', { class: 'tut-page' }, ...slide(n)));
+    $('browse-select').value = String(n);
+    $('browse-prev').disabled = n === 1;
+    $('browse-next').disabled = n === PAGES.length;
+    $('browse-live').hidden = n === 3;
+  }
+  $('tut-live-page').append(...slide(3));
+  $('browse-select').append(...PAGES.map((_, i) => el('option', { value: String(i + 1), text: i === 2 ? '3쪽 · 지금 공유 중' : `${i + 1}쪽` })));
+  $('browse-prev').addEventListener('click', () => showPage(page - 1));
+  $('browse-next').addEventListener('click', () => showPage(page + 1));
+  $('browse-live').addEventListener('click', () => showPage(3));
+  $('browse-select').addEventListener('change', (e) => showPage(Number(e.target.value)));
+  const picked = () => { const sel = getSelection(); return sel.rangeCount && $('browse-view').contains(sel.anchorNode) ? String(sel).trim() : ''; };
+  document.addEventListener('selectionchange', () => {
+    const quote = picked();
+    $('browse-pick').textContent = quote ? `고른 부분 “${quote.slice(0, 40)}”` : '글자를 고르지 않으면 이 쪽 전체에 관해 질문해요.';
   });
-  $('tut-to-2').addEventListener('click', () => go(2));
-  $('tut-back-1').addEventListener('click', () => go(1));
-  $('tut-to-3').addEventListener('click', () => go(3));
-  $('tut-restart').addEventListener('click', () => {
-    clearTimeout(timer);
-    if (ride) ride.destroy();
-    ride = null;
-    s = fresh();
-    thread.replaceChildren();
-    $('tut-pick-list').replaceChildren();
-    $('tut-pick').hidden = true;
-    input.value = '';
-    help.sent();
-    go(2);
+  $('browse-ask').addEventListener('click', () => {
+    const quote = picked();
+    input.placeholder = quote ? `“${quote.slice(0, 40)}”에 관해 질문하세요` : `${page}쪽에 관해 질문하세요`;
+    input.focus();
   });
 
   /* ---------- 대화 ---------- */
   function add(node) {
     thread.append(node);
-    node.scrollIntoView({ block: 'nearest', behavior: calm ? 'auto' : 'smooth' });
+    if (!touring) node.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' });
     return node;
   }
   const coach = (...children) => add(el('div', { class: 'msg' }, el('span', { class: 'av', 'aria-hidden': 'true', text: 'Q' }), el('div', { class: 'bubble' }, ...children)));
+  const mine = (text) => add(el('div', { class: 'msg me' }, el('div', { class: 'bubble', text })));
   function reply(r) {
-    const slots = [['gist', 'gist', 200], ['answer', 'answer', 500], ['follow_up', 'follow-up', 900]].map(([key, cls, delay]) => {
+    coach(el('div', { class: 'coach-reply' }, ...[['gist', 'gist', 200], ['answer', 'answer', 500], ['follow_up', 'follow-up', 900]].map(([key, cls, delay]) => {
       const node = el('div', { class: `slot ${cls}`, text: r[key] });
       node.style.setProperty('--slot-delay', `${delay}ms`);
       return node;
-    });
-    coach(el('div', { class: 'coach-reply' }, ...slots));
+    })));
   }
-  function startChat() {
+  function mountRide() {
     $('ride').hidden = false;
-    try { ride = QU.ride.mount($('ride')); } catch (err) { console.warn('[tutorial] ride', err && err.message); $('ride').hidden = true; }
-    coach(el('span', { text: '교안을 보고 궁금한 점을 질문으로 써 보세요. 질문을 짚어 드리고, 답한 뒤 다시 물어볼게요.' }));
-    paint();
+    try {
+      ride = QU.ride.mount($('ride'));
+      if (s.meters) ride.setJourney({ meters: s.meters, questions: s.count, arrived: false });
+    } catch (err) { console.warn('[tutorial] ride', err && err.message); $('ride').hidden = true; }
   }
-  const help = QU.questionHelp.mount($('tut-help'), input);
+  function clear() {
+    clearTimeout(timer);
+    if (ride) ride.destroy();
+    ride = null;
+    s = fresh();
+    thread.replaceChildren();
+    $('question-options').replaceChildren();
+    $('question-selection').hidden = true;
+    $('question-batch-status').textContent = '';
+    $('to-mine').hidden = true;
+    input.value = '';
+    help.sent();
+  }
+
+  /* 가이드를 보는 동안에는 이미 한 번 주고받은 화면을 보여 주고, 끝나면 비워서 직접 해 보게 한다. */
+  let touring = false;
+  const help = QU.questionHelp.mount($('question-help'), input);
+  document.addEventListener('tour:start', () => {
+    touring = true;
+    clear();
+    s.meters = METERS.mid;
+    s.count = 1;
+    mine(GOALS[1].example);
+    reply(REPLY.mid);
+    offer(GOALS[1].example);
+    $('to-mine').hidden = false;
+    $('ride').hidden = false;
+    if (document.body.classList.contains('tab-ask')) mountRide();
+    paint();
+  });
+  document.addEventListener('tour:end', () => {
+    touring = false;
+    clear();
+    setTab('ask');
+    mountRide();
+    coach(el('span', { text: '이제 직접 해 볼까요? 3쪽을 보고 궁금한 점을 질문으로 써 보세요.' }),
+      el('span', { class: 'muted', text: '연습에서는 핵심 낱말만 보고 정해 둔 답을 보여 줘요. 수업에서는 AI가 문장 전체와 교안을 읽고 답해요.' }));
+    paint();
+  });
+
   $('tut-example').addEventListener('click', () => { input.value = GOALS[Math.min(s.best, 2)].example; help.sent(); paint(); input.focus(); });
   function paint() {
-    const goal = GOALS[Math.min(s.best, 2)];
     const done = s.best >= 3;
-    $('tut-goal').textContent = s.sent ? '연습을 마쳤어요. 다음으로 넘어가 보세요.'
-      : done ? '조건과 기준까지 물어봤어요. 아래에서 질문을 골라 보내 보세요.' : goal.text;
+    $('tut-goal').textContent = s.sent ? '연습을 마쳤어요.' : done ? '이제 아래에서 질문을 골라 보내 보세요.' : GOALS[s.best].text;
+    $('tut-goal').hidden = touring;
     $('tut-example').hidden = done;
-    $('tut-send').disabled = s.busy || !input.value.trim();
-    $('tut-pick-send').disabled = !$('tut-pick-list').querySelector('input:checked');
-    $('tut-to-3').className = s.sent ? 'btn primary' : 'btn';
+    $('send').disabled = s.busy || !input.value.trim();
+    const boxes = $('question-options').querySelectorAll('input');
+    $('question-count').textContent = `${boxes.length}개`;
+    $('question-batch-send').disabled = ![...boxes].some((b) => b.checked);
+    $('ride-chip').textContent = `${s.meters} m`;
+    $('ride-chip').hidden = false;
   }
-  input.addEventListener('input', () => { $('tut-hint').textContent = ''; paint(); });
+  input.addEventListener('input', () => { $('paste-status').textContent = ''; paint(); });
+  input.addEventListener('paste', (e) => { e.preventDefault(); $('paste-status').textContent = '붙여넣기는 사용할 수 없어요. 질문을 직접 입력해 주세요.'; });
   input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('tut-composer').requestSubmit(); }
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('composer').requestSubmit(); }
   });
-  $('tut-composer').addEventListener('submit', (event) => {
+  $('composer').addEventListener('submit', (event) => {
     event.preventDefault();
     const text = input.value.trim();
     if (s.busy || !text) return;
-    if (help.unfilled()) { $('tut-hint').textContent = '빈칸을 내 말로 채운 뒤 보내 주세요.'; return; }
+    if (help.unfilled()) { $('paste-status').textContent = '빈칸을 내 말로 채운 뒤 보내 주세요.'; return; }
     s.busy = true;
     help.sent();
     input.value = '';
-    $('tut-hint').textContent = '';
-    add(el('div', { class: 'msg me' }, el('div', { class: 'bubble', text })));
+    input.placeholder = '궁금한 점을 질문으로 써 보세요';
+    $('paste-status').textContent = '';
+    mine(text);
     if (ride) ride.waiting(true);
     paint();
     timer = setTimeout(() => {
@@ -156,32 +219,30 @@
     }
     const gained = METERS[result.level];
     s.meters += gained;
-    s.asked.push({ text, level: result.level, gained });
-    if (ride) ride.advance({ type: 'advance', tier: result.level, meters_gained: gained, journey: { meters: s.meters, questions: s.asked.length, goal: 10, arrived: false }, arrive: false });
+    s.count += 1;
+    if (ride) ride.advance({ type: 'advance', tier: result.level, meters_gained: gained, journey: { meters: s.meters, questions: s.count, goal: 10, arrived: false }, arrive: false });
     s.best = Math.max(s.best, RANK[result.level]);
     reply(REPLY[result.level]);
     if (result.level !== 'shallow') offer(text);   // 뜻만 묻는 질문은 수업에서도 다듬은 뒤에 목록에 올라간다
   }
   function offer(text) {
-    $('tut-pick-list').append(el('label', {}, el('input', { type: 'checkbox', onchange: paint }), el('span', { text })));
-    $('tut-pick').hidden = false;
+    $('question-options').append(el('div', { class: 'question-option' }, el('label', {}, el('input', { type: 'checkbox', onchange: paint }), el('span', { text }))));
+    $('question-selection').hidden = false;
+    $('question-disclosure').open = true;
   }
-  $('tut-pick-send').addEventListener('click', () => {
-    const picked = [...$('tut-pick-list').querySelectorAll('input:checked')];
-    if (!picked.length) return;
-    picked.forEach((box) => box.closest('label').remove());
-    $('tut-pick').hidden = !$('tut-pick-list').childElementCount;
+  $('question-batch-send').addEventListener('click', () => {
+    const chosen = [...$('question-options').querySelectorAll('input:checked')];
+    if (!chosen.length) return;
+    chosen.forEach((box) => box.closest('.question-option').remove());
+    $('question-selection').hidden = !$('question-options').childElementCount;
     s.sent = true;
-    coach(el('span', { text: `질문 ${picked.length}개를 골랐어요. 연습이라 실제로 보내지는 않았어요. 수업에서는 교수자 화면에 전달돼요.` }));
+    coach(el('span', { text: `질문 ${chosen.length}개를 골랐어요. 연습이라 실제로 보내지는 않았어요. 연습에서 ${s.meters} m를 달렸어요.` }),
+      el('div', { class: 'row' }, el('a', { class: 'btn primary', href: 'student.html', text: '수업 코드로 입장하기' }),
+        el('button', { class: 'btn', type: 'button', text: '가이드 다시 보기', onclick: () => QU.tour.start() })));
     paint();
   });
 
-  /* ---------- 정리 ---------- */
-  function paintSummary() {
-    $('tut-journey-card').hidden = !s.asked.length;
-    $('tut-journey-title').textContent = `연습에서 ${s.meters} m를 달렸어요`;
-    $('tut-journey').replaceChildren(...s.asked.map((q) => el('li', { class: q.level }, el('b', { class: 'tut-gain', text: `+${q.gained} m` }), el('span', { text: q.text }))));
-  }
-
-  go(1);
+  setTab('live');
+  showPage(3);
+  QU.tour.start();
 })();

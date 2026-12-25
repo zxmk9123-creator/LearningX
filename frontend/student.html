@@ -39,17 +39,20 @@
   <button class="btn ghost sm" type="button" id="google-cancel" hidden>다른 계정으로 로그인</button>
   <aside class="card stack tut-entry" aria-labelledby="tut-entry-title">
     <div>
-      <h2 id="tut-entry-title">수업 전 2분 질문 연습</h2>
-      <p class="sub">질문을 더 깊게 바꾸는 법과 질문 코치와 주고받는 법을 미리 해 볼 수 있어요. 로그인하지 않아도 되고, 쓴 글은 저장되지 않아요.</p>
+      <h2 id="tut-entry-title">처음이라면 사용 가이드를 먼저 보세요</h2>
+      <p class="sub">수업 화면을 차례로 둘러보고 질문 코치와 연습해요. 2분이면 돼요. 로그인하지 않아도 되고, 쓴 글은 저장되지 않아요.</p>
     </div>
-    <a class="btn block" href="tutorial.html" id="join-tutorial">연습 시작하기</a>
+    <a class="btn block" href="tutorial.html" id="join-tutorial">사용 가이드 시작하기</a>
   </aside>
 </section>
 
 <!-- 화면 선택: 교수자 공유 교안 / 교안 열람 · 질문 -->
-<nav class="stu-tabs" id="stu-tabs" role="tablist" aria-label="화면 선택" hidden>
-  <button class="stu-tab" type="button" role="tab" id="tab-live" data-tab="live" aria-selected="true" aria-controls="student-slide">교수자 공유 교안<span class="stu-tab-dot" id="tab-live-dot" hidden aria-label="새로 공유된 쪽이 있어요"></span></button>
-  <button class="stu-tab" type="button" role="tab" id="tab-ask" data-tab="ask" aria-selected="false" aria-controls="student-browse" tabindex="-1">교안 열람 · 질문</button>
+<nav class="stu-tabs" id="stu-tabs" hidden>
+  <div class="stu-tablist" role="tablist" aria-label="화면 선택">
+    <button class="stu-tab" type="button" role="tab" id="tab-live" data-tab="live" aria-selected="true" aria-controls="student-slide">교수자 공유 교안<span class="stu-tab-dot" id="tab-live-dot" hidden aria-label="새로 공유된 쪽이 있어요"></span></button>
+    <button class="stu-tab" type="button" role="tab" id="tab-ask" data-tab="ask" aria-selected="false" aria-controls="student-browse" tabindex="-1">교안 열람 · 질문</button>
+  </div>
+  <button class="guide-open" id="guide-open" type="button">사용 가이드</button>
 </nav>
 
 <!-- 오늘의 학습목표: 상단 탭 바로 아래, 교안 위. 교수자가 정한 목표가 있을 때만 보여요 -->
@@ -198,6 +201,7 @@
 <script src="assets/qu-dashboard.js"></script>
 <script src="assets/qu-capture.js"></script>
 <script src="assets/qu-help.js"></script>
+<script src="assets/qu-tour.js"></script>
 <script src="assets/qu-student.js"></script>
 </body>
 </html>
