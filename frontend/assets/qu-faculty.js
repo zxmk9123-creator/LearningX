@@ -339,5 +339,5 @@
     return root;
   }
 
-  window.QU.faculty = { TABS, overview, map, stats, reviews, histogram, levelBar, sampleChip, fmt, who, when };
+  window.QU.faculty = { TABS, overview, map, stats, reviews, histogram, levelBar, sampleChip, fmt, who, when, pageQuestions };
 })();
